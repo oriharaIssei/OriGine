@@ -121,7 +121,7 @@ void SkinningAnimationSystem::Finalize() {
 /// </summary>
 /// <param name="_handle">対象のエンティティハンドル</param>
 void SkinningAnimationSystem::UpdateEntity(const EntityHandle& _handle) {
-    auto& skinningAnimationComps = GetComponents<SkinningAnimationComponent>(_handle);
+    auto skinningAnimationComps = ToComponentSpan(GetComponent<SkinningAnimationComponent>(_handle));
 
     const float deltaTime = Engine::GetInstance()->GetDeltaTimer()->GetScaledDeltaTime("Effect");
     for (auto& animationComponent : skinningAnimationComps) {
@@ -156,13 +156,19 @@ void SkinningAnimationSystem::UpdateEntity(const EntityHandle& _handle) {
         animationComponent.SetAnimationCurrentTime(currentAnimationIndex, currentTime);
 
         // アニメーションの状態を更新
-        auto* modelRenderer = GetComponent<ModelMeshRenderer>(_handle, animationComponent.GetBindModeMeshRendererIndex());
+        auto* modelRenderer = GetComponent<ModelMeshRenderer>(_handle);
         if (!modelRenderer) {
             LOG_ERROR("ModelMeshRenderer not found for entity: {}", uuids::to_string(_handle.uuid));
             return;
         }
 
-        ModelMeshData* modelMeshData = ModelManager::GetInstance()->GetModelMeshData(modelRenderer->GetDirectory(), modelRenderer->GetFileName());
+        // スキニングするのは ModelMeshRenderer の型内配列のうち、束縛したモデルのメッシュだけ
+        const ModelMeshRenderer::ModelSlot* modelSlot = modelRenderer->GetModelSlot(animationComponent.GetBindModelIndex());
+        if (!modelSlot) {
+            LOG_ERROR("ModelMeshRenderer has no model for entity: {}", uuids::to_string(_handle.uuid));
+            return;
+        }
+        ModelMeshData* modelMeshData = ModelManager::GetInstance()->GetModelMeshData(modelSlot->directory, modelSlot->fileName);
         if (!modelMeshData) {
             LOG_ERROR("ModelMeshData not found for entity: {}", uuids::to_string(_handle.uuid));
             return;
@@ -226,8 +232,9 @@ void SkinningAnimationSystem::UpdateEntity(const EntityHandle& _handle) {
 
         StartCS();
 
-        int32_t meshSize = static_cast<int32_t>(meshGroup->size());
-        for (int32_t meshIdx = 0; meshIdx < meshSize; ++meshIdx) {
+        const auto [boundMeshBegin, boundMeshCount] = modelRenderer->GetModelMeshRange(animationComponent.GetBindModelIndex());
+        const int32_t meshEnd                       = (std::min)(static_cast<int32_t>(boundMeshBegin + boundMeshCount), static_cast<int32_t>(meshGroup->size()));
+        for (int32_t meshIdx = static_cast<int32_t>(boundMeshBegin); meshIdx < meshEnd; ++meshIdx) {
             auto& mesh = meshGroup->at(meshIdx);
             // スキニングされた頂点バッファを更新
             auto& skinnedVertexBuffer = animationComponent.GetSkinnedVertexBuffer(meshIdx);

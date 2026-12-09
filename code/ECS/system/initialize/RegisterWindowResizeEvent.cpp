@@ -47,12 +47,9 @@ void RegisterWindowResizeEvent::Initialize() {
         if (auto self = weakSelf.lock()) {
             auto currentScene = self->GetScene();
             if (currentScene) {
-                auto spritesArray = currentScene->GetComponentArray<SpriteRenderer>();
-                for (auto& sprites : spritesArray->GetSlotsRef()) {
-                    for (auto& sprite : sprites.components) {
-                        sprite.CalculateWindowRatioPosAndSize(size);
-                    }
-                }
+                currentScene->ForEachComponent<SpriteRenderer>([&](const EntityHandle&, SpriteRenderer& sprite) {
+                    sprite.CalculateWindowRatioPosAndSize(size);
+                });
             }
         }
     };
@@ -63,15 +60,12 @@ void RegisterWindowResizeEvent::Initialize() {
         if (auto self = weakSelf.lock()) {
             auto currentScene = self->GetScene();
             if (currentScene) {
-                auto subScenesArray = currentScene->GetComponentArray<SubScene>();
-                for (auto& subScenes : subScenesArray->GetSlotsRef()) {
-                    for (auto& subScene : subScenes.components) {
-                        auto scene = subScene.GetSubSceneRef();
-                        if (scene) {
-                            scene->GetSceneView()->Resize(size);
-                        }
+                currentScene->ForEachComponent<SubScene>([&](const EntityHandle&, SubScene& subScene) {
+                    auto scene = subScene.GetSubSceneRef();
+                    if (scene) {
+                        scene->GetSceneView()->Resize(size);
                     }
-                }
+                });
             }
         }
     };

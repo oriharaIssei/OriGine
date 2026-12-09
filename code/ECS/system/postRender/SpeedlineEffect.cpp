@@ -204,7 +204,7 @@ void SpeedlineEffect::RenderEnd() {
 /// </summary>
 /// <param name="_handle">エンティティ</param>
 void SpeedlineEffect::DispatchComponent(const EntityHandle& _handle) {
-    auto& speedlineParams = GetComponents<SpeedlineEffectParam>(_handle);
+    auto speedlineParams = ToComponentSpan(GetComponent<SpeedlineEffectParam>(_handle));
     // 無効な場合はスルー
     if (speedlineParams.empty()) {
         return;

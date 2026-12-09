@@ -74,7 +74,7 @@ private:
 
     Matrix4x4 viewPortMat_; // ビューポート行列（平行投影用）
     // 描画順(first)とコンポーネントハンドル(second)のペアリスト
-    std::vector<std::pair<int32_t, ComponentHandle>> rendererHandles_;
+    std::vector<std::pair<int32_t, EntityHandle>> rendererHandles_;
 };
 
 } // namespace OriGine

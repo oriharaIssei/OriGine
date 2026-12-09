@@ -1,11 +1,14 @@
 #include "test/TestSuiteRegistry.h"
 
 /// test
+#include "test/ArchetypeTests.h"
+#include "test/EntityRefTests.h"
 #include "test/BroadphaseOracleTests.h"
 #include "test/ComponentTypeIdTests.h"
 #include "test/DescriptorTests.h"
 #include "test/EcsSemanticsTests.h"
 #include "test/LayoutTests.h"
+#include "test/ModelHierarchyTests.h"
 #include "test/SerializeGoldenTests.h"
 
 namespace OriGine::Test {
@@ -26,6 +29,9 @@ const std::vector<TestSuite>& GetAllTestSuites() {
         {"serialize-golden", &MakeSerializeGoldenTestCases},
         {"ecs-semantics", &MakeEcsSemanticsTestCases},
         {"broadphase-oracle", &MakeBroadphaseOracleTestCases},
+        {"archetype", &MakeArchetypeTestCases},
+        {"entity-ref", &MakeEntityRefTestCases},
+        {"model-hierarchy", &MakeModelHierarchyTestCases},
     };
     return suites;
 }

@@ -2,6 +2,8 @@
 
 /// stl
 #include <cmath>
+#include <exception>
+#include <cstddef>
 #include <format>
 #include <fstream>
 #include <string>
@@ -12,8 +14,9 @@
 #include <uuid/uuid.h>
 
 /// ECS
-#include "component/ComponentArray.h"
 
+#include "component/ComponentRegistry.h"
+#include "scene/SceneSerializer.h"
 #include "component/transform/Transform.h"
 #include "component/transform/Transform2d.h"
 #include "component/transform/CameraTransform.h"
@@ -49,13 +52,6 @@ namespace {
 constexpr const char* kGoldenCurrentPath         = "./engine/resource/test/serialize-golden/golden-current.json";
 constexpr const char* kGoldenLegacyInputPath     = "./engine/resource/test/serialize-golden/golden-legacy-input.json";
 constexpr const char* kGoldenLegacyExpectedPath  = "./engine/resource/test/serialize-golden/golden-legacy-expected.json";
-
-// 全ケースで使い回す固定のEntityHandle。ComponentArray<T>はT毎に独立したインスタンスを
-// このテスト内で都度new/破棄するため、同じuuidを使い回しても型をまたいだ衝突は起きない。
-EntityHandle MakeTestEntityHandle() {
-    auto uuid = uuids::uuid::from_string("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-    return EntityHandle(uuid.value());
-}
 
 /// <summary>
 /// JSONファイルを読み込む。見つからない/パース失敗時は false を返し、診断行に理由を積む
@@ -156,15 +152,20 @@ bool DeepEqual(const nlohmann::json& _golden, const nlohmann::json& _actual, con
 }
 
 /// <summary>
-/// 1型分の往復を確認する。_inputRoot から読み込み、ComponentArray&lt;T&gt;::SaveComponents で
-/// 書き出した結果を _expectedRoot と比較する。「現行データの往復」("読む→書く→一致"の1番)は
+/// 1型分の往復を確認する。_inputRoot の型名キーの値を SceneSerializer::LoadComponentRaw で既定構築済みの T へ読み込み、
+/// SceneSerializer::SaveComponentRaw で書き出した結果を _expectedRoot と比較する。「現行データの往復」("読む→書く→一致"の1番)は
 /// _inputRoot と _expectedRoot に同じgolden(golden-current.json)を渡せばよく、
 /// 「旧形式のデフォルト補完」(2番)は _inputRoot に golden-legacy-input.json、
 /// _expectedRoot に golden-legacy-expected.json を渡す。
 ///
-/// あわせて次の2点も確認する(3番): nameof&lt;T&gt;() が _typeLabel(=golden側のトップレベルキー)と
-/// 一致すること、SaveComponents の出力がその1キーだけを持つこと("Handle"の保持自体は
-/// _expectedRoot 側にも "Handle" を含めてあるので DeepEqual が値ごと確認する)。
+/// あわせて次の点も確認する(3番): nameof&lt;T&gt;() が _typeLabel(=golden側のトップレベルキー)と一致すること。
+///
+/// Archetype 移行(旧方式の型別配列 / ComponentHandle の廃止)に伴う変更点(golden JSON は変えていない):
+///  - golden は旧形式 `{型名: [ {..., "Handle": ...} ]}` のまま。読み込みは旧形式の配列の先頭要素を使い(SceneSerializer::ResolveComponentJson と同じ規則)、
+///    "Handle" キーは無視される。
+///  - 書き出しは新形式 `{...}`(配列でも "Handle" でもない)になるので、比較は expected の先頭要素から "Handle" を除いたものと行う。
+///    旧テストの「"Handle"の値ごと保持」の確認は、ComponentHandle の廃止により意味を失ったため
+///    「出力に "Handle" キーが無いこと」の確認に置き換えた。
 /// </summary>
 template <IsComponent T>
 void CheckRoundTrip(const std::string& _typeLabel, const nlohmann::json& _inputRoot, const nlohmann::json& _expectedRoot, TestCaseResult& _result) {
@@ -192,29 +193,42 @@ void CheckRoundTrip(const std::string& _typeLabel, const nlohmann::json& _inputR
         return;
     }
 
-    const nlohmann::json& inputArray    = _inputRoot.at(_typeLabel);
-    const nlohmann::json& expectedArray = _expectedRoot.at(_typeLabel);
+    // 旧形式(配列)なら先頭要素、新形式(オブジェクト)ならそのもの
+    auto firstElement = [&_typeLabel](const nlohmann::json& _j) -> nlohmann::json {
+        const nlohmann::json* resolved = SceneSerializer::ResolveComponentJson(_j, _typeLabel);
+        return resolved ? *resolved : _j;
+    };
+    const nlohmann::json inputData = firstElement(_inputRoot.at(_typeLabel));
+    nlohmann::json expectedData    = firstElement(_expectedRoot.at(_typeLabel));
+    expectedData.erase("Handle"); // ComponentHandle は廃止。書き出しには出ない
 
-    EntityHandle entity = MakeTestEntityHandle();
-
-    ComponentArray<T> arr;
-    arr.Initialize();
-    arr.RegisterEntity(entity);
-    arr.LoadComponents(entity, inputArray, HandleAssignMode::UseSaved);
-
-    nlohmann::json outRoot;
-    bool saved = arr.SaveComponents(entity, outRoot);
-
-    if (!saved) {
+    // 型IDを確定させてから、登録(RegisterComponent)と同じ関数ポインタ表を組み立てる(登録表は汚さない)
+    GetComponentTypeId<T>();
+    const ComponentInfo info = MakeComponentInfo<T>();
+    if (!info.construct_ || !info.destruct_ || !info.fromJson_ || !info.toJson_) {
         ok = false;
-        diags.push_back(std::format("[FAIL] {}: SaveComponentsがfalseを返した(RegisterEntityが効いていない?)", _typeLabel));
-    } else if (outRoot.size() != 1 || !outRoot.contains(_typeLabel)) {
-        ok = false;
-        diags.push_back(std::format(
-            "[FAIL] {}: SaveComponentsの出力の形が想定外(トップレベルキーは'{}' 1つだけのはず): {}",
-            _typeLabel, _typeLabel, outRoot.dump()));
+        diags.push_back(std::format("[FAIL] {}: ComponentInfo に construct_/destruct_/fromJson_/toJson_ のいずれかが無い", _typeLabel));
     } else {
-        ok &= DeepEqual(expectedArray, outRoot.at(_typeLabel), _typeLabel, diags);
+        // 生メモリ上に既定構築し、fromJson_ で読んで toJson_ で書く(Archetype の Chunk 上と同じ扱い)
+        alignas(T) std::byte storage[sizeof(T)];
+        info.construct_(storage);
+
+        // 読み込み/書き出しで例外が出ても、プロセスごと落ちずに型名つきの FAIL として残す
+        nlohmann::json out;
+        try {
+            SceneSerializer::LoadComponentRaw(info, inputData, storage);
+            SceneSerializer::SaveComponentRaw(info, storage, out);
+        } catch (const std::exception& e) {
+            ok = false;
+            diags.push_back(std::format("[FAIL] {}: 例外: {}", _typeLabel, e.what()));
+        }
+        info.destruct_(storage);
+
+        if (out.contains("Handle")) {
+            ok = false;
+            diags.push_back(std::format("[FAIL] {}: 出力に廃止済みの \"Handle\" キーが含まれる: {}", _typeLabel, out.dump()));
+        }
+        ok &= DeepEqual(expectedData, out, _typeLabel, diags);
     }
 
     _result.passed &= ok;

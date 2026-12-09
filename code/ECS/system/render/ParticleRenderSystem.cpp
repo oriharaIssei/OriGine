@@ -157,7 +157,7 @@ void ParticleRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
     }
 
     Transform* transform           = GetComponent<Transform>(_entity);
-    std::vector<ParticleSystem>& emitters = GetComponents<ParticleSystem>(_entity);
+    auto emitters = ToComponentSpan(GetComponent<ParticleSystem>(_entity));
 
     if (emitters.empty()) {
         return;

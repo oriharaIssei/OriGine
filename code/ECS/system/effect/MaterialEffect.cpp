@@ -1,4 +1,5 @@
 #include "MaterialEffect.h"
+#include "component/renderer/ModelMeshRenderer.h"
 
 /// engine
 #include "asset/AssetSystem.h"
@@ -132,7 +133,7 @@ void MaterialEffect::Update() {
 /// </summary>
 /// <param name="_handle">対象のエンティティハンドル</param>
 void MaterialEffect::DispatchComponents(const EntityHandle& _handle) {
-    auto& materialEffectPipeLines = GetComponents<MaterialEffectPipeLine>(_handle);
+    auto materialEffectPipeLines = ToComponentSpan(GetComponent<MaterialEffectPipeLine>(_handle));
     if (materialEffectPipeLines.empty()) {
         return;
     }
@@ -151,7 +152,7 @@ void MaterialEffect::DispatchComponents(const EntityHandle& _handle) {
             continue;
         }
 
-        Material* material = GetComponent<Material>(_handle, pipeline.GetMaterialIndex());
+        Material* material = FindMeshMaterial(GetScene(), _handle, pipeline.GetMaterialIndex()); // 添字はメッシュ番号(Material は子 Entity が持つ)
         if (!material) { // Material が存在しなかったらスルー
             continue;
         }
@@ -170,7 +171,7 @@ void MaterialEffect::UpdateEffectPipeline(const EntityHandle& _handle, MaterialE
     auto tempRenderTexture       = tempRenderTextures_[currentTempRTIndex_].get();
     const Vec2f& tempTextureSize = tempRenderTexture->GetTextureSize();
 
-    Material* material    = GetComponent<Material>(_handle, _pipeline->GetMaterialIndex());
+    Material* material    = FindMeshMaterial(GetScene(), _handle, _pipeline->GetMaterialIndex());
     size_t baseTextureId = _pipeline->GetBaseTextureId();
 
     // CustomTexture がなければ作成

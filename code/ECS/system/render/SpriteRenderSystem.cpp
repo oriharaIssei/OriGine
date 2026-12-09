@@ -58,7 +58,7 @@ void SpriteRenderSystem::Rendering() {
     std::sort(
         rendererHandles_.begin(),
         rendererHandles_.end(),
-        [](std::pair<int32_t, ComponentHandle>& a, std::pair<int32_t, ComponentHandle>& b) {
+        [](std::pair<int32_t, EntityHandle>& a, std::pair<int32_t, EntityHandle>& b) {
             return a.first < b.first;
         });
 
@@ -120,7 +120,7 @@ void SpriteRenderSystem::Rendering() {
 /// </summary>
 /// <param name="_entity">対象のエンティティハンドル</param>
 void SpriteRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    std::vector<SpriteRenderer> renderers = GetComponents<SpriteRenderer>(_entity);
+    auto renderers = ToComponentSpan(GetComponent<SpriteRenderer>(_entity));
 
     if (renderers.empty()) {
         return;
@@ -130,7 +130,7 @@ void SpriteRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
             continue;
         }
 
-        rendererHandles_.push_back({renderer.GetRenderPriority(), renderer.GetHandle()});
+        rendererHandles_.push_back({renderer.GetRenderPriority(), _entity}); // ComponentHandle 廃止: Entity で引く(1 Entity 1個)
     }
 }
 

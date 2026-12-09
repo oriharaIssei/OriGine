@@ -7,6 +7,7 @@
 
 /// engine
 #include "component/IComponent.h"
+#include "component/ComponentReflection.h"
 
 /// math
 #include <Matrix4x4.h>
@@ -71,7 +72,7 @@ public:
 };
 
 // D-1: 保存対象フィールドに Opaque が無いため、表経由でシリアライズする。
-// 手書きの to_json/from_json は D-4 で削除済み(ComponentArray 経由以外の呼び出しが
+// 手書きの to_json/from_json は D-4 で削除済み(ComponentInfo の toJson_/fromJson_ 経由以外の呼び出しが
 // 無いことを確認済み。docs/todo.html Phase 3 D-4 参照)。
 template <>
 inline constexpr bool kUsesDescriptorSerialization<CameraTransform> = true;

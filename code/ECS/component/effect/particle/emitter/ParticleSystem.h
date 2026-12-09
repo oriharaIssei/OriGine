@@ -179,8 +179,8 @@ public:
     Transform* GetParent() const { return emitter_.GetParent(); }
     void SetParent(Transform* _parent) { emitter_.SetParent(_parent); }
 
-    const ComponentHandle& GetParentHandle() const { return emitter_.GetParentHandle(); }
-    void SetParentHandle(const ComponentHandle& _handle) { emitter_.SetParentHandle(_handle); }
+    const EntityHandle& GetParentHandle() const { return emitter_.GetParentHandle(); }
+    void SetParentHandle(const EntityHandle& _handle) { emitter_.SetParentHandle(_handle); }
 };
 
 } // namespace OriGine

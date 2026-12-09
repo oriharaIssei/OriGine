@@ -96,21 +96,6 @@ protected:
 
 private:
     /// <summary>
-    /// AABBコライダーのコンポーネント配列への参照
-    /// </summary>
-    ComponentArray<AABBCollider>* aabbColliders_ = nullptr;
-
-    /// <summary>
-    /// OBBコライダーのコンポーネント配列への参照
-    /// </summary>
-    ComponentArray<OBBCollider>* obbColliders_ = nullptr;
-
-    /// <summary>
-    /// 球体コライダーのコンポーネント配列への参照
-    /// </summary>
-    ComponentArray<SphereCollider>* sphereColliders_ = nullptr;
-
-    /// <summary>
     /// AABB描画用ラインレンダラー
     /// </summary>
     std::unique_ptr<LineRenderer> aabbRenderer_;
@@ -129,31 +114,16 @@ private:
     std::vector<LineRenderer::MeshType>::iterator sphereMeshItr_;
 
     /// <summary>
-    /// Rayコライダーのコンポーネント配列への参照
-    /// </summary>
-    ComponentArray<RayCollider>* rayColliders_ = nullptr;
-
-    /// <summary>
     /// Ray描画用ラインレンダラー
     /// </summary>
     std::unique_ptr<LineRenderer> rayRenderer_;
     std::vector<LineRenderer::MeshType>::iterator rayMeshItr_;
 
     /// <summary>
-    /// Segmentコライダーのコンポーネント配列への参照
-    /// </summary>
-    ComponentArray<SegmentCollider>* segmentColliders_ = nullptr;
-
-    /// <summary>
     /// Segment描画用ラインレンダラー
     /// </summary>
     std::unique_ptr<LineRenderer> segmentRenderer_;
     std::vector<LineRenderer::MeshType>::iterator segmentMeshItr_;
-
-    /// <summary>
-    /// Capsuleコライダーのコンポーネント配列への参照
-    /// </summary>
-    ComponentArray<CapsuleCollider>* capsuleColliders_ = nullptr;
 
     /// <summary>
     /// Capsule描画用ラインレンダラー

@@ -32,8 +32,8 @@ void SpriteAnimationSystem::Finalize() {}
 /// </summary>
 /// <param name="_handle">対象のエンティティハンドル</param>
 void SpriteAnimationSystem::UpdateEntity(const EntityHandle& _handle) {
-    std::vector<SpriteAnimation>& spriteAnimations = GetComponents<SpriteAnimation>(_handle);
-    std::vector<SpriteRenderer>& spriteRenderers   = GetComponents<SpriteRenderer>(_handle);
+    auto spriteAnimations = ToComponentSpan(GetComponent<SpriteAnimation>(_handle));
+    auto spriteRenderers   = ToComponentSpan(GetComponent<SpriteRenderer>(_handle));
 
     if (spriteAnimations.empty() || spriteRenderers.empty()) {
         return; // コンポーネントが存在しない場合は何もしない
@@ -42,7 +42,12 @@ void SpriteAnimationSystem::UpdateEntity(const EntityHandle& _handle) {
     const float deltaTime = Engine::GetInstance()->GetDeltaTimer()->GetScaledDeltaTime("Effect");
     for (auto& spriteAnimation : spriteAnimations) {
         // 対応するSpriteRendererコンポーネントを取得
-        SpriteRenderer* spriteRenderer = GetComponent<SpriteRenderer>(spriteAnimation.GetSpriteComponentHandle());
+        // 対象 Entity が未設定、または消えている(旧データの ComponentHandle は Entity として引けない)ときは、この Entity の SpriteRenderer を使う
+        EntityHandle spriteOwner = spriteAnimation.GetSpriteComponentHandle();
+        if (!spriteOwner.IsValid() || !GetScene()->GetEntityRepository()->IsAlive(spriteOwner)) {
+            spriteOwner = _handle;
+        }
+        SpriteRenderer* spriteRenderer = GetComponent<SpriteRenderer>(spriteOwner);
         if (!spriteRenderer) {
             // インデックスが範囲外の場合、またはコンポーネントが見つからない場合はスキップ
             continue;

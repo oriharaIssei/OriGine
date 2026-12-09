@@ -250,7 +250,6 @@ void OriGine::OutlineRenderSystem::Rendering() {
                 const IConstantBuffer<Transform>& meshTransform = modelMesh->GetTransformBuff(index);
                 auto& materialBuff                              = modelMesh->GetMaterialBuff(index);
                 Material* material                              = nullptr;
-                ComponentHandle materialHandle                  = modelMesh->GetMaterialHandle(index);
 
                 // ============================= Viewのセット ============================= //
                 commandList->IASetVertexBuffers(0, 1, &mesh.GetVBView());
@@ -262,7 +261,7 @@ void OriGine::OutlineRenderSystem::Rendering() {
                 meshTransform.SetForRootParameter(commandList, transformBufferIndex_);
 
                 // ============================= Materialのセット ============================= //
-                material = GetComponent<Material>(materialHandle);
+                material = modelMesh->FindMaterial(GetScene(), static_cast<int32_t>(index)); // メッシュごとの子 Entity の Material
                 if (material) {
                     material->UpdateUvMatrix();
                     materialBuff.ConvertToBuffer(*material);
@@ -299,7 +298,7 @@ void OriGine::OutlineRenderSystem::Rendering() {
                 int32_t materialIndex = primMesh->GetMaterialIndex();
                 // ============================= Materialのセット ============================= //
                 if (materialIndex >= 0) {
-                    material = GetComponent<Material>(primMesh->GetHostEntityHandle(), static_cast<uint32_t>(materialIndex));
+                    material = GetComponent<Material>(primMesh->GetHostEntityHandle()); // プリミティブはメッシュ1つなので、Entity 自身の Material を使う(旧 materialIndex は同型複数の添字で、1 Entity 1個になって不要)
                     if (material) {
                         material->UpdateUvMatrix();
                         materialBuff.ConvertToBuffer(*material);
@@ -367,7 +366,7 @@ void OriGine::OutlineRenderSystem::DispatchComponent(const EntityHandle& _entity
         entityTransform->UpdateMatrix();
     }
 
-    auto& modelMeshRenderers = GetComponents<ModelMeshRenderer>(_entity);
+    auto modelMeshRenderers = ToComponentSpan(GetComponent<ModelMeshRenderer>(_entity));
     if (!modelMeshRenderers.empty()) {
         for (auto& renderer : modelMeshRenderers) {
             if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
@@ -393,7 +392,7 @@ void OriGine::OutlineRenderSystem::DispatchComponent(const EntityHandle& _entity
     }
 
     // 各プリミティブ形状のレンダラー(Plane/Ring/Box/Sphere/Cylinder)を共通処理でエントリーに追加するヘルパー
-    auto dispatchPrimitive = [this, _entity, entityTransform, &entry](auto& renderers) {
+    auto dispatchPrimitive = [this, _entity, entityTransform, &entry](auto renderers) {
         for (auto& renderer : renderers) {
             if (!renderer.IsRender()) {
                 continue;
@@ -415,11 +414,11 @@ void OriGine::OutlineRenderSystem::DispatchComponent(const EntityHandle& _entity
         }
     };
 
-    dispatchPrimitive(GetComponents<PlaneRenderer>(_entity));
-    dispatchPrimitive(GetComponents<RingRenderer>(_entity));
-    dispatchPrimitive(GetComponents<BoxRenderer>(_entity));
-    dispatchPrimitive(GetComponents<SphereRenderer>(_entity));
-    dispatchPrimitive(GetComponents<CylinderRenderer>(_entity));
+    dispatchPrimitive(ToComponentSpan(GetComponent<PlaneRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<RingRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<BoxRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<SphereRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<CylinderRenderer>(_entity)));
 
     // meshが存在しないなら、登録しない
     if (entry.modelMeshRenderers.empty() && entry.primitiveMeshRenderers.empty()) {

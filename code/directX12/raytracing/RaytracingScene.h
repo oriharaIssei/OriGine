@@ -10,7 +10,7 @@
 
 /// ECS
 // component
-#include "component/ComponentHandle.h"
+#include "entity/EntityHandle.h"
 #include "component/renderer/MeshRenderer.h"
 
 namespace OriGine {

@@ -11,6 +11,7 @@
 
 /// engine
 #include "component/IComponent.h"
+#include "component/ComponentReflection.h"
 
 /// math
 #include "Matrix4x4.h"

@@ -551,7 +551,7 @@ TestCaseResult FieldFlagClassification() {
 
 /// <summary>
 /// ケース8: A(DLLの中でのコンポーネント登録)の検証。Transform2d/OutlineComponent が
-/// ComponentRegistry へ実際に登録され(ComponentArray を作れる状態)、名前引きの経路
+/// ComponentRegistry へ実際に登録され(Archetype に載せられる状態)、名前引きの経路
 /// (ComponentRegistry::FindTypeId)とテンプレートキャッシュの経路(GetComponentTypeId&lt;T&gt;())が
 /// 同じ型IDに収束することを見る(docs/plans/phase-04.md: 関数ローカル static がモジュールごとに
 /// 別実体になる問題への確認)。
@@ -588,9 +588,9 @@ TestCaseResult EngineEditorComponentRegistration() {
     result.passed = true;
 
     CheckEngineEditorComponentRegistered("Transform2d", GetComponentTypeId<Transform2d>(),
-        ComponentRegistry::GetInstance()->HasComponentArray<Transform2d>(), result);
+        ComponentRegistry::GetInstance()->IsComponentRegistered<Transform2d>(), result);
     CheckEngineEditorComponentRegistered("OutlineComponent", GetComponentTypeId<OutlineComponent>(),
-        ComponentRegistry::GetInstance()->HasComponentArray<OutlineComponent>(), result);
+        ComponentRegistry::GetInstance()->IsComponentRegistered<OutlineComponent>(), result);
 
     return result;
 }

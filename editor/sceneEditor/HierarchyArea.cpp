@@ -7,6 +7,7 @@
 #include "EngineConfig.h"
 #include "input/InputManager.h"
 #include "scene/SceneFactory.h"
+#include "scene/SceneSerializer.h"
 #include "scene/SceneJsonRegistry.h"
 #include <scene/Scene.h>
 
@@ -350,14 +351,13 @@ void EntityHierarchyRegion::CopyEntityCommand::Execute() {
     // Dataをコピー
     Scene* currentScene = hierarchy_->parentArea_->GetParentWindow()->GetCurrentScene();
 
-    SceneFactory factory;
     for (auto entityId : hierarchy_->selectedEntityHandles_) {
         Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityId);
         if (!entity) {
             LOG_ERROR("Entity with Handle : {} not found for copying.", uuids::to_string(entityId.uuid));
             continue;
         }
-        hierarchy_->copyBuffer_.emplace_back(factory.CreateEntityJsonFromEntity(currentScene, entity));
+        hierarchy_->copyBuffer_.emplace_back(SceneSerializer::CreateEntityJsonFromEntity(currentScene, entity));
     }
 }
 
@@ -376,9 +376,8 @@ void EntityHierarchyRegion::PasteEntityCommand::Execute() {
     Scene* currentScene = hierarchy_->parentArea_->GetParentWindow()->GetCurrentScene();
 
     // 貼り付けて生成したエンティティIDを保存(削除に利用)
-    SceneFactory sceneFactory;
     for (const auto& entityJson : hierarchy_->copyBuffer_) {
-        Entity* createdEntity = sceneFactory.BuildEntity(currentScene, entityJson, HandleAssignMode::GenerateNew);
+        Entity* createdEntity = SceneSerializer::BuildEntity(currentScene, entityJson, HandleAssignMode::GenerateNew);
         pastedEntityHandles_.emplace_back(createdEntity->GetHandle());
     }
 }

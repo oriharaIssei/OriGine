@@ -14,7 +14,7 @@ using namespace OriGine;
 /// </summary>
 /// <param name="_handle">対象のエンティティハンドル</param>
 void SubSceneUpdate::UpdateEntity(const EntityHandle& _handle) {
-    auto& subScenes = GetComponents<SubScene>(_handle);
+    auto subScenes = ToComponentSpan(GetComponent<SubScene>(_handle));
     if (subScenes.empty()) {
         return;
     }

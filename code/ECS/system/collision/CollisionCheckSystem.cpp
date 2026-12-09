@@ -69,37 +69,37 @@ void CollisionCheckSystem::Update() {
         }
 
         // AABB
-        auto& aabbColliders = GetComponents<AABBCollider>(entity);
+        auto aabbColliders = ToComponentSpan(GetComponent<AABBCollider>(entity));
         for (auto& collider : aabbColliders) {
             collider.SetParent(transform);
             collider.StartCollision();
         }
         // Sphere
-        auto& sphereColliders = GetComponents<SphereCollider>(entity);
+        auto sphereColliders = ToComponentSpan(GetComponent<SphereCollider>(entity));
         for (auto& collider : sphereColliders) {
             collider.SetParent(transform);
             collider.StartCollision();
         }
         // OBB
-        auto& obbColliders = GetComponents<OBBCollider>(entity);
+        auto obbColliders = ToComponentSpan(GetComponent<OBBCollider>(entity));
         for (auto& collider : obbColliders) {
             collider.SetParent(transform);
             collider.StartCollision();
         }
         // Capsule
-        auto& capsuleColliders = GetComponents<CapsuleCollider>(entity);
+        auto capsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(entity));
         for (auto& collider : capsuleColliders) {
             collider.SetParent(transform);
             collider.StartCollision();
         }
         // Segment
-        auto& segmentColliders = GetComponents<SegmentCollider>(entity);
+        auto segmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(entity));
         for (auto& collider : segmentColliders) {
             collider.SetParent(transform);
             collider.StartCollision();
         }
         // Ray
-        auto& rayColliders = GetComponents<RayCollider>(entity);
+        auto rayColliders = ToComponentSpan(GetComponent<RayCollider>(entity));
         for (auto& collider : rayColliders) {
             collider.SetParent(transform);
             collider.StartCollision();
@@ -128,33 +128,33 @@ void CollisionCheckSystem::Update() {
     // 衝突判定の記録終了処理
     for (auto entity : entities_) {
         // AABB
-        auto& aabbColliders = GetComponents<AABBCollider>(entity);
+        auto aabbColliders = ToComponentSpan(GetComponent<AABBCollider>(entity));
         for (auto& collider : aabbColliders) {
             collider.EndCollision();
         }
 
         // Sphere
-        auto& sphereColliders = GetComponents<SphereCollider>(entity);
+        auto sphereColliders = ToComponentSpan(GetComponent<SphereCollider>(entity));
         for (auto& collider : sphereColliders) {
             collider.EndCollision();
         }
         // OBB
-        auto& obbColliders = GetComponents<OBBCollider>(entity);
+        auto obbColliders = ToComponentSpan(GetComponent<OBBCollider>(entity));
         for (auto& collider : obbColliders) {
             collider.EndCollision();
         }
         // Capsule
-        auto& capsuleColliders = GetComponents<CapsuleCollider>(entity);
+        auto capsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(entity));
         for (auto& collider : capsuleColliders) {
             collider.EndCollision();
         }
         // Segment
-        auto& segmentColliders = GetComponents<SegmentCollider>(entity);
+        auto segmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(entity));
         for (auto& collider : segmentColliders) {
             collider.EndCollision();
         }
         // Ray
-        auto& rayColliders = GetComponents<RayCollider>(entity);
+        auto rayColliders = ToComponentSpan(GetComponent<RayCollider>(entity));
         for (auto& collider : rayColliders) {
             collider.EndCollision();
         }
@@ -198,7 +198,7 @@ Bounds::AABB CollisionCheckSystem::ComputeEntityAABB(const EntityHandle& _entity
     };
 
     // AABB
-    auto& aabbColliders = GetComponents<AABBCollider>(_entity);
+    auto aabbColliders = ToComponentSpan(GetComponent<AABBCollider>(_entity));
     for (auto& collider : aabbColliders) {
         if (collider.IsActive()) {
             mergeAABB(collider.ToWorldAABB());
@@ -206,7 +206,7 @@ Bounds::AABB CollisionCheckSystem::ComputeEntityAABB(const EntityHandle& _entity
     }
 
     // Sphere
-    auto& sphereColliders = GetComponents<SphereCollider>(_entity);
+    auto sphereColliders = ToComponentSpan(GetComponent<SphereCollider>(_entity));
     for (auto& collider : sphereColliders) {
         if (collider.IsActive()) {
             mergeAABB(collider.ToWorldAABB());
@@ -214,7 +214,7 @@ Bounds::AABB CollisionCheckSystem::ComputeEntityAABB(const EntityHandle& _entity
     }
 
     // OBB
-    auto& obbColliders = GetComponents<OBBCollider>(_entity);
+    auto obbColliders = ToComponentSpan(GetComponent<OBBCollider>(_entity));
     for (auto& collider : obbColliders) {
         if (collider.IsActive()) {
             mergeAABB(collider.ToWorldAABB());
@@ -222,7 +222,7 @@ Bounds::AABB CollisionCheckSystem::ComputeEntityAABB(const EntityHandle& _entity
     }
 
     // Capsule
-    auto& capsuleColliders = GetComponents<CapsuleCollider>(_entity);
+    auto capsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(_entity));
     for (auto& collider : capsuleColliders) {
         if (collider.IsActive()) {
             mergeAABB(collider.ToWorldAABB());
@@ -230,7 +230,7 @@ Bounds::AABB CollisionCheckSystem::ComputeEntityAABB(const EntityHandle& _entity
     }
 
     // Segment
-    auto& segmentColliders = GetComponents<SegmentCollider>(_entity);
+    auto segmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(_entity));
     for (auto& collider : segmentColliders) {
         if (collider.IsActive()) {
             mergeAABB(collider.ToWorldAABB());
@@ -238,7 +238,7 @@ Bounds::AABB CollisionCheckSystem::ComputeEntityAABB(const EntityHandle& _entity
     }
 
     // Ray
-    auto& rayColliders = GetComponents<RayCollider>(_entity);
+    auto rayColliders = ToComponentSpan(GetComponent<RayCollider>(_entity));
     for (auto& collider : rayColliders) {
         if (collider.IsActive()) {
             mergeAABB(collider.ToWorldAABB());
@@ -260,20 +260,20 @@ void CollisionCheckSystem::CheckEntityPair(const EntityHandle& _aEntity, const E
     Scene* currentScene = GetScene();
 
     auto aCollPushbackInfo        = GetComponent<CollisionPushBackInfo>(_aEntity);
-    auto& aEntityAabbColliders    = GetComponents<AABBCollider>(_aEntity);
-    auto& aEntitySphereColliders  = GetComponents<SphereCollider>(_aEntity);
-    auto& aEntityObbColliders     = GetComponents<OBBCollider>(_aEntity);
-    auto& aEntityCapsuleColliders = GetComponents<CapsuleCollider>(_aEntity);
-    auto& aEntitySegmentColliders = GetComponents<SegmentCollider>(_aEntity);
-    auto& aEntityRayColliders     = GetComponents<RayCollider>(_aEntity);
+    auto aEntityAabbColliders    = ToComponentSpan(GetComponent<AABBCollider>(_aEntity));
+    auto aEntitySphereColliders  = ToComponentSpan(GetComponent<SphereCollider>(_aEntity));
+    auto aEntityObbColliders     = ToComponentSpan(GetComponent<OBBCollider>(_aEntity));
+    auto aEntityCapsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(_aEntity));
+    auto aEntitySegmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(_aEntity));
+    auto aEntityRayColliders     = ToComponentSpan(GetComponent<RayCollider>(_aEntity));
 
     auto bCollPushbackInfo        = GetComponent<CollisionPushBackInfo>(_bEntity);
-    auto& bEntityAabbColliders    = GetComponents<AABBCollider>(_bEntity);
-    auto& bEntitySphereColliders  = GetComponents<SphereCollider>(_bEntity);
-    auto& bEntityObbColliders     = GetComponents<OBBCollider>(_bEntity);
-    auto& bEntityCapsuleColliders = GetComponents<CapsuleCollider>(_bEntity);
-    auto& bEntitySegmentColliders = GetComponents<SegmentCollider>(_bEntity);
-    auto& bEntityRayColliders     = GetComponents<RayCollider>(_bEntity);
+    auto bEntityAabbColliders    = ToComponentSpan(GetComponent<AABBCollider>(_bEntity));
+    auto bEntitySphereColliders  = ToComponentSpan(GetComponent<SphereCollider>(_bEntity));
+    auto bEntityObbColliders     = ToComponentSpan(GetComponent<OBBCollider>(_bEntity));
+    auto bEntityCapsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(_bEntity));
+    auto bEntitySegmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(_bEntity));
+    auto bEntityRayColliders     = ToComponentSpan(GetComponent<RayCollider>(_bEntity));
 
     // 2つの形状リスト間で総当たり判定を行う共通処理
     // CanCollideWithでレイヤー等によるフィルタを行い、当たった場合は各コライダーへ

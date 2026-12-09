@@ -71,7 +71,6 @@ private:
 
 private:
     PipelineStateObj* pso_                  = nullptr; // パイプラインステートオブジェクト
-    ComponentArray<Rigidbody>* rigidbodies_ = nullptr; // リジッドボディコンポーネント配列へのポインタ
 
     std::unique_ptr<LineRenderer> velocityRenderer_; // 速度描画用レンダラー
     std::vector<Mesh<ColorVertexData>>::iterator velocityMeshItr_; // メッシュイテレータ

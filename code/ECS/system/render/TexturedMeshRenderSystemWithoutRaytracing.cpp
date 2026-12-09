@@ -59,7 +59,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderer(const EntityHan
         entityTransform->UpdateMatrix();
     }
 
-    auto& modelMeshRenderers = GetComponents<ModelMeshRenderer>(_entity);
+    auto modelMeshRenderers = ToComponentSpan(GetComponent<ModelMeshRenderer>(_entity));
     if (!modelMeshRenderers.empty()) {
 
         for (auto& renderer : modelMeshRenderers) {
@@ -97,7 +97,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderer(const EntityHan
 
     // PlaneRenderer等のプリミティブ系レンダラーは種類ごとにコンポーネント型が異なるが、
     // 振り分け方はModelMeshRendererと同じため、ここで共通のラムダにまとめている
-    auto dispatchPrimitive = [this, _entity, entityTransform](auto& renderers) {
+    auto dispatchPrimitive = [this, _entity, entityTransform](auto renderers) {
         for (auto& renderer : renderers) {
             if (!renderer.IsRender()) {
                 continue;
@@ -124,11 +124,11 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderer(const EntityHan
         }
     };
 
-    dispatchPrimitive(GetComponents<PlaneRenderer>(_entity));
-    dispatchPrimitive(GetComponents<RingRenderer>(_entity));
-    dispatchPrimitive(GetComponents<BoxRenderer>(_entity));
-    dispatchPrimitive(GetComponents<SphereRenderer>(_entity));
-    dispatchPrimitive(GetComponents<CylinderRenderer>(_entity));
+    dispatchPrimitive(ToComponentSpan(GetComponent<PlaneRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<RingRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<BoxRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<SphereRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<CylinderRenderer>(_entity)));
 }
 
 /// <summary>
@@ -422,42 +422,33 @@ void TexturedMeshRenderSystemWithoutRaytracing::CreatePSO() {
 /// ライトの情報を更新してバインドする
 /// </summary>
 void TexturedMeshRenderSystemWithoutRaytracing::LightUpdate() {
-    auto* directionalLight = GetComponentArray<DirectionalLight>();
-    auto* pointLight       = GetComponentArray<PointLight>();
-    auto* spotLight        = GetComponentArray<SpotLight>();
 
     auto* lightManager = LightManager::GetInstance();
 
     lightManager->ClearLights();
 
-    if (directionalLight) {
-        for (auto& lightVec : directionalLight->GetSlots()) {
-            for (auto& light : lightVec.components) {
-                if (light.isActive) {
-                    lightManager->PushDirectionalLight(light);
-                }
+    {
+        ForEachComponent<DirectionalLight>([&](const EntityHandle&, DirectionalLight& light) {
+            if (light.isActive) {
+                lightManager->PushDirectionalLight(light);
             }
-        }
+        });
     }
 
-    if (pointLight) {
-        for (auto& lightVec : pointLight->GetSlots()) {
-            for (auto& light : lightVec.components) {
-                if (light.isActive) {
-                    lightManager->PushPointLight(light);
-                }
+    {
+        ForEachComponent<PointLight>([&](const EntityHandle&, PointLight& light) {
+            if (light.isActive) {
+                lightManager->PushPointLight(light);
             }
-        }
+        });
     }
 
-    if (spotLight) {
-        for (auto& lightVec : spotLight->GetSlots()) {
-            for (auto& light : lightVec.components) {
-                if (light.isActive) {
-                    lightManager->PushSpotLight(light);
-                }
+    {
+        ForEachComponent<SpotLight>([&](const EntityHandle&, SpotLight& light) {
+            if (light.isActive) {
+                lightManager->PushSpotLight(light);
             }
-        }
+        });
     }
 
     LightManager::GetInstance()->Update();
@@ -583,7 +574,6 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderModelMesh(Microsoft::WRL::
         const IConstantBuffer<Transform>& meshTransform = _renderer->GetTransformBuff(index);
         auto& materialBuff                              = _renderer->GetMaterialBuff(index);
         Material* material                              = nullptr;
-        ComponentHandle materialHandle                  = _renderer->GetMaterialHandle(index);
 
         // ============================= Viewのセット ============================= //
         _commandList->IASetVertexBuffers(0, 1, &mesh.GetVBView());
@@ -594,7 +584,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderModelMesh(Microsoft::WRL::
         meshTransform.SetForRootParameter(_commandList, transformBufferIndex_);
 
         // ============================= Materialのセット ============================= //
-        material = GetComponent<Material>(materialHandle);
+        material = _renderer->FindMaterial(GetScene(), static_cast<int32_t>(index)); // メッシュごとの子 Entity の Material
         if (material) {
             material->UpdateUvMatrix();
             materialBuff.ConvertToBuffer(*material);
@@ -633,7 +623,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderPrimitiveMesh(
         int32_t materialIndex = _renderer->GetMaterialIndex();
         // ============================= Materialのセット ============================= //
         if (materialIndex >= 0) {
-            material = GetComponent<Material>(_renderer->GetHostEntityHandle(), static_cast<uint32_t>(materialIndex));
+            material = GetComponent<Material>(_renderer->GetHostEntityHandle()); // プリミティブはメッシュ1つなので、Entity 自身の Material を使う(旧 materialIndex は同型複数の添字で、1 Entity 1個になって不要)
             if (material) {
                 material->UpdateUvMatrix();
                 materialBuff.ConvertToBuffer(*material);

@@ -23,55 +23,45 @@ bool EmitterEditor::Draw(Emitter& _ctrl, const std::string& _parentLabel, Scene*
 
         ImGui::SeparatorText("Parent Transform");
 
-        auto* transformArray = _scene->GetComponentArray<Transform>();
-
         // 現在の親ラベルを解決
         std::string currentLabel = "(none)";
-        if (_ctrl.parentHandle_.IsValid() && transformArray) {
-            for (auto& slot : transformArray->GetSlots()) {
-                for (auto& transform : slot.components) {
-                    if (transform.GetHandle() == _ctrl.parentHandle_) {
-                        auto* entity = _scene->GetEntity(slot.owner);
-                        currentLabel = entity ? entity->GetUniqueID() : uuids::to_string(transform.GetHandle().uuid);
-                        break;
-                    }
-                }
-            }
+        // 親は「Transform を持つ Entity」のハンドルで持つ(ComponentHandle の廃止に伴い、旧 Transform の個体 ID から変更)
+        if (_ctrl.parentHandle_.IsValid() && _scene->GetComponent<Transform>(_ctrl.parentHandle_)) {
+            auto* entity = _scene->GetEntity(_ctrl.parentHandle_);
+            currentLabel = entity ? entity->GetUniqueID() : uuids::to_string(_ctrl.parentHandle_.uuid);
         }
 
         std::string comboLabel = "##ParentTransform" + _parentLabel;
         if (ImGui::BeginCombo(comboLabel.c_str(), currentLabel.c_str())) {
             // (none) 選択
             if (ImGui::Selectable("(none)", !_ctrl.parentHandle_.IsValid())) {
-                auto command = std::make_unique<SetterCommand<ComponentHandle>>(
+                auto command = std::make_unique<SetterCommand<EntityHandle>>(
                     &_ctrl.parentHandle_,
-                    ComponentHandle{},
-                    [&_ctrl, _scene](ComponentHandle*) { _ctrl.ResolveParent(_scene); });
+                    EntityHandle{},
+                    [&_ctrl, _scene](EntityHandle*) { _ctrl.ResolveParent(_scene); });
                 OriGine::EditorController::GetInstance()->PushCommand(std::move(command));
             }
             if (!_ctrl.parentHandle_.IsValid()) {
                 ImGui::SetItemDefaultFocus();
             }
 
-            if (transformArray) {
-                for (auto& slot : transformArray->GetSlots()) {
-                    for (auto& transform : slot.components) {
-                        auto* entity  = _scene->GetEntity(slot.owner);
-                        std::string itemLabel = entity ? entity->GetUniqueID() : uuids::to_string(transform.GetHandle().uuid);
-                        bool selected = (_ctrl.parentHandle_ == transform.GetHandle());
-                        if (ImGui::Selectable(itemLabel.c_str(), selected)) {
-                            auto newHandle = transform.GetHandle();
-                            auto command   = std::make_unique<SetterCommand<ComponentHandle>>(
-                                &_ctrl.parentHandle_,
-                                newHandle,
-                                [&_ctrl, _scene](ComponentHandle*) { _ctrl.ResolveParent(_scene); });
-                            OriGine::EditorController::GetInstance()->PushCommand(std::move(command));
-                        }
-                        if (selected) {
-                            ImGui::SetItemDefaultFocus();
-                        }
+            {
+                _scene->ForEachComponent<Transform>([&](const EntityHandle& owner, Transform&) {
+                    auto* entity  = _scene->GetEntity(owner);
+                    std::string itemLabel = entity ? entity->GetUniqueID() : uuids::to_string(owner.uuid);
+                    bool selected = (_ctrl.parentHandle_ == owner);
+                    if (ImGui::Selectable(itemLabel.c_str(), selected)) {
+                        auto newHandle = owner;
+                        auto command   = std::make_unique<SetterCommand<EntityHandle>>(
+                            &_ctrl.parentHandle_,
+                            newHandle,
+                            [&_ctrl, _scene](EntityHandle*) { _ctrl.ResolveParent(_scene); });
+                        OriGine::EditorController::GetInstance()->PushCommand(std::move(command));
                     }
-                }
+                    if (selected) {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                });
             }
             ImGui::EndCombo();
         }

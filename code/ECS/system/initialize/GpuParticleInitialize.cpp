@@ -73,7 +73,7 @@ void GpuParticleInitialize::Finalize() {
 void GpuParticleInitialize::UpdateEntity(const EntityHandle& _handle) {
     auto& commandList = dxCommand_->GetCommandList();
 
-    auto& gpuParticleVec = GetComponents<GpuParticleEmitter>(_handle);
+    auto gpuParticleVec = ToComponentSpan(GetComponent<GpuParticleEmitter>(_handle));
 
     for (auto itr = gpuParticleVec.begin();
         itr != gpuParticleVec.end();

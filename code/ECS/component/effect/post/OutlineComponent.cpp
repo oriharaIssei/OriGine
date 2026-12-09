@@ -9,6 +9,7 @@
 #include "component/material/Material.h"
 
 #include "component/renderer/MeshRenderer.h"
+#include "component/renderer/ModelMeshRenderer.h"
 #include "component/renderer/primitive/BoxRenderer.h"
 #include "component/renderer/primitive/CylinderRenderer.h"
 #include "component/renderer/primitive/PlaneRenderer.h"
@@ -17,6 +18,8 @@
 
 #ifdef ORIGINE_EDITOR_ENABLED
 #include "myGui/MyGui.h"
+#include "editor/EditorController.h"
+#include <format>
 #endif // DEBUG
 
 using namespace OriGine;
@@ -50,42 +53,37 @@ void OutlineComponent::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] con
     ImGui::Spacing();
 
     // material
-    auto& materials = _scene->GetComponents<Material>(_owner);
-    if (materials.empty()) {
-        ImGui::Text("Material is not assigned!");
-    } else {
-        // usingMaterialHandle が未設定/無効なら、所有エンティティの先頭マテリアルにフォールバックする
-        Material* material = nullptr;
-        if (usingMaterialHandle.IsValid()) {
-            material = _scene->GetComponent<Material>(usingMaterialHandle);
-        }
-        if (!material) {
-            material = _scene->GetComponent<Material>(_owner);
-        }
-
-        int32_t preMaterialIndex = -1;
-        if (usingMaterialHandle.IsValid()) {
-            for (int32_t mIndex = 0; mIndex < materials.size(); ++mIndex) {
-                if (materials[mIndex].GetHandle() == usingMaterialHandle) {
-                    preMaterialIndex = mIndex;
-                    break;
+    // usingMaterialHandle は「Material を持つ Entity」のハンドル。ModelMeshRenderer を持つ Entity では
+    // メッシュごとの子 Entity が候補になるので、メッシュ番号で選ぶ(旧: 同じ Entity の Material 配列から選ぶ)。
+    // 未設定なら所有 Entity の Material を使う(描画側のフォールバックは変えていない)
+    if (auto* modelRenderer = _scene->GetComponent<ModelMeshRenderer>(_owner)) {
+        const std::string comboLabel = "Material Mesh##" + _parentLabel;
+        const std::string preview    = usingMaterialHandle.IsValid() ? uuids::to_string(usingMaterialHandle.uuid) : std::string("(owner's Material)");
+        if (ImGui::BeginCombo(comboLabel.c_str(), preview.c_str())) {
+            if (ImGui::Selectable("(owner's Material)", !usingMaterialHandle.IsValid())) {
+                OriGine::EditorController::GetInstance()->PushCommand(
+                    std::make_unique<SetterCommand<EntityHandle>>(&usingMaterialHandle, EntityHandle{}));
+            }
+            for (int32_t i = 0; i < modelRenderer->GetMaterialHandleCount(); ++i) {
+                const EntityHandle candidate = modelRenderer->GetMaterialHandle(i);
+                if (!candidate.IsValid() || !modelRenderer->FindMaterial(_scene, i)) {
+                    continue;
+                }
+                const std::string itemLabel = std::format("Mesh [{}] : {}##{}", i, uuids::to_string(candidate.uuid), _parentLabel);
+                if (ImGui::Selectable(itemLabel.c_str(), usingMaterialHandle == candidate)) {
+                    OriGine::EditorController::GetInstance()->PushCommand(
+                        std::make_unique<SetterCommand<EntityHandle>>(&usingMaterialHandle, candidate));
                 }
             }
+            ImGui::EndCombo();
         }
-        int32_t materialIndex = preMaterialIndex;
-        ImGui::InputInt(("Material Index##" + _parentLabel).c_str(), &materialIndex);
-        materialIndex = std::clamp(materialIndex, 0, static_cast<int32_t>(materials.size()) - 1);
-        // インデックスが変更された場合のみ、アンドゥ可能なコマンドとしてハンドル変更を発行する
-        if (materialIndex != preMaterialIndex) {
-            ComponentHandle newMaterialHandle;
-            if (materialIndex != -1) {
-                newMaterialHandle = materials[materialIndex].GetHandle();
-            }
-            auto setMaterialCommand = std::make_unique<SetterCommand<ComponentHandle>>(
-                &usingMaterialHandle,
-                newMaterialHandle);
-            OriGine::EditorController::GetInstance()->PushCommand(std::move(setMaterialCommand));
-        }
+    }
+    if (usingMaterialHandle.IsValid() && _scene->GetComponent<Material>(usingMaterialHandle)) {
+        ImGui::Text("Using Material Entity: %s", uuids::to_string(usingMaterialHandle.uuid).c_str());
+    } else if (_scene->GetComponent<Material>(_owner)) {
+        ImGui::Text("Using Material: owner's Material (default)");
+    } else {
+        ImGui::Text("Material is not assigned!");
     }
 
 #endif // DEBUG
@@ -96,7 +94,8 @@ void OutlineComponent::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] con
 /// </summary>
 void OriGine::to_json(nlohmann::json& _j, const OutlineComponent& _comp) {
     _j["isActive"]            = _comp.isActive;
-    _j["usingMaterialHandle"] = _comp.usingMaterialHandle;
+    // 旧 ComponentHandle の保存形式(uuid 文字列)を保つ。EntityHandle 既定の {"uuid": ...} にするとセーブデータ・golden が変わる
+    _j["usingMaterialHandle"] = uuids::to_string(_comp.usingMaterialHandle.uuid);
     _j["outlineWidth"]        = _comp.paramData.openData_.outlineWidth;
     _j["outlineColor"]        = _comp.paramData.openData_.outlineColor;
 }
@@ -106,7 +105,15 @@ void OriGine::to_json(nlohmann::json& _j, const OutlineComponent& _comp) {
 /// </summary>
 void OriGine::from_json(const nlohmann::json& _j, OutlineComponent& _comp) {
     _j.at("isActive").get_to(_comp.isActive);
-    _j.at("usingMaterialHandle").get_to(_comp.usingMaterialHandle);
+    {
+        // 文字列(現形式)とオブジェクト {"uuid": ...}(EntityHandle 既定形式)の両方を受ける
+        const nlohmann::json& h = _j.at("usingMaterialHandle");
+        std::string uuidStr     = h.is_object() ? h.at("uuid").get<std::string>() : h.get<std::string>();
+        auto uuid               = uuids::uuid::from_string(uuidStr);
+        if (uuid.has_value()) {
+            _comp.usingMaterialHandle.uuid = uuid.value();
+        }
+    }
     _j.at("outlineWidth").get_to(_comp.paramData.openData_.outlineWidth);
     _j.at("outlineColor").get_to(_comp.paramData.openData_.outlineColor);
 }

@@ -110,7 +110,6 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #endif // ENGINE_SYSTEMS
 
 #ifdef ENGINE_COMPONENTS
-#include "component/ComponentArray.h"
 #include "component/ComponentReflection.h"
 #include "component/ComponentRegistry.h"
 #include "component/ComponentRepository.h"

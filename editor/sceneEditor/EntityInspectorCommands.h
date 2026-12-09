@@ -139,7 +139,7 @@ private:
 class RemoveComponentFromEditListCommand
     : public IEditCommand {
 public:
-    RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea, const ::std::string& _componentTypeName, int32_t _compIndex);
+    RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea, const ::std::string& _componentTypeName);
     ~RemoveComponentFromEditListCommand() override = default;
     void Execute() override;
     void Undo() override;
@@ -147,7 +147,6 @@ public:
 private:
     EntityInspectorArea* parentArea_ = nullptr;
     ::std::string componentTypeName_;
-    int32_t componentIndex_ = 0;
     nlohmann::json componentData_;
 };
 
@@ -357,7 +356,7 @@ private:
 class RemoveComponentForEntityCommand
     : public IEditCommand {
 public:
-    RemoveComponentForEntityCommand(OriGine::Scene* _scene, const ::std::string& _componentTypeName, const OriGine::EntityHandle& _entityHandle, int32_t _compIndex = 0);
+    RemoveComponentForEntityCommand(OriGine::Scene* _scene, const ::std::string& _componentTypeName, const OriGine::EntityHandle& _entityHandle);
     ~RemoveComponentForEntityCommand() override = default;
     void Execute() override;
     void Undo() override;
@@ -366,7 +365,6 @@ private:
     OriGine::Scene* scene_ = nullptr;
     ::std::string componentTypeName_;
     OriGine::EntityHandle entityHandle_ = OriGine::EntityHandle();
-    int32_t compIndex_                  = 0;
     nlohmann::json componentData_;
 };
 

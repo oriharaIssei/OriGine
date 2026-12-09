@@ -4,10 +4,11 @@
 #include <chrono>
 
 /// engine
+#include "Engine.h"
 #include "benchmark/BenchmarkSceneBuilder.h"
 #include "input/InputManager.h"
 #include "scene/Scene.h"
-#include "scene/SceneFactory.h"
+#include "scene/SceneSerializer.h"
 #include "scene/SceneManager.h"
 
 /// profiler
@@ -57,7 +58,8 @@ std::vector<SerializeBenchRecord> RunSerializeBenchmark(const BenchmarkConfig& _
         kSerializeSourceSceneName,
         InputManager::GetInstance()->GetKeyboard(),
         InputManager::GetInstance()->GetMouse(),
-        InputManager::GetInstance()->GetGamePad());
+        InputManager::GetInstance()->GetGamePad(),
+        Engine::GetInstance()->GetChunkAllocator());
 
     Scene* sourceScene = sourceManager.GetCurrentScene();
     if (!sourceScene) {
@@ -66,13 +68,11 @@ std::vector<SerializeBenchRecord> RunSerializeBenchmark(const BenchmarkConfig& _
     }
     BuildBenchmarkScene(sourceScene, _config);
 
-    SceneFactory factory;
-
     for (uint32_t repeat = 1; repeat <= _repeat; ++repeat) {
         // --- 保存 ---
         const AllocationCounter::CumulativeStats beforeSave = AllocationCounter::GetCumulativeStats();
         const Clock::time_point saveBegin                    = Clock::now();
-        nlohmann::json sceneJson                              = factory.CreateSceneJsonFromScene(sourceScene);
+        nlohmann::json sceneJson                              = SceneSerializer::CreateSceneJsonFromScene(sourceScene);
         const Clock::time_point saveEnd                       = Clock::now();
         const AllocationCounter::CumulativeStats afterSave    = AllocationCounter::GetCumulativeStats();
 
@@ -100,7 +100,8 @@ std::vector<SerializeBenchRecord> RunSerializeBenchmark(const BenchmarkConfig& _
             kSerializeTargetSceneName,
             InputManager::GetInstance()->GetKeyboard(),
             InputManager::GetInstance()->GetMouse(),
-            InputManager::GetInstance()->GetGamePad());
+            InputManager::GetInstance()->GetGamePad(),
+        Engine::GetInstance()->GetChunkAllocator());
 
         Scene* targetScene = targetManager.GetCurrentScene();
         if (!targetScene) {
@@ -110,7 +111,7 @@ std::vector<SerializeBenchRecord> RunSerializeBenchmark(const BenchmarkConfig& _
 
         const AllocationCounter::CumulativeStats beforeLoad = AllocationCounter::GetCumulativeStats();
         const Clock::time_point loadBegin                    = Clock::now();
-        factory.BuildSceneFromJson(targetScene, sceneJson);
+        SceneSerializer::BuildSceneFromJson(targetScene, sceneJson);
         const Clock::time_point loadEnd                     = Clock::now();
         const AllocationCounter::CumulativeStats afterLoad   = AllocationCounter::GetCumulativeStats();
 

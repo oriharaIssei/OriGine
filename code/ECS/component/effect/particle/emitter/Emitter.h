@@ -7,7 +7,7 @@
 // shape
 #include "EmitterShape.h"
 // component
-#include "component/ComponentHandle.h"
+#include "entity/EntityHandle.h"
 
 /// externals
 #include <nlohmann/json.hpp>
@@ -100,8 +100,8 @@ public:
     Transform* GetParent() const { return parent_; }
     void SetParent(Transform* _parent) { parent_ = _parent; }
 
-    const ComponentHandle& GetParentHandle() const { return parentHandle_; }
-    void SetParentHandle(const ComponentHandle& _handle) { parentHandle_ = _handle; }
+    const EntityHandle& GetParentHandle() const { return parentHandle_; }
+    void SetParentHandle(const EntityHandle& _handle) { parentHandle_ = _handle; }
 
     /// <summary>
     /// parentHandle_ から parent_ (キャッシュポインタ) を解決する。
@@ -151,7 +151,7 @@ private:
 
     // originPos_ はワールド空間でのオフセット。
     // worldOriginPos_ = parent_->GetWorldTranslate() + originPos_
-    ComponentHandle parentHandle_; // シリアライズ・エディタ設定用
+    EntityHandle parentHandle_; // シリアライズ・エディタ設定用
     Transform* parent_ = nullptr; // ランタイムキャッシュ（ResolveParent で更新）
 };
 

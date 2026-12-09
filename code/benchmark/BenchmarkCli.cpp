@@ -103,7 +103,7 @@ void ParseBenchmarkArgs(const std::vector<std::string>& _commandLines, Benchmark
 
 /// <summary>
 /// "--bench-serialize" 経路の本体。BuildBenchmarkSceneと同じ生成規則のシーンで
-/// SceneFactory の保存・読み込みだけを計測し、CSVを1本書き出す(D-2)。
+/// SceneSerializer の保存・読み込みだけを計測し、CSVを1本書き出す(D-2)。
 /// "--bench" 側(RunCliBenchmarkIfRequested本体)とはシーンもCSVも別物として扱う。
 /// </summary>
 bool RunSerializeBenchmarkCli(const std::vector<std::string>& _commandLines) {
@@ -199,7 +199,8 @@ bool RunCliBenchmarkIfRequested(const std::vector<std::string>& _commandLines) {
         kBenchmarkSceneName,
         InputManager::GetInstance()->GetKeyboard(),
         InputManager::GetInstance()->GetMouse(),
-        InputManager::GetInstance()->GetGamePad());
+        InputManager::GetInstance()->GetGamePad(),
+        Engine::GetInstance()->GetChunkAllocator());
 
     Scene* scene = benchSceneManager.GetCurrentScene();
     if (!scene) {

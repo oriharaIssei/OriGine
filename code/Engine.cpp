@@ -21,6 +21,7 @@
 #include "directX12/ShaderManager.h"
 #include "text/FontManager.h"
 #include "winApp/WinApp.h"
+#include "ECS/chunk/ChunkAllocator.h"
 
 // messageBus
 #include "messageBus/MessageBus.h"
@@ -173,6 +174,10 @@ void Engine::Initialize() {
 
     auto* manager = OriGine::CollisionCategoryManager::GetInstance();
     manager->LoadFromGlobalVariables();
+
+	// ECSのChunk管理用のChunkAllocatorを生成
+	chunkAllocator_ = std::make_unique<ChunkAllocator>();
+	LOG_INFO("Engine initialized successfully.");
 }
 
 /// <summary> エンジンの終了処理. 各システムの Finalize を逆順に呼び出し、DX12 リソースを安全に解放する. </summary>

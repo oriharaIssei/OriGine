@@ -56,7 +56,7 @@ public:
     void PlayUVAnimation();
 
 private:
-    ComponentHandle spriteComponentHandle_ = ComponentHandle();
+    EntityHandle spriteComponentHandle_ = EntityHandle();
 
     float duration_    = 0.0f; // (秒)
     float currentTime_ = 0.0f; // (秒)
@@ -96,8 +96,8 @@ public:
     bool IsTransformAnimationEnded() const { return transformAnimationState_.isEnd_; }
     bool IsUVAnimationEnded() const { return uvAnimationState_.isEnd_; }
 
-    ComponentHandle GetSpriteComponentHandle() const { return spriteComponentHandle_; }
-    void SetSpriteComponentHandle(ComponentHandle _handle) { spriteComponentHandle_ = _handle; }
+    EntityHandle GetSpriteComponentHandle() const { return spriteComponentHandle_; }
+    void SetSpriteComponentHandle(EntityHandle _handle) { spriteComponentHandle_ = _handle; }
 
     AnimationCurve<Vec4f>& GetColorCurve() { return colorCurve_; }
     AnimationCurve<Vec2f>& GetScaleCurve() { return scaleCurve_; }

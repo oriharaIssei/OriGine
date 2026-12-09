@@ -12,11 +12,10 @@ namespace OriGine {
 /// 理由:
 ///
 /// RegisterComponent&lt;T&gt;() はテンプレートなので、呼んだ側の翻訳単位で
-/// ComponentArray&lt;T&gt; を実体化する。ComponentArray&lt;T&gt; は IComponentArray の
-/// 純粋仮想関数をすべてオーバーライドするため、型が1つでも構築されると
-/// (Save/Load/AddComponent 等の呼び出しが実際に無くても)vtable のために
+/// ComponentInfo の関数ポインタ表(construct_/destruct_/initialize_/finalize_/
+/// toJson_/fromJson_)を実体化する。表が指す関数は、呼び出しが実際に無くても実体化されるため、
 /// T::Initialize/Finalize/コンストラクタ/デストラクタ、および(手書き to_json/from_json の
-/// 型では)to_json/from_json の実体化が要る。
+/// 型では)to_json/from_json の実体が要る。
 ///
 /// OutlineComponent はこれらが OriGine.dll 内の .cpp に非inline・非exportで定義されているため、
 /// EXE 側(project/application/code/FrameWork.cpp)の翻訳単位で RegisterComponent&lt;T&gt;() を
@@ -34,6 +33,10 @@ namespace OriGine {
 /// (旧 FrameWork.cpp では EXE 側で直接登録していた)。ここに合流させたのは、
 /// 「エディタ用に付け外しできるようにするだけの登録」という役割が同じだからで、
 /// 必然ではなく整理のための移動。
+///
+/// Material / ModelMeshRenderer: ModelMeshRenderer はメッシュごとに子 Entity を作り、その子に Material を載せる
+/// (Material は 1 Entity に1個)。どちらも Initialize/Finalize/to_json/from_json が OriGine.dll 内の
+/// .cpp に非export で定義されているため、OutlineComponent と同じ理由でここ(DLL 側)で登録する。
 ///
 /// SmoothingEffectParam は 2026-09-22 に to_json/from_json を namespace OriGine 内へ移し、
 /// friend 宣言と ADL が一致するよう修正したため、他の型と同様にここへ登録する。

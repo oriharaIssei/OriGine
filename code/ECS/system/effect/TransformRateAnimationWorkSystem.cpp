@@ -15,7 +15,7 @@ using namespace OriGine;
 /// </summary>
 /// <param name="_handle">対象のエンティティハンドル</param>
 void TransformRateAnimationWorkSystem::UpdateEntity(const EntityHandle& _handle) {
-    auto& animations = GetComponents<TransformRateAnimation>(_handle);
+    auto animations = ToComponentSpan(GetComponent<TransformRateAnimation>(_handle));
     if (animations.empty()) {
         return;
     }
@@ -23,11 +23,7 @@ void TransformRateAnimationWorkSystem::UpdateEntity(const EntityHandle& _handle)
     const float deltaTime = Engine::GetInstance()->GetDeltaTimer()->GetScaledDeltaTime("Effect");
 
     for (auto& rateAnim : animations) {
-        int32_t transformIndex = rateAnim.GetTargetTransformIndex();
-        if (transformIndex < 0) {
-            continue;
-        }
-        auto trans = GetComponent<Transform>(_handle, static_cast<uint32_t>(transformIndex));
+        auto trans = GetComponent<Transform>(_handle);
         rateAnim.Update(deltaTime, trans);
     }
 }

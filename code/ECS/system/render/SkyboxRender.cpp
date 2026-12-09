@@ -54,7 +54,7 @@ void SkyboxRender::StartRender() {
 /// </summary>
 /// <param name="_entity">対象のエンティティハンドル</param>
 void SkyboxRender::DispatchRenderer(const EntityHandle& _entity) {
-    std::vector<SkyboxRenderer>& renderers = GetComponents<SkyboxRenderer>(_entity);
+    auto renderers = ToComponentSpan(GetComponent<SkyboxRenderer>(_entity));
     // nullptr なら これ以上存在しないとして終了
     if (renderers.empty()) {
         return;

@@ -1,4 +1,5 @@
 #include "GradationEffect.h"
+#include "component/renderer/ModelMeshRenderer.h"
 
 /// engine
 #include "Engine.h"
@@ -180,7 +181,7 @@ void GradationEffect::RenderEnd() {
 /// </summary>
 /// <param name="_handle">エンティティ</param>
 void GradationEffect::DispatchComponent(const EntityHandle& _handle) {
-    auto& effectParams = GetComponents<GradationComponent>(_handle);
+    auto effectParams = ToComponentSpan(GetComponent<GradationComponent>(_handle));
 
     if (effectParams.empty()) {
         return; // コンポーネントがない場合は何もしない
@@ -193,8 +194,9 @@ void GradationEffect::DispatchComponent(const EntityHandle& _handle) {
 
         int32_t materialIndex = param.GetMaterialIndex();
         auto& uvTransBuff     = param.GetMaterialBuff();
-        if (materialIndex >= 0) {
-            Material* material = GetComponent<Material>(_handle, materialIndex);
+        // 添字はメッシュ番号。Material は子 Entity が持つので、Material が無いメッシュは既定のテクスチャ・色のまま描く
+        Material* material = materialIndex >= 0 ? FindMeshMaterial(GetScene(), _handle, materialIndex) : nullptr;
+        if (material) {
             material->UpdateUvMatrix();
 
             uvTransBuff.ConvertToBuffer(ColorAndUvTransform(material->color_, material->uvTransform_));

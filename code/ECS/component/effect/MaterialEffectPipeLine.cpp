@@ -64,7 +64,7 @@ void MaterialEffectPipeLine::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused
     };
 
     std::string label          = "MaterialIndex##" + _parentLabel;
-    auto& materials            = _scene->GetComponents<Material>(_entity);
+    auto materials            = ToComponentSpan(_scene->GetComponent<Material>(_entity));
     int32_t entityMaterialSize = static_cast<int32_t>(materials.size());
 
     if (entityMaterialSize <= 0) {
@@ -103,19 +103,19 @@ void MaterialEffectPipeLine::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused
 
     effectEntityIds.emplace_back(std::vector<EntityHandle>());
     effectEntityIds[0].reserve(10);
-    for (auto& indexBind : _scene->GetComponentArray<DissolveEffectParam>()->GetSlots()) {
-        effectEntityIds[0].emplace_back(indexBind.owner);
-    }
+    _scene->ForEachComponent<DissolveEffectParam>([&](const EntityHandle& effectOwner, DissolveEffectParam&) {
+        effectEntityIds[0].emplace_back(effectOwner);
+    });
     effectEntityIds.emplace_back(std::vector<EntityHandle>());
     effectEntityIds[1].reserve(10);
-    for (auto& indexBind : _scene->GetComponentArray<DistortionEffectParam>()->GetSlots()) {
-        effectEntityIds[1].emplace_back(indexBind.owner);
-    }
+    _scene->ForEachComponent<DistortionEffectParam>([&](const EntityHandle& effectOwner, DistortionEffectParam&) {
+        effectEntityIds[1].emplace_back(effectOwner);
+    });
     effectEntityIds.emplace_back(std::vector<EntityHandle>());
     effectEntityIds[2].reserve(10);
-    for (auto& indexBind : _scene->GetComponentArray<GradationComponent>()->GetSlots()) {
-        effectEntityIds[2].emplace_back(indexBind.owner);
-    }
+    _scene->ForEachComponent<GradationComponent>([&](const EntityHandle& effectOwner, GradationComponent&) {
+        effectEntityIds[2].emplace_back(effectOwner);
+    });
 
     ImGui::Spacing();
 

@@ -23,7 +23,6 @@ struct Quaternion final
      using Vector<4, float>::operator*=;*/
     using Vector<4, float>::operator/;
     using Vector<4, float>::operator/=;
-    using Vector<4, float>::operator=;
     using Vector<4, float>::operator==;
     using Vector<4, float>::operator!=;
 
@@ -33,7 +32,7 @@ struct Quaternion final
         : Vector<4, float>(x, y, z, w) {}
     constexpr Quaternion(const Vec3f& v, float w)
         : Vector<4, float>(v[X], v[Y], v[Z], w) {}
-    constexpr Quaternion(const Quaternion& q)
+    constexpr Quaternion(const Quaternion& q) noexcept
         : Vector<4, float>(q[X], q[Y], q[Z], q[W]) {}
 
     constexpr Quaternion operator*(const Quaternion& q2) const {

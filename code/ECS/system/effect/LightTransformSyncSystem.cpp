@@ -11,12 +11,12 @@ using namespace OriGine;
 void LightTransformSyncSystem::UpdateEntity(const EntityHandle& _handle) {
     // PointLight の位置を Transform から同期
     {
-        auto& pointLights = GetComponents<PointLight>(_handle);
+        auto pointLights = ToComponentSpan(GetComponent<PointLight>(_handle));
         for (auto& light : pointLights) {
             if (light.targetTransformIndex < 0) {
                 continue;
             }
-            auto* transform = GetComponent<Transform>(_handle, static_cast<uint32_t>(light.targetTransformIndex));
+            auto* transform = GetComponent<Transform>(_handle);
             if (!transform) {
                 continue;
             }
@@ -26,12 +26,12 @@ void LightTransformSyncSystem::UpdateEntity(const EntityHandle& _handle) {
 
     // SpotLight の位置・方向を Transform から同期
     {
-        auto& spotLights = GetComponents<SpotLight>(_handle);
+        auto spotLights = ToComponentSpan(GetComponent<SpotLight>(_handle));
         for (auto& light : spotLights) {
             if (light.targetTransformIndex < 0) {
                 continue;
             }
-            auto* transform = GetComponent<Transform>(_handle, static_cast<uint32_t>(light.targetTransformIndex));
+            auto* transform = GetComponent<Transform>(_handle);
             if (!transform) {
                 continue;
             }

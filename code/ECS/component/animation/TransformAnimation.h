@@ -78,7 +78,6 @@ private:
     void UpdateTransform(Transform* _transform);
 
 private:
-    int32_t targetTransformIndex_ = -1;
 #ifdef DEBUG
     bool isDebugPlay_ = false;
 #endif // DEBUG
@@ -127,8 +126,6 @@ public: // アクセッサ
         currentTime_           = duration_;
     }
 
-    int32_t GetTargetTransformIndex() const { return targetTransformIndex_; }
-    void SetTargetTransformIndex(int32_t _idx) { targetTransformIndex_ = _idx; }
 
     AnimationCurve<Vec3f>& GetScaleCurve() { return scaleCurve_; }
     AnimationCurve<Quaternion>& GetRotateCurve() { return rotateCurve_; }

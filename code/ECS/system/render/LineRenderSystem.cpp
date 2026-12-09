@@ -61,7 +61,7 @@ void LineRenderSystem::StartRender() {
 /// </summary>
 /// <param name="_entity">対象のエンティティハンドル</param>
 void LineRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    std::vector<LineRenderer>& renderers = GetComponents<LineRenderer>(_entity);
+    auto renderers = ToComponentSpan(GetComponent<LineRenderer>(_entity));
     if (renderers.empty()) {
         return;
     }

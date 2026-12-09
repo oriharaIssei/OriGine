@@ -71,30 +71,25 @@ EntityHandle ISystem::CreateEntity(const ::std::string& _dataTypeName, bool _isU
 }
 
 /// <summary>
-/// コンポーネント配列の取得
-/// </summary>
-/// <param name="_typeName">コンポーネントの型名</param>
-/// <returns>コンポーネント配列のインターフェース</returns>
-IComponentArray* ISystem::GetComponentArray(const ::std::string& _typeName) {
-    if (scene_ == nullptr) {
-        LOG_ERROR("ComponentRepository is not Set.");
-        return nullptr;
-    }
-    return scene_->GetComponentRepositoryRef()->GetComponentArray(_typeName);
-}
-
-/// <summary>
-/// コンポーネントの追加
+/// コンポーネントの追加(型名指定)
 /// </summary>
 /// <param name="_entity">対象のエンティティハンドル</param>
 /// <param name="_typeName">追加するコンポーネントの型名</param>
-/// <returns>追加したコンポーネントのハンドル</returns>
-ComponentHandle ISystem::AddComponent(const EntityHandle& _entity, const ::std::string& _typeName) {
+/// <returns>追加できたら true</returns>
+bool ISystem::AddComponent(const EntityHandle& _entity, const ::std::string& _typeName) {
     if (scene_ == nullptr) {
-        LOG_ERROR("ComponentRepository is not Set.");
-        return ComponentHandle();
+        LOG_ERROR("Scene is not Set.");
+        return false;
     }
-    return scene_->GetComponentRepositoryRef()->GetComponentArray(_typeName)->AddComponent(scene_, _entity);
+    return scene_->AddComponent(_typeName, _entity);
+}
+
+bool ISystem::AddComponentById(const EntityHandle& _entity, ComponentTypeId _typeId) {
+    if (scene_ == nullptr) {
+        LOG_ERROR("Scene is not Set.");
+        return false;
+    }
+    return scene_->AddComponentById(_typeId, _entity);
 }
 
 /// <summary>

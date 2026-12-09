@@ -167,7 +167,7 @@ void RadialBlurEffect::RenderEnd() {
 /// </summary>
 /// <param name="_handle">エンティティ</param>
 void RadialBlurEffect::DispatchComponent(const EntityHandle& _handle) {
-    auto& components = GetComponents<RadialBlurParam>(_handle);
+    auto components = ToComponentSpan(GetComponent<RadialBlurParam>(_handle));
     if (components.empty()) {
         return;
     }

@@ -71,7 +71,7 @@ void SubSceneRender::RenderEnd() {
 /// </summary>
 /// <param name="_handle">エンティティ</param>
 void SubSceneRender::DispatchComponent(const EntityHandle& _handle) {
-    auto& subScenes = GetComponents<SubScene>(_handle);
+    auto subScenes = ToComponentSpan(GetComponent<SubScene>(_handle));
     for (auto& subScene : subScenes) {
         if (!subScene.IsActive()) {
             continue;

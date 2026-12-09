@@ -174,7 +174,7 @@ void VignetteEffect::RenderEnd() {
 /// </summary>
 /// <param name="_handle">エンティティ</param>
 void VignetteEffect::DispatchComponent(const EntityHandle& _handle) {
-    auto& vignetteParams = GetComponents<VignetteParam>(_handle);
+    auto vignetteParams = ToComponentSpan(GetComponent<VignetteParam>(_handle));
 
     if (vignetteParams.empty()) {
         return;

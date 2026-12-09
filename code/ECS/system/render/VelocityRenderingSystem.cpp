@@ -23,7 +23,6 @@ void VelocityRenderingSystem::Initialize() {
 
     BaseRenderSystem::Initialize();
 
-    rigidbodies_ = GetComponentArray<Rigidbody>();
 
     velocityRenderer_ = std::make_unique<LineRenderer>(std::vector<Mesh<ColorVertexData>>());
     velocityRenderer_->Initialize(GetScene(), EntityHandle());
@@ -48,27 +47,23 @@ void VelocityRenderingSystem::CreateRenderMesh() {
     }
     velocityMeshItr_ = meshGroup->begin();
 
-    if (!rigidbodies_) {
-        return;
-    }
-
-    for (auto& compSlot : rigidbodies_->GetSlots()) {
-        Entity* entity = GetEntity(compSlot.owner);
+    ForEachComponent<Rigidbody>([&](const EntityHandle& compSlotOwner, Rigidbody&) {
+        Entity* entity = GetEntity(compSlotOwner);
         if (!entity) {
-            continue;
+            return;
         }
 
-        Transform* transform = GetComponent<Transform>(compSlot.owner);
-        Rigidbody* rigidbody = GetComponent<Rigidbody>(compSlot.owner);
+        Transform* transform = GetComponent<Transform>(compSlotOwner);
+        Rigidbody* rigidbody = GetComponent<Rigidbody>(compSlotOwner);
         if (!transform || !rigidbody) {
-            continue;
+            return;
         }
 
         Vec3f pos = transform->worldMat[3];
         Vec3f vel = rigidbody->GetVelocity();
 
         if (vel.lengthSq() < kEpsilon) {
-            continue; // ゼロベクトルならスキップ
+            return; // ゼロベクトルならスキップ
         }
 
         Vec3f end = pos + vel * Config::Debug::kVelocityScale; // スケール調整
@@ -102,7 +97,7 @@ void VelocityRenderingSystem::CreateRenderMesh() {
         velocityMeshItr_->indexes_.push_back(idxBase + 1);
         velocityMeshItr_->indexes_.push_back(idxBase + 2);
         velocityMeshItr_->indexes_.push_back(idxBase + 3);
-    }
+    });
 
     velocityMeshItr_->TransferData();
 }
@@ -126,7 +121,7 @@ void VelocityRenderingSystem::Rendering() {
 }
 
 bool VelocityRenderingSystem::ShouldSkipRender() const {
-    return !rigidbodies_ || rigidbodies_->GetEntitySlotMap().empty();
+    return !HasAnyComponent<Rigidbody>();
 }
 
 void VelocityRenderingSystem::CreatePSO() {

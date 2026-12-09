@@ -209,65 +209,55 @@ void ObjectPicker::CreatePSO() {
 }
 
 void OriGine::ObjectPicker::DispatchMeshForRaytracing() {
-    const auto& modelRendererComponentArray = scene_->GetComponentArray<ModelMeshRenderer>();
-    if (modelRendererComponentArray) {
-        for (auto& slot : modelRendererComponentArray->GetSlots()) {
-            for (size_t compIdx = 0; compIdx < slot.components.size(); ++compIdx) {
-                auto& meshRenderer = slot.components[compIdx];
-                if (!meshRenderer.IsRender()) {
+    {
+        scene_->ForEachComponent<ModelMeshRenderer>([&](const EntityHandle& owner, ModelMeshRenderer& meshRenderer) {
+            if (!meshRenderer.IsRender()) {
+                return;
+            }
+
+            auto& meshGroup = meshRenderer.GetMeshGroup();
+            for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
+                RaytracingMeshEntry entry{};
+                entry.mesh = &(*meshGroup)[meshIdx];
+                if (!entry.mesh || !entry.mesh->GetVertexBuffer().IsValid()) {
                     continue;
                 }
-
-                auto& meshGroup = meshRenderer.GetMeshGroup();
-                for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
-                    RaytracingMeshEntry entry{};
-                    entry.mesh = &(*meshGroup)[meshIdx];
-                    if (!entry.mesh || !entry.mesh->GetVertexBuffer().IsValid()) {
-                        continue;
-                    }
-                    entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
-                    entry.worldMat   = meshRenderer.GetTransform(meshIdx).worldMat;
-                    entry.isDynamic  = MeshIsDynamic(scene_, slot.owner, meshRenderer.GetMeshRaytracingType(meshIdx), true);
-                    meshForRaytracing_.push_back(entry);
-                    entityHandles_.push_back(slot.owner);
-                }
+                entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
+                entry.worldMat   = meshRenderer.GetTransform(meshIdx).worldMat;
+                entry.isDynamic  = MeshIsDynamic(scene_, owner, meshRenderer.GetMeshRaytracingType(meshIdx), true);
+                meshForRaytracing_.push_back(entry);
+                entityHandles_.push_back(owner);
             }
-        }
+        });
     }
 
-    auto dispatchPrimitiveRenderers = [this](const auto& primitiveRendererComponentArray) {
-        if (!primitiveRendererComponentArray) {
-            return;
-        }
-        for (auto& slot : primitiveRendererComponentArray->GetSlots()) {
-            for (size_t compIdx = 0; compIdx < slot.components.size(); ++compIdx) {
-                auto& meshRenderer = slot.components[compIdx];
-                if (!meshRenderer.IsRender()) {
+    auto dispatchPrimitiveRenderers = [this]<typename RendererType>() {
+        scene_->ForEachComponent<RendererType>([&](const EntityHandle& owner, RendererType& meshRenderer) {
+            if (!meshRenderer.IsRender()) {
+                return;
+            }
+            auto& meshGroup = meshRenderer.GetMeshGroup();
+            for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
+                RaytracingMeshEntry entry{};
+                entry.mesh = &(*meshGroup)[meshIdx];
+                if (!entry.mesh || !entry.mesh->GetVertexBuffer().IsValid()) {
                     continue;
                 }
-                auto& meshGroup = meshRenderer.GetMeshGroup();
-                for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
-                    RaytracingMeshEntry entry{};
-                    entry.mesh = &(*meshGroup)[meshIdx];
-                    if (!entry.mesh || !entry.mesh->GetVertexBuffer().IsValid()) {
-                        continue;
-                    }
 
-                    entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
-                    entry.worldMat   = meshRenderer.GetTransformBuff()->worldMat;
-                    entry.isDynamic  = MeshIsDynamic(scene_, slot.owner, meshRenderer.GetMeshRaytracingType(meshIdx));
-                    meshForRaytracing_.push_back(entry);
-                    entityHandles_.push_back(slot.owner);
-                }
+                entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
+                entry.worldMat   = meshRenderer.GetTransformBuff()->worldMat;
+                entry.isDynamic  = MeshIsDynamic(scene_, owner, meshRenderer.GetMeshRaytracingType(meshIdx));
+                meshForRaytracing_.push_back(entry);
+                entityHandles_.push_back(owner);
             }
-        }
+        });
     };
 
-    dispatchPrimitiveRenderers(scene_->GetComponentArray<BoxRenderer>());
-    dispatchPrimitiveRenderers(scene_->GetComponentArray<CylinderRenderer>());
-    dispatchPrimitiveRenderers(scene_->GetComponentArray<PlaneRenderer>());
-    dispatchPrimitiveRenderers(scene_->GetComponentArray<RingRenderer>());
-    dispatchPrimitiveRenderers(scene_->GetComponentArray<SphereRenderer>());
+    dispatchPrimitiveRenderers.operator()<BoxRenderer>();
+    dispatchPrimitiveRenderers.operator()<CylinderRenderer>();
+    dispatchPrimitiveRenderers.operator()<PlaneRenderer>();
+    dispatchPrimitiveRenderers.operator()<RingRenderer>();
+    dispatchPrimitiveRenderers.operator()<SphereRenderer>();
 }
 
 void OriGine::ObjectPicker::UpdateRaytracingScene() {

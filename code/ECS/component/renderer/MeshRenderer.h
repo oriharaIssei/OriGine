@@ -137,14 +137,16 @@ public: // ↓ Accessor
 
     /// <summary>
     /// 特定のメッシュを識別するためのハンドルを取得。
-    /// このコンポーネント自身のComponentHandleとmeshGroup_内のインデックスを組み合わせることで、
-    /// 「どのコンポーネントの何番目のメッシュか」を一意に表現する
+    /// 持ち主の Entity(hostEntityHandle_)と meshGroup_ 内のインデックスの組で、「どの Entity の何番目のメッシュか」を表す
+    /// (旧実装は自分自身の ComponentHandle を使っていたが廃止された)。
+    /// 注意: 同じ Entity に複数種のレンダラ(ModelMeshRenderer と BoxRenderer など)が載ると、キーが衝突する。
+    /// 1 Entity に載せるレンダラは1種類にすること(複数モデルは ModelMeshRenderer の型内配列で表せる)
     /// </summary>
     /// <param name="_meshIndex"></param>
     /// <returns></returns>
     MeshHandle GetMeshHandle(int32_t _meshIndex) const {
         MeshHandle handle{};
-        handle.handle    = this->GetHandle();
+        handle.handle    = hostEntityHandle_;
         handle.meshIndex = static_cast<uint32_t>(_meshIndex);
         return handle;
     }
@@ -156,7 +158,7 @@ public: // ↓ Accessor
         std::vector<MeshHandle> handles;
         for (size_t i = 0; i < meshGroup_->size(); ++i) {
             MeshHandle handle{};
-            handle.handle    = this->GetHandle();
+            handle.handle    = hostEntityHandle_;
             handle.meshIndex = static_cast<uint32_t>(i);
             handles.push_back(handle);
         }

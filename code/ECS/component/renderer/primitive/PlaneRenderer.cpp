@@ -82,7 +82,7 @@ void PlaneRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const 
     ImGui::Spacing();
 
     label                      = "MaterialIndex##" + _parentLabel;
-    auto& materials            = _scene->GetComponents<Material>(_entity);
+    auto materials            = ToComponentSpan(_scene->GetComponent<Material>(_entity));
     int32_t entityMaterialSize = static_cast<int32_t>(materials.size()) - 1;
     InputGuiCommand(label, materialIndex_);
 

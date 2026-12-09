@@ -47,37 +47,37 @@ void EffectAutoDestroySystem::UpdateEntity(const OriGine::EntityHandle& _handle)
     // 再生中であれば、まだ生存させる(いずれも再生中でなければ破棄対象とする)
     bool isAlive = false;
 
-    auto& materialAnimations = GetComponents<MaterialAnimation>(_handle);
+    auto materialAnimations = ToComponentSpan(GetComponent<MaterialAnimation>(_handle));
     for (auto& anim : materialAnimations) {
         isAlive |= anim.GetAnimationIsPlay();
     }
 
-    auto& modelAnimations = GetComponents<ModelNodeAnimation>(_handle);
+    auto modelAnimations = ToComponentSpan(GetComponent<ModelNodeAnimation>(_handle));
     for (auto& anim : modelAnimations) {
         isAlive |= anim.IsPlay();
     }
 
-    auto& primAnimations = GetComponents<PrimitiveNodeAnimation>(_handle);
+    auto primAnimations = ToComponentSpan(GetComponent<PrimitiveNodeAnimation>(_handle));
     for (auto& anim : primAnimations) {
         isAlive |= anim.GetAnimationIsPlay();
     }
 
-    auto& skinningAnimations = GetComponents<SkinningAnimationComponent>(_handle);
+    auto skinningAnimations = ToComponentSpan(GetComponent<SkinningAnimationComponent>(_handle));
     for (auto& anim : skinningAnimations) {
         isAlive |= anim.IsPlay();
     }
 
-    auto& spriteAnimations = GetComponents<SpriteAnimation>(_handle);
+    auto spriteAnimations = ToComponentSpan(GetComponent<SpriteAnimation>(_handle));
     for (auto& anim : spriteAnimations) {
         isAlive |= anim.IsPlaying();
     }
 
-    auto& transAnimations = GetComponents<TransformAnimation>(_handle);
+    auto transAnimations = ToComponentSpan(GetComponent<TransformAnimation>(_handle));
     for (auto& anim : transAnimations) {
         isAlive |= anim.IsPlaying();
     }
 
-    auto& cameraActions = GetComponents<CameraAction>(_handle);
+    auto cameraActions = ToComponentSpan(GetComponent<CameraAction>(_handle));
     for (auto& action : cameraActions) {
         isAlive |= action.isPlaying();
     }

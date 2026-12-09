@@ -106,7 +106,7 @@ bool BackGroundSpriteRenderSystem::ShouldSkipRender() const {
 /// </summary>
 /// <param name="_entity">対象のエンティティハンドル</param>
 void BackGroundSpriteRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto& spriteRenderer = GetComponents<SpriteRenderer>(_entity);
+    auto spriteRenderer = ToComponentSpan(GetComponent<SpriteRenderer>(_entity));
     if (spriteRenderer.empty()) {
         return;
     }

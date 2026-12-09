@@ -42,7 +42,7 @@ void DistortionEffectParam::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]
     ImGui::Spacing();
 
     std::string label          = "MaterialIndex##" + _parentLabel;
-    auto& materials            = _scene->GetComponents<Material>(_handle);
+    auto materials            = ToComponentSpan(_scene->GetComponent<Material>(_handle));
     int32_t entityMaterialSize = static_cast<int32_t>(materials.size());
 
     if (entityMaterialSize <= 0) {

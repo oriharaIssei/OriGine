@@ -24,7 +24,6 @@ void TransformRateAnimation::Initialize(Scene* /*_scene*/, const EntityHandle& /
 /// </summary>
 void TransformRateAnimation::Finalize() {
     isPlay_              = false;
-    targetTransformIndex_ = -1;
     scaleRate_            = {};
     rotateRate_           = {};
     translateRate_        = {};
@@ -38,16 +37,6 @@ void TransformRateAnimation::Edit(
 #ifdef ORIGINE_EDITOR_ENABLED
 
     ::std::string label;
-
-    // Target Transform Index
-    label                       = "Target Transform Index##" + _parentLabel;
-    auto& transforms            = _scene->GetComponents<Transform>(_entity);
-    int32_t entityTransformSize = static_cast<int32_t>(transforms.size()) - 1;
-
-    InputGuiCommand(label, targetTransformIndex_);
-    targetTransformIndex_ = std::clamp(targetTransformIndex_, -1, entityTransformSize);
-
-    ::ImGui::Spacing();
 
     // Play
     CheckBoxCommand("Is Play##" + _parentLabel, isPlay_);
@@ -110,7 +99,6 @@ void TransformRateAnimation::Update(float _deltaTime, Transform* _transform) {
 /// TransformRateAnimation を JSON へ書き出す
 /// </summary>
 void OriGine::to_json(nlohmann::json& _j, const TransformRateAnimation& _comp) {
-    _j["targetTransformIndex"] = _comp.targetTransformIndex_;
     _j["isPlay"]               = _comp.isPlay_;
 
     auto writeRate = [&_j](const std::string& _name, const TransformRateAnimation::RateParam& _rate) {
@@ -128,7 +116,7 @@ void OriGine::to_json(nlohmann::json& _j, const TransformRateAnimation& _comp) {
 /// JSON から TransformRateAnimation を復元する
 /// </summary>
 void OriGine::from_json(const nlohmann::json& _j, TransformRateAnimation& _comp) {
-    _j.at("targetTransformIndex").get_to(_comp.targetTransformIndex_);
+    // 旧データの "targetTransformIndex" は読み捨てる(Transform は 1 Entity に1個なので対象は常にその Transform)
     _j.at("isPlay").get_to(_comp.isPlay_);
 
     auto readRate = [&_j](const std::string& _name, TransformRateAnimation::RateParam& _rate) {

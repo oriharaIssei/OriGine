@@ -58,9 +58,8 @@ void BuildBenchmarkScene(Scene* _scene, const BenchmarkConfig& _config) {
     for (uint32_t i = 0; i < _config.entityCount; ++i) {
         EntityHandle handle = _scene->CreateEntity("BenchmarkEntity", false);
 
-        _scene->AddComponent<Transform>(handle);
-        _scene->AddComponent<Rigidbody>(handle);
-        _scene->AddComponent<SphereCollider>(handle);
+        // 3型を逐次 AddComponent すると Archetype 間の移動が3回起きる。型の集合を先に決めて1回で配置する
+        _scene->AddComponents<Transform, Rigidbody, SphereCollider>(handle);
 
         Transform* transform = _scene->GetComponent<Transform>(handle);
         if (transform) {

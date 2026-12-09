@@ -80,7 +80,7 @@ void SubScene::Deactivate() {
 void SubScene::Load(const ::std::string& _sceneName) {
     sceneName_ = _sceneName;
     // このコンポーネントが Scene インスタンスを所有する(SceneManager には登録されない)
-    subScene_  = ::std::make_unique<Scene>(sceneName_);
+    subScene_  = ::std::make_unique<Scene>(sceneName_, Engine::GetInstance()->GetChunkAllocator());
     subScene_->Initialize();
 }
 void SubScene::Unload() {

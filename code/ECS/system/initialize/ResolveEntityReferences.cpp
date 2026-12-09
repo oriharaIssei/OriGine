@@ -27,7 +27,7 @@ void ResolveEntityReferences::Finalize() {}
 /// <param name="_handle">エンティティハンドル</param>
 void ResolveEntityReferences::UpdateEntity(const EntityHandle& _handle) {
     // EntityReferenceListコンポーネントを取得
-    auto& entityRefListArray = GetComponents<EntityReferenceList>(_handle);
+    auto entityRefListArray = ToComponentSpan(GetComponent<EntityReferenceList>(_handle));
     if (entityRefListArray.empty()) {
         return;
     }

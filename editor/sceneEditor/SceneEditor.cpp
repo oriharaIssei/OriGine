@@ -89,7 +89,7 @@ void SceneEditorWindow::InitializeAreas() {
 }
 
 void SceneEditorWindow::InitializeScene(const std::string& _sceneName) {
-    currentScene_ = std::make_unique<Scene>(_sceneName);
+    currentScene_ = std::make_unique<Scene>(_sceneName, Engine::GetInstance()->GetChunkAllocator());
     currentScene_->Initialize();
 }
 
@@ -130,6 +130,7 @@ void AddComponentCommand::Execute() {
     auto sceneEditorWindow = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
     auto currentScene      = sceneEditorWindow->GetCurrentScene();
 
+    addedEntityHandles_.clear();
     for (auto entityId : entityHandles_) {
         Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityId);
         if (!entity) {
@@ -139,48 +140,36 @@ void AddComponentCommand::Execute() {
 
         // 追加先は対象として渡されたエンティティ。以前は編集中のエンティティへ追加しており、
         // 複数選択で同じエンティティに重複して付く一方、Undo は entityId 側から外そうとして食い違っていた。
-        IComponentArray* compArray = currentScene->GetComponentRepositoryRef()->GetComponentArray(componentTypeName_);
-        if (!compArray) {
+        // 1 Entity につき同じ型は1個なので、既に持っている Entity への追加は失敗する(Undo の対象にもしない)。
+        if (!currentScene->AddComponent(componentTypeName_, entityId)) {
             LOG_ERROR("Failed to add component '{}'. \n ", componentTypeName_);
-            return;
+            continue;
         }
-        compArray->AddComponent(currentScene, entityId);
+        addedEntityHandles_.push_back(entityId);
     }
 }
 
 void AddComponentCommand::Undo() {
-    auto sceneEditorWindow        = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
-    auto currentScene             = sceneEditorWindow->GetCurrentScene();
-    auto inspectorArea            = dynamic_cast<EntityInspectorArea*>(sceneEditorWindow->GetArea("EntityInspectorArea").get());
-    EntityHandle editEntityHandle = inspectorArea->GetEditEntityHandle();
+    auto sceneEditorWindow = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
+    auto currentScene      = sceneEditorWindow->GetCurrentScene();
 
-    for (auto entityId : entityHandles_) {
+    for (auto entityId : addedEntityHandles_) {
         Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityId);
         if (!entity) {
             LOG_ERROR("Entity with Handle : {} not found.", uuids::to_string(entityId.uuid));
             return;
         }
-        // コンポーネントの削除
-        IComponentArray* compArray = currentScene->GetComponentRepositoryRef()->GetComponentArray(componentTypeName_);
-        if (!compArray) {
-            LOG_ERROR("ComponentArray '{}' not found.", componentTypeName_);
-            return;
-        }
-        // Execute で末尾に足した1個を外す。添字は要素数ではなく要素数 - 1(要素数を渡すと範囲外で何もしない)。
-        const uint32_t count = compArray->GetComponentCount(entityId);
-        if (count == 0) {
+        // Execute で足した1個を外す
+        if (!currentScene->RemoveComponent(componentTypeName_, entityId)) {
             LOG_ERROR("AddComponentCommand::Undo: '{}' has no component to remove.", componentTypeName_);
-            continue;
         }
-        compArray->RemoveComponent(entityId, count - 1);
     }
+    addedEntityHandles_.clear();
 }
 
 void RemoveComponentCommand::Execute() {
-    auto sceneEditorWindow        = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
-    auto currentScene             = sceneEditorWindow->GetCurrentScene();
-    auto inspectorArea            = dynamic_cast<EntityInspectorArea*>(sceneEditorWindow->GetArea("EntityInspectorArea").get());
-    EntityHandle editEntityHandle = inspectorArea->GetEditEntityHandle();
+    auto sceneEditorWindow = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
+    auto currentScene      = sceneEditorWindow->GetCurrentScene();
 
     Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityHandle_);
     if (!entity) {
@@ -188,19 +177,12 @@ void RemoveComponentCommand::Execute() {
         return;
     }
     // コンポーネントの削除
-    IComponentArray* compArray = currentScene->GetComponentRepositoryRef()->GetComponentArray(componentTypeName_);
-    if (!compArray) {
-        LOG_ERROR("ComponentArray '{}' not found.", componentTypeName_);
-        return;
-    }
-    compArray->RemoveComponent(entityHandle_, componentIndex_);
+    currentScene->RemoveComponent(componentTypeName_, entityHandle_);
 }
 
 void RemoveComponentCommand::Undo() {
-    auto sceneEditorWindow        = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
-    auto currentScene             = sceneEditorWindow->GetCurrentScene();
-    auto inspectorArea            = dynamic_cast<EntityInspectorArea*>(sceneEditorWindow->GetArea("EntityInspectorArea").get());
-    EntityHandle editEntityHandle = inspectorArea->GetEditEntityHandle();
+    auto sceneEditorWindow = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
+    auto currentScene      = sceneEditorWindow->GetCurrentScene();
 
     Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityHandle_);
     if (!entity) {
@@ -208,10 +190,8 @@ void RemoveComponentCommand::Undo() {
         return;
     }
 
-    // コンポーネントの追加
-    IComponentArray* compArray = currentScene->GetComponentRepositoryRef()->GetComponentArray(componentTypeName_);
-    compArray->AddComponent(currentScene, editEntityHandle);
-    if (!compArray) {
+    // コンポーネントの追加(以前は編集中のエンティティ(editEntityHandle)へ足しており、削除した Entity と食い違っていたので、削除した Entity へ戻す)
+    if (!currentScene->AddComponent(componentTypeName_, entityHandle_)) {
         LOG_ERROR("Failed to add component '{}'. \n ", componentTypeName_);
         return;
     }

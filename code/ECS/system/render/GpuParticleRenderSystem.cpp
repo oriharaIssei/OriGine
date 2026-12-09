@@ -206,7 +206,7 @@ void GpuParticleRenderSystem::StartRender() {
 /// </summary>
 /// <param name="_entity">対象のエンティティハンドル</param>
 void GpuParticleRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto& components = GetComponents<GpuParticleEmitter>(_entity);
+    auto components = ToComponentSpan(GetComponent<GpuParticleEmitter>(_entity));
     if (components.empty()) {
         return;
     }

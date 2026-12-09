@@ -82,6 +82,7 @@ public:
 private:
     ::std::list<OriGine::EntityHandle> entityHandles_;
     ::std::string componentTypeName_; // 追加するコンポーネントのタイプ名
+    ::std::list<OriGine::EntityHandle> addedEntityHandles_; // Execute で実際に足せたエンティティ(既に持っていた分は Undo で外さない)
 };
 /// <summary>
 /// コンポーネントを削除するコマンド
@@ -89,8 +90,8 @@ private:
 class RemoveComponentCommand
     : public IEditCommand {
 public:
-    RemoveComponentCommand(OriGine::EntityHandle _entityHandle, const ::std::string& _compTypeName, int32_t _compIndex)
-        : entityHandle_(_entityHandle), componentTypeName_(_compTypeName), componentIndex_(_compIndex) {}
+    RemoveComponentCommand(OriGine::EntityHandle _entityHandle, const ::std::string& _compTypeName)
+        : entityHandle_(_entityHandle), componentTypeName_(_compTypeName) {}
     ~RemoveComponentCommand() override = default;
     void Execute() override;
     void Undo() override;
@@ -99,7 +100,6 @@ private:
     OriGine::EntityHandle entityHandle_;
 
     // nlohmann::json componentData_; // 削除するコンポーネントのデータ
-    int32_t componentIndex_ = -1; // 削除するコンポーネントのインデックス
     ::std::string componentTypeName_; // 削除するコンポーネントのタイプ名
 };
 

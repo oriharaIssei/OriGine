@@ -56,7 +56,6 @@ private:
     TextLayoutResult scratchLayout_; ///< 毎フレーム使い回す一時レイアウト結果
 
     // 登録に依存せず直接走査するための TextComponent 配列
-    ComponentArray<TextComponent>* textComponents_ = nullptr;
 
     DxResource vertexBuffer_;
     D3D12_VERTEX_BUFFER_VIEW vbView_{};

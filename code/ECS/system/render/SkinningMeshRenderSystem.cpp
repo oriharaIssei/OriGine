@@ -47,14 +47,14 @@ void SkinningMeshRenderSystem::Initialize() {
 /// </summary>
 /// <param name="_entity">対象のエンティティハンドル</param>
 void SkinningMeshRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto& skinningAnimationComponents = GetComponents<SkinningAnimationComponent>(_entity);
+    auto skinningAnimationComponents = ToComponentSpan(GetComponent<SkinningAnimationComponent>(_entity));
     if (skinningAnimationComponents.empty()) {
         return;
     }
     auto* entityTransform = GetComponent<Transform>(_entity);
 
     for (auto& skinningAnimation : skinningAnimationComponents) {
-        ModelMeshRenderer* renderer = GetComponent<ModelMeshRenderer>(_entity, skinningAnimation.GetBindModeMeshRendererIndex());
+        ModelMeshRenderer* renderer = GetComponent<ModelMeshRenderer>(_entity);
         if (renderer == nullptr) {
             continue;
         }
@@ -331,35 +331,26 @@ void SkinningMeshRenderSystem::CreatePSO() {
 /// ライトの情報を更新してバインドする
 /// </summary>
 void SkinningMeshRenderSystem::LightUpdate() {
-    auto* directionalLight = GetComponentArray<DirectionalLight>();
-    auto* pointLight       = GetComponentArray<PointLight>();
-    auto* spotLight        = GetComponentArray<SpotLight>();
 
     auto* lightManager = LightManager::GetInstance();
 
     lightManager->ClearLights();
 
-    for (auto& lightVec : directionalLight->GetSlots()) {
-        for (auto& light : lightVec.components) {
-            if (light.isActive) {
-                lightManager->PushDirectionalLight(light);
-            }
+    ForEachComponent<DirectionalLight>([&](const EntityHandle&, DirectionalLight& light) {
+        if (light.isActive) {
+            lightManager->PushDirectionalLight(light);
         }
-    }
-    for (auto& lightVec : pointLight->GetSlots()) {
-        for (auto& light : lightVec.components) {
-            if (light.isActive) {
-                lightManager->PushPointLight(light);
-            }
+    });
+    ForEachComponent<PointLight>([&](const EntityHandle&, PointLight& light) {
+        if (light.isActive) {
+            lightManager->PushPointLight(light);
         }
-    }
-    for (auto& lightVec : spotLight->GetSlots()) {
-        for (auto& light : lightVec.components) {
-            if (light.isActive) {
-                lightManager->PushSpotLight(light);
-            }
+    });
+    ForEachComponent<SpotLight>([&](const EntityHandle&, SpotLight& light) {
+        if (light.isActive) {
+            lightManager->PushSpotLight(light);
         }
-    }
+    });
 
     LightManager::GetInstance()->Update();
 }
@@ -415,15 +406,16 @@ void SkinningMeshRenderSystem::RenderModelMesh(
 
     // メッシュ単位(index)でテクスチャ・Transform・マテリアル・スキニング済み頂点バッファが
     // それぞれ個別に管理されているため、メッシュごとに1回ずつ描画コマンドを積む
-    uint32_t index = 0;
-
-    auto& meshGroup = _renderer->GetMeshGroup();
-    for (auto& mesh : *meshGroup) {
+    // 描画するのは、スキニングを束縛したモデル(ModelMeshRenderer の型内配列の1要素)のメッシュだけ。
+    // スキニング済み頂点バッファはその範囲にしか作られていない
+    auto& meshGroup                          = _renderer->GetMeshGroup();
+    const auto [boundMeshBegin, boundMeshCount] = _renderer->GetModelMeshRange(_skinningAnimationComponent->GetBindModelIndex());
+    for (uint32_t index = boundMeshBegin; index < boundMeshBegin + boundMeshCount && index < meshGroup->size(); ++index) {
+        auto& mesh = (*meshGroup)[index];
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex(index)).srv.GetGpuHandle();
         IConstantBuffer<Transform>& meshTransform = _renderer->GetTransformBuff(index);
         auto& materialBuff                        = _renderer->GetMaterialBuff(index);
         Material* material                        = nullptr;
-        ComponentHandle materialHandle            = _renderer->GetMaterialHandle(index);
 
         // ============================= Viewのセット ============================= //
         // 頂点バッファはCPU側の元メッシュではなく、SkinningAnimationSystemがGPU上で
@@ -444,7 +436,7 @@ void SkinningMeshRenderSystem::RenderModelMesh(
 
         // ============================= Materialのセット ============================= //
 
-        material = GetComponent<Material>(materialHandle);
+        material = _renderer->FindMaterial(GetScene(), static_cast<int32_t>(index)); // メッシュごとの子 Entity の Material
         if (material) {
             material->UpdateUvMatrix();
             materialBuff.ConvertToBuffer(*material);
@@ -465,7 +457,5 @@ void SkinningMeshRenderSystem::RenderModelMesh(
 
         // ============================= 描画 ============================= //
         _commandList->DrawIndexedInstanced(UINT(mesh.GetIndexSize()), 1, 0, 0, 0);
-
-        ++index;
     }
 }

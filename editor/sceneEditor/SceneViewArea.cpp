@@ -202,12 +202,7 @@ Transform* SceneViewArea::GetTargetTransform() {
         return nullptr;
     }
 
-    // Transformコンポーネント確認
-    auto transformArray = currentScene->GetComponentArray<Transform>();
-    if (!transformArray->HasEntity(editEntityHandle)) {
-        return nullptr;
-    }
-
+    // Transformコンポーネント確認(持たなければ GetComponent が nullptr を返す)
     return currentScene->GetComponent<Transform>(editEntityHandle);
 }
 Transform2d* SceneViewArea::GetTargetTransform2d() {
@@ -224,12 +219,7 @@ Transform2d* SceneViewArea::GetTargetTransform2d() {
         return nullptr;
     }
 
-    // Transform2d コンポーネント確認（未登録のシーンでは配列が無いこともあるので null ガード）
-    auto transform2dArray = currentScene->GetComponentArray<Transform2d>();
-    if (!transform2dArray || !transform2dArray->HasEntity(editEntityHandle)) {
-        return nullptr;
-    }
-
+    // Transform2d コンポーネント確認(持たなければ GetComponent が nullptr を返す)
     return currentScene->GetComponent<Transform2d>(editEntityHandle);
 }
 void SceneViewArea::DetermineGizmoOperation() {

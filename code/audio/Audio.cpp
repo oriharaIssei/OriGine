@@ -383,7 +383,7 @@ void AudioInitializeSystem::Finalize() {}
 void AudioInitializeSystem::UpdateEntity(const EntityHandle& _entity) {
     // entityの持つ AuidoComponentをすべて取得.
     // 存在していればすべて再生
-    auto& components = GetComponents<Audio>(_entity);
+    auto components = ToComponentSpan(GetComponent<Audio>(_entity));
 
     if (components.empty()) {
         return;

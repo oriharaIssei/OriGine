@@ -14,18 +14,6 @@ ComponentRegistry::ComponentRegistry()  = default;
 ComponentRegistry::~ComponentRegistry() = default;
 
 /// <summary>
-/// 登録済みのファクトリ関数からComponentArrayを複製生成する(型名指定版)
-/// </summary>
-std::unique_ptr<IComponentArray> ComponentRegistry::CloneComponentArray(const std::string& _compTypeName) {
-    auto itr = cloneMaker_.find(_compTypeName);
-    if (itr == cloneMaker_.end()) {
-        LOG_ERROR("ComponentRegistry: Clone maker not found for type: {}", _compTypeName);
-        return nullptr;
-    }
-    return itr->second();
-}
-
-/// <summary>
 /// 型名に対応する型IDを返す。未採番なら新たに採番する。
 /// 採番は 0 始まりの連番で、欠番を作らない(Phase 5 がこの値をビット位置として使うため)。
 /// </summary>

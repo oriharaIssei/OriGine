@@ -128,7 +128,7 @@ ORIGINE_API const TypeDesc* GetNestedTypeTable();
 ORIGINE_API uint32_t GetNestedTypeTableCount();
 
 /// <summary>
-/// この型のシリアライズ(ComponentArray の Save/Load 系)をディスクリプタ表経由にするかどうかの
+/// この型のシリアライズ(ComponentInfo の toJson_/fromJson_)をディスクリプタ表経由にするかどうかの
 /// 型ごとの切り替え(Phase 3D-1)。既定は false(従来どおり手書きの ADL to_json/from_json を使う)。
 ///
 /// 「型ID→ディスクリプタが登録されていて、かつ保存対象フィールドに Opaque が無い」を満たす型を

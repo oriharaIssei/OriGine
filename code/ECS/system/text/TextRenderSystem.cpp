@@ -317,7 +317,7 @@ namespace OriGine {
 	/// </summary>
 	/// <param name="_entity">エンティティハンドル</param>
 	void TextRenderSystem::DispatchRenderer(const EntityHandle& _entity){
-		auto& texts = GetComponents<TextComponent>(_entity);
+		auto texts = ToComponentSpan(GetComponent<TextComponent>(_entity));
 
 		for(auto& text : texts){
 			if(!text.visible) continue;

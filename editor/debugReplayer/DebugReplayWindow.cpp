@@ -3,6 +3,7 @@
 #ifdef ORIGINE_EDITOR_ENABLED
 
 /// engine
+#include "Engine.h"
 #include "scene/Scene.h"
 // directX12
 #include "directX12/RenderTexture.h"
@@ -22,7 +23,7 @@ void DebugReplayWindow::Initialize() {
     gamePadInput_  = std::make_unique<OriGine::GamepadInput>();
 
     sceneManager_ = std::make_unique<OriGine::SceneManager>();
-    sceneManager_->Initialize(keyboardInput_.get(), mouseInput_.get(), gamePadInput_.get());
+    sceneManager_->Initialize(keyboardInput_.get(), mouseInput_.get(), gamePadInput_.get(), OriGine::Engine::GetInstance()->GetChunkAllocator());
 
     replayPlayer_ = std::make_unique<OriGine::ReplayPlayer>();
 

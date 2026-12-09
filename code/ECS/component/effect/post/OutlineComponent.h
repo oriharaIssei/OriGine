@@ -1,6 +1,7 @@
 #pragma once
 
 #include "component/IComponent.h"
+#include "component/ComponentReflection.h"
 
 /// engine
 // directX12
@@ -39,7 +40,7 @@ struct OutlineParamData {
 /// <remarks>
 /// D-1: 表経由シリアライズ(kUsesDescriptorSerialization)は導入していない。
 /// usingMaterialHandle は保存対象(NoSaveでない)だが型タグが Opaque で、表には
-/// ComponentHandle の中身を復元する情報が無いため、手書きの to_json/from_json のまま残す。
+/// EntityHandle の中身を復元する情報が無いため、手書きの to_json/from_json のまま残す。
 /// </remarks>
 struct OutlineComponent
     : public IComponent {
@@ -58,7 +59,7 @@ public:
 
 public:
     bool isActive = false; // エフェクトが有効かどうか
-    ComponentHandle usingMaterialHandle; // 使用するマテリアルコンポーネントハンドル(未設定時はデフォルトマテリアルを使用)
+    EntityHandle usingMaterialHandle; // 使用するマテリアルコンポーネントハンドル(未設定時はデフォルトマテリアルを使用)
     // このフィールド自体はキー "paramData" では保存されない。実際の to_json は
     // paramData.openData_ の中の outlineWidth/outlineColor を個別キーで書く
     // (ネストしたメンバの展開は 3D のシリアライズ移行までディスクリプタの対象外)。

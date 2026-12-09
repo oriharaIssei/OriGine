@@ -90,16 +90,6 @@ private:
 
 private:
     /// <summary>
-    /// ポイントライトのコンポーネント配列への参照
-    /// </summary>
-    ComponentArray<PointLight>* pointLights_ = nullptr;
-
-    /// <summary>
-    /// スポットライトのコンポーネント配列への参照
-    /// </summary>
-    ComponentArray<SpotLight>* spotLights_ = nullptr;
-
-    /// <summary>
     /// ポイントライト描画用ラインレンダラー
     /// </summary>
     std::unique_ptr<LineRenderer> pointRenderer_;

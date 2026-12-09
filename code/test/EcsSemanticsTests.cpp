@@ -8,6 +8,8 @@
 #include <vector>
 
 /// ECS
+#include "chunk/ChunkAllocator.h"
+#include "component/ComponentRegistry.h"
 #include "component/ComponentRepository.h"
 #include "component/physics/Rigidbody.h"
 #include "component/transform/Transform.h"
@@ -278,38 +280,42 @@ TestCaseResult ComponentAddGetRemove_SingleType() {
     entityRepo.Initialize();
     EntityHandle handle = entityRepo.CreateEntity("HasTransform");
 
-    ComponentRepository compRepo;
+    ChunkAllocator allocator(4);
+    ComponentRepository compRepo(&allocator);
 
-    Transform* beforeAdd = compRepo.GetComponent<Transform>(handle);
+    Transform* beforeAdd = compRepo.GetComponent<Transform>(entityRepo, handle);
     bool beforeOk = (beforeAdd == nullptr);
     result.passed &= beforeOk;
     result.diagnosticLines.push_back(std::format(
         "[{}] before AddComponent: GetComponent<Transform>==null={} (expected true)",
         beforeOk ? "ok  " : "FAIL", beforeAdd == nullptr));
 
-    ComponentHandle compHandle = compRepo.GetComponentArray<Transform>()->AddComponent(nullptr, handle);
-    Transform* afterAdd = compRepo.GetComponent<Transform>(handle);
-    bool addOk = (afterAdd != nullptr) && compHandle.IsValid();
+    const EntityId entityId = entityRepo.GetEntity(handle)->GetId();
+    const bool addCall = compRepo.AddComponentToEntity(entityRepo, entityId, Transform{});
+    Transform* afterAdd = compRepo.GetComponent<Transform>(entityRepo, handle);
+    bool addOk = addCall && (afterAdd != nullptr);
     result.passed &= addOk;
     result.diagnosticLines.push_back(std::format(
-        "[{}] AddComponent: GetComponent!=null={} compHandle valid={}",
-        addOk ? "ok  " : "FAIL", afterAdd != nullptr, compHandle.IsValid()));
+        "[{}] AddComponent: GetComponent!=null={} (ComponentHandle は廃止。戻り値の有効性チェックは AddComponentToEntity の true に置き換え)",
+        addOk ? "ok  " : "FAIL", afterAdd != nullptr));
 
     if (afterAdd) {
         afterAdd->translate = Vec3f{1.0f, 2.0f, 3.0f};
     }
 
-    Transform* readBack = compRepo.GetComponent<Transform>(handle);
-    Transform* readBackByHandle = compRepo.GetComponent<Transform>(compHandle);
+    Transform* readBack = compRepo.GetComponent<Transform>(entityRepo, handle);
     bool valueOk = (readBack != nullptr) && (readBack->translate == Vec3f{1.0f, 2.0f, 3.0f});
-    bool sameEntityAndHandlePathAgree = (readBack == readBackByHandle);
+    // 旧: EntityHandle 経路と ComponentHandle 経路の一致。ComponentHandle の廃止で経路が1本になったため、
+    // 代わりに「型IDで引く生ポインタ版(エディタ/JSON が使う経路)」と型付き版が同じ場所を指すことを確認する
+    void* raw = compRepo.GetComponentRaw(entityRepo, handle, GetComponentTypeId<Transform>());
+    bool sameEntityAndHandlePathAgree = (static_cast<void*>(readBack) == raw);
     result.passed &= valueOk && sameEntityAndHandlePathAgree;
     result.diagnosticLines.push_back(std::format(
-        "[{}] set then get: translate matches set value={} EntityHandle/ComponentHandle paths agree={}",
+        "[{}] set then get: translate matches set value={} typed/raw(typeId) paths agree={}",
         (valueOk && sameEntityAndHandlePathAgree) ? "ok  " : "FAIL", valueOk, sameEntityAndHandlePathAgree));
 
-    compRepo.RemoveComponent<Transform>(handle);
-    Transform* afterRemove = compRepo.GetComponent<Transform>(handle);
+    compRepo.RemoveComponentFromEntity<Transform>(entityRepo, entityId);
+    Transform* afterRemove = compRepo.GetComponent<Transform>(entityRepo, handle);
     bool removeOk = (afterRemove == nullptr);
     result.passed &= removeOk;
     result.diagnosticLines.push_back(std::format(
@@ -317,7 +323,7 @@ TestCaseResult ComponentAddGetRemove_SingleType() {
         removeOk ? "ok  " : "FAIL", afterRemove == nullptr));
 
     // 一度もAddしていない型(Rigidbody)はこのエンティティからは取れない
-    Rigidbody* neverAdded = compRepo.GetComponent<Rigidbody>(handle);
+    Rigidbody* neverAdded = compRepo.GetComponent<Rigidbody>(entityRepo, handle);
     bool neverAddedOk = (neverAdded == nullptr);
     result.passed &= neverAddedOk;
     result.diagnosticLines.push_back(std::format(
@@ -342,12 +348,15 @@ TestCaseResult MultipleComponentTypes_Independent() {
     entityRepo.Initialize();
     EntityHandle handle = entityRepo.CreateEntity("MultiType");
 
-    ComponentRepository compRepo;
-    compRepo.GetComponentArray<Transform>()->AddComponent(nullptr, handle);
-    compRepo.GetComponentArray<Rigidbody>()->AddComponent(nullptr, handle);
+    ChunkAllocator allocator(4);
+    ComponentRepository compRepo(&allocator);
+    const EntityId entityId = entityRepo.GetEntity(handle)->GetId();
+    // 1型ずつ足すと Archetype 移動が起きる(Transform -> Transform+Rigidbody)。移動後も値が残ることまで含めて確認する
+    compRepo.AddComponentToEntity(entityRepo, entityId, Transform{});
+    compRepo.AddComponentToEntity(entityRepo, entityId, Rigidbody{});
 
-    Transform* t = compRepo.GetComponent<Transform>(handle);
-    Rigidbody* rb = compRepo.GetComponent<Rigidbody>(handle);
+    Transform* t = compRepo.GetComponent<Transform>(entityRepo, handle);
+    Rigidbody* rb = compRepo.GetComponent<Rigidbody>(entityRepo, handle);
     bool bothAdded = (t != nullptr) && (rb != nullptr);
     result.passed &= bothAdded;
     result.diagnosticLines.push_back(std::format(
@@ -361,8 +370,8 @@ TestCaseResult MultipleComponentTypes_Independent() {
         rb->SetPrePos(Vec3f{40.0f, 50.0f, 60.0f});
     }
 
-    Transform* t2 = compRepo.GetComponent<Transform>(handle);
-    Rigidbody* rb2 = compRepo.GetComponent<Rigidbody>(handle);
+    Transform* t2 = compRepo.GetComponent<Transform>(entityRepo, handle);
+    Rigidbody* rb2 = compRepo.GetComponent<Rigidbody>(entityRepo, handle);
     bool independentOk = (t2 != nullptr) && (rb2 != nullptr)
                           && (t2->translate == Vec3f{10.0f, 20.0f, 30.0f})
                           && (rb2->GetPrePos() == Vec3f{40.0f, 50.0f, 60.0f});
@@ -374,9 +383,9 @@ TestCaseResult MultipleComponentTypes_Independent() {
         rb2 && rb2->GetPrePos() == Vec3f{40.0f, 50.0f, 60.0f}));
 
     // Rigidbodyだけ消してもTransformは無事
-    compRepo.RemoveComponent<Rigidbody>(handle);
-    Rigidbody* rbAfterRemove = compRepo.GetComponent<Rigidbody>(handle);
-    Transform* tAfterRigidbodyRemoved = compRepo.GetComponent<Transform>(handle);
+    compRepo.RemoveComponentFromEntity<Rigidbody>(entityRepo, entityId);
+    Rigidbody* rbAfterRemove = compRepo.GetComponent<Rigidbody>(entityRepo, handle);
+    Transform* tAfterRigidbodyRemoved = compRepo.GetComponent<Transform>(entityRepo, handle);
     bool survivalOk = (rbAfterRemove == nullptr)
                        && (tAfterRigidbodyRemoved != nullptr)
                        && (tAfterRigidbodyRemoved->translate == Vec3f{10.0f, 20.0f, 30.0f});
@@ -389,13 +398,10 @@ TestCaseResult MultipleComponentTypes_Independent() {
 }
 
 /// <summary>
-/// ケース7: 今の実装は同一エンティティに同じ型のコンポーネントを複数持てる(EntitySlot::componentsが
-/// vector)。この現状の振る舞いをそのまま固定する。
-/// なぜ固定するか: docs/todo.htmlのPhase 5「未決」に「同一型コンポーネントの多重所有」が
-/// 挙げられている通り、ここはユーザーがPhase 5で「捨てる」か「例外テーブルにする」かを
-/// 決める対象そのもの。捨てると決めたら、このテストケースは(このコメントごと)削除してよい
-/// ―― 削除することが正しい判断であり、事故ではない。逆に、決定前にこの振る舞いが
-/// 意図せず壊れたら(例えば2つ目を追加したらクラッシュする等)、それは事故として扱う。
+/// ケース7: 同一エンティティに同じ型のコンポーネントは1つしか持てない(Archetype 移行後の確定仕様)。
+/// 旧ケース7は「同じ型を2つ足すと count=2、index 指定で独立、index 0 を消すと詰まる」という
+/// 多重所有の現状を固定していたが、1 Entity 1型の確定(複数持ちは子 Entity か型内部の配列で表す)により
+/// その振る舞い自体が無くなった。テストは削除せず、「2つ目の追加は拒否され、既存の値は無傷」に置き換えた。
 /// </summary>
 TestCaseResult DuplicateComponentOwnership_CurrentBehavior() {
     TestCaseResult result;
@@ -404,45 +410,36 @@ TestCaseResult DuplicateComponentOwnership_CurrentBehavior() {
     EntityRepository entityRepo;
     entityRepo.Initialize();
     EntityHandle handle = entityRepo.CreateEntity("DuplicateOwner");
+    const EntityId entityId = entityRepo.GetEntity(handle)->GetId();
 
-    ComponentRepository compRepo;
-    ComponentArray<Transform>* arr = compRepo.GetComponentArray<Transform>();
+    ChunkAllocator allocator(4);
+    ComponentRepository compRepo(&allocator);
 
-    arr->AddComponent(nullptr, handle);
-    arr->AddComponent(nullptr, handle);
+    Transform first;
+    first.translate = Vec3f{1.0f, 0.0f, 0.0f};
+    const bool firstAdd = compRepo.AddComponentToEntity(entityRepo, entityId, std::move(first));
 
-    uint32_t countAfterTwoAdds = arr->GetComponentCount(handle);
-    bool twoAddsOk = (countAfterTwoAdds == 2);
-    result.passed &= twoAddsOk;
+    Transform second;
+    second.translate = Vec3f{2.0f, 0.0f, 0.0f};
+    const bool secondAdd = compRepo.AddComponentToEntity(entityRepo, entityId, std::move(second));
+
+    bool rejectOk = firstAdd && !secondAdd;
+    result.passed &= rejectOk;
     result.diagnosticLines.push_back(std::format(
-        "[{}] add Transform twice to same entity: count={} (expected 2, current impl allows multi-ownership)",
-        twoAddsOk ? "ok  " : "FAIL", countAfterTwoAdds));
+        "[{}] add Transform twice to same entity: first={} (expected true) second={} (expected false, 1 Entity 1型)",
+        rejectOk ? "ok  " : "FAIL", firstAdd, secondAdd));
 
-    Transform* slot0 = arr->GetComponent(handle, 0);
-    Transform* slot1 = arr->GetComponent(handle, 1);
-    bool bothSlotsOk = (slot0 != nullptr) && (slot1 != nullptr) && (slot0 != slot1);
-    if (slot0) slot0->translate = Vec3f{1.0f, 0.0f, 0.0f};
-    if (slot1) slot1->translate = Vec3f{2.0f, 0.0f, 0.0f};
-
-    bool indexedIndependence = bothSlotsOk
-                                && (arr->GetComponent(handle, 0)->translate == Vec3f{1.0f, 0.0f, 0.0f})
-                                && (arr->GetComponent(handle, 1)->translate == Vec3f{2.0f, 0.0f, 0.0f});
-    result.passed &= indexedIndependence;
+    Transform* kept = compRepo.GetComponent<Transform>(entityRepo, handle);
+    bool keptOk = kept && kept->translate == Vec3f{1.0f, 0.0f, 0.0f};
+    result.passed &= keptOk;
     result.diagnosticLines.push_back(std::format(
-        "[{}] index-addressed slots are independent: slot0!=slot1={} slot0==(1,0,0)&&slot1==(2,0,0)={}",
-        indexedIndependence ? "ok  " : "FAIL", bothSlotsOk, indexedIndependence));
+        "[{}] rejected add leaves the existing value untouched (1,0,0)={}", keptOk ? "ok  " : "FAIL", keptOk));
 
-    // index 0 を消すと、元index 1が詰められてindex 0に来る(現在の実装の挙動)。
-    // これは「vectorから消したら詰まる」という内部実装ではなく、GetComponent(handle, index)
-    // という公開APIの引数であるindexが指す意味の話なので、公開契約として観測できる。
-    arr->RemoveComponent(handle, 0);
-    uint32_t countAfterRemove = arr->GetComponentCount(handle);
-    Transform* remaining = arr->GetComponent(handle, 0);
-    bool compactionOk = (countAfterRemove == 1) && remaining && (remaining->translate == Vec3f{2.0f, 0.0f, 0.0f});
-    result.passed &= compactionOk;
+    bool removed = compRepo.RemoveComponentFromEntity<Transform>(entityRepo, entityId);
+    bool gone    = compRepo.GetComponent<Transform>(entityRepo, handle) == nullptr;
+    result.passed &= removed && gone;
     result.diagnosticLines.push_back(std::format(
-        "[{}] remove index 0: count={} (expected 1) remaining index0 == what was index1 (2,0,0)={}",
-        compactionOk ? "ok  " : "FAIL", countAfterRemove, compactionOk));
+        "[{}] remove: removed={} component gone={}", (removed && gone) ? "ok  " : "FAIL", removed, gone));
 
     return result;
 }
@@ -464,20 +461,22 @@ TestCaseResult EntityAndComponentLifecycle_Combined() {
     entityRepo.Initialize();
     EntityHandle handle = entityRepo.CreateEntity("CombinedLifecycle");
 
-    ComponentRepository compRepo;
-    compRepo.GetComponentArray<Transform>()->AddComponent(nullptr, handle);
+    ChunkAllocator allocator(4);
+    ComponentRepository compRepo(&allocator);
+    const EntityId entityId = entityRepo.GetEntity(handle)->GetId();
+    compRepo.AddComponentToEntity(entityRepo, entityId, Transform{});
 
-    bool addedOk = (compRepo.GetComponent<Transform>(handle) != nullptr);
+    bool addedOk = (compRepo.GetComponent<Transform>(entityRepo, handle) != nullptr);
     result.passed &= addedOk;
 
     // Sceneが行う順序を模す: まずコンポーネントを全削除、それからEntity実体を削除
-    compRepo.RemoveEntity(handle);
-    bool componentGoneAfterCompRemove = (compRepo.GetComponent<Transform>(handle) == nullptr);
+    compRepo.RemoveEntityFromArchetype(entityRepo, entityId);
+    bool componentGoneAfterCompRemove = (compRepo.GetComponent<Transform>(entityRepo, handle) == nullptr);
 
     bool entityRemoved = entityRepo.RemoveEntity(handle);
     bool entityGone = !entityRepo.IsAlive(handle) && (entityRepo.GetEntity(handle) == nullptr);
     // Entity実体を消した後でも、(既に空になっている)コンポーネント側の再取得はnullptrのままのはず
-    bool componentStillGoneAfterEntityRemove = (compRepo.GetComponent<Transform>(handle) == nullptr);
+    bool componentStillGoneAfterEntityRemove = (compRepo.GetComponent<Transform>(entityRepo, handle) == nullptr);
 
     bool ok = addedOk && componentGoneAfterCompRemove && entityRemoved && entityGone && componentStillGoneAfterEntityRemove;
     result.passed &= ok;

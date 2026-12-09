@@ -7,7 +7,6 @@
 /// engine
 #include "scene/Scene.h"
 
-#include "component/ComponentArray.h"
 
 /// gui
 #include "myGui/MyGui.h"
@@ -29,27 +28,14 @@ void SpriteAnimation::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] cons
     std::string label = "SpriteComponentIndex##" + _parentLabel;
 
     { // animatinを適応するSpriteを選択
-        auto& spriteComponents = _scene->GetComponents<SpriteRenderer>(_entity);
-        if (!spriteComponents.empty()) {
-            int32_t currentIndex = 0;
-            for (size_t i = 0; i < spriteComponents.size(); ++i) {
-                if (spriteComponents[i].GetHandle() == spriteComponentHandle_) {
-                    currentIndex = static_cast<int32_t>(i);
-                    break;
-                }
-            }
-
-            int32_t maxIndex = static_cast<int32_t>(spriteComponents.size()) - 1;
-            ImGui::InputInt(label.c_str(), &currentIndex);
-
-            currentIndex = std::clamp(currentIndex, 0, maxIndex);
-            if (spriteComponents[currentIndex].GetHandle() != spriteComponentHandle_) {
-                OriGine::EditorController::GetInstance()->PushCommand(
-                    std::make_unique<SetterCommand<ComponentHandle>>(
-                        &spriteComponentHandle_,
-                        spriteComponents[currentIndex].GetHandle()));
-            }
-
+        // 対象は「SpriteRenderer を持つ Entity」のハンドル(1 Entity に SpriteRenderer は1個なので、添字ではなく Entity で指す)。
+        // 未設定なら、この Entity の SpriteRenderer を対象にする。他の Entity を対象にした設定は上書きしない
+        if (!spriteComponentHandle_.IsValid() && _scene->GetComponent<SpriteRenderer>(_entity)) {
+            OriGine::EditorController::GetInstance()->PushCommand(
+                std::make_unique<SetterCommand<EntityHandle>>(&spriteComponentHandle_, _entity));
+        }
+        if (spriteComponentHandle_.IsValid() && _scene->GetComponent<SpriteRenderer>(spriteComponentHandle_)) {
+            ImGui::Text("Target Sprite Entity: %s", uuids::to_string(spriteComponentHandle_.uuid).c_str());
         } else {
             ImGui::Text("Haven't Sprites !");
         }

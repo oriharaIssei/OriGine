@@ -11,13 +11,16 @@
 #include "EngineInclude.h"
 
 /// ecs
-#include "component/ComponentArray.h"
 
 // directX12
 #include "directX12/DxDevice.h"
 
 // manager
 #include "model/ModelManager.h"
+
+/// stl
+#include <algorithm>
+#include <functional>
 
 /// util
 #include "logger/Logger.h"
@@ -105,9 +108,14 @@ ModelMeshRenderer::ModelMeshRenderer(const std::shared_ptr<std::vector<TextureCo
 void ModelMeshRenderer::Initialize(Scene* _scene, const EntityHandle& _hostEntity) {
     MeshRenderer::Initialize(_scene, _hostEntity);
 
-    if (!fileName_.empty()) {
-        // シリアライズされたファイルパスが設定済みの場合、モデルを読み込んでmeshGroup_を構築する
-        CreateModelMeshRenderer(this, _hostEntity, directory_, fileName_, false);
+    // シリアライズされたファイルパスが設定済みの場合、モデルを読み込んでmeshGroup_を構築する
+    LoadModelMeshes();
+
+    // モデルを1つも読み込めなかった(メッシュ0個)ときは、保存済みのメッシュごとのデータ(Transform / Material の子 Entity との対応 /
+    // テクスチャ)を 0 個に切り詰めない。ファイルが一時的に見つからないだけで次の保存時にそれらが失われるのを避けるため。
+    // GPU バッファを作る対象のメッシュも無いので、以降の処理は不要
+    if (meshGroup_->empty()) {
+        return;
     }
 
     // meshGroup_のメッシュ数が確定した後で、それに合わせてTransform/Material用のGPUバッファを作成する
@@ -143,7 +151,7 @@ void ModelMeshRenderer::InitializeTransformBuffer() {
 
 /// <summary>
 /// マテリアル用バッファを確保しつつ、参照先のMaterialコンポーネントハンドルを未設定状態に初期化する。
-/// InitializeMaterialBuffer との違いは first（ComponentHandle）をリセットする点で、
+/// InitializeMaterialBuffer との違いは first（EntityHandle）をリセットする点で、
 /// 外部のMaterialコンポーネントとの結び付けを張り直したい場合にこちらを使う
 /// </summary>
 void ModelMeshRenderer::InitializeMaterialBufferWithMaterialIndex() {
@@ -153,14 +161,14 @@ void ModelMeshRenderer::InitializeMaterialBufferWithMaterialIndex() {
     meshTextureNumbers_.resize(meshGroup_->size(), 0);
 
     for (int32_t i = 0; i < meshGroup_->size(); ++i) {
-        meshMaterialBuff_[i].first = ComponentHandle();
+        meshMaterialBuff_[i].first = EntityHandle();
         meshMaterialBuff_[i].second.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
     }
 }
 
 /// <summary>
 /// メッシュ1つにつき1つ、マテリアル用の定数バッファを確保する。
-/// 既存のComponentHandle（マテリアルの参照先）は維持するため、
+/// 既存のEntityHandle（マテリアルの参照先）は維持するため、
 /// シリアライズで復元済みの結び付けを壊さずにバッファだけ作り直せる
 /// </summary>
 void ModelMeshRenderer::InitializeMaterialBuffer() {
@@ -179,113 +187,128 @@ void ModelMeshRenderer::InitializeMaterialBuffer() {
 //==============================================================================
 
 /// <summary>
-/// モデルファイルを読み込み、そのノード階層を辿ってレンダラのメッシュ群を構築する。
-/// 読み込み完了までブロックする同期APIとして振る舞う
+/// models_ の各モデルを読み込み、そのノード階層を根から葉まで辿って meshGroup_ に連結する。
+/// 読み込み完了までブロックする同期処理として振る舞う。
+/// モデルの範囲(meshOffset/meshCount)は連結した結果から毎回組み直す。保存しないのは、
+/// モデルファイル側のメッシュ構成が変わったときに古い範囲が残って別のメッシュを指さないようにするため
 /// </summary>
-/// <param name="_renderer">メッシュ群の構築先レンダラ</param>
-/// <param name="_hostEntity">レンダラを保持するエンティティ</param>
-/// <param name="_directory">モデルファイルのあるディレクトリ</param>
-/// <param name="_fileName">モデルファイル名</param>
-/// <param name="_usingDefaultTexture">既定テクスチャを使うかどうか</param>
-void OriGine::CreateModelMeshRenderer(
-    ModelMeshRenderer* _renderer,
-    [[maybe_unused]] const EntityHandle& _hostEntity,
-    const std::string& _directory,
-    const std::string& _fileName,
-    [[maybe_unused]] bool _usingDefaultTexture) {
-
-    if (!_renderer->GetMeshGroup()->empty()) {
-        _renderer->GetMeshGroup()->clear();
+void ModelMeshRenderer::LoadModelMeshes() {
+    if (!meshGroup_) {
+        meshGroup_ = std::make_shared<std::vector<TextureColorMesh>>();
     }
+    meshGroup_->clear();
+    modelData_ = nullptr;
 
-    // -------------------- Modelの読み込み --------------------//
-    // モデル本体の読み込み・キャッシュは ModelAssetManager が行い、
-    // ModelManager::Create は共有アセットを参照する Model インスタンスを
-    // 同期的に組み立てて返す
-    auto model = ModelManager::GetInstance()->Create(_directory, _fileName);
-    if (!model || model->meshData_ == nullptr) {
-        LOG_ERROR("Failed to create ModelMeshRenderer. path : {}/{}", _directory, _fileName);
-        return;
-    }
+    ModelMeshData* loadedModelData = nullptr;
 
     // ノード階層を根から葉まで再帰的に辿る処理。
     // ラムダ自身を内部から呼ぶ必要があるため、autoではなくstd::functionで受けて
     // 宣言と代入を分けている（auto では定義途中の自分自身を参照できないため）
-    std::function<void(ModelMeshRenderer*, Model*, ModelNode*)> CreateMeshGroupFormNode;
-    CreateMeshGroupFormNode = [&](ModelMeshRenderer* _meshRenderer, Model* _innerModel, ModelNode* _node) {
-        auto meshItr = _innerModel->meshData_->meshGroup.find(_node->name);
-        if (meshItr != _innerModel->meshData_->meshGroup.end()) {
-            _meshRenderer->PushBackMesh(meshItr->second);
+    std::function<void(ModelMeshData*, ModelNode*)> appendMeshesFromNode;
+    appendMeshesFromNode = [&](ModelMeshData* _data, ModelNode* _node) {
+        auto meshItr = _data->meshGroup.find(_node->name);
+        if (meshItr != _data->meshGroup.end()) {
+            PushBackMesh(meshItr->second);
         }
         for (auto& child : _node->children) {
-            CreateMeshGroupFormNode(_meshRenderer, _innerModel, &child);
+            appendMeshesFromNode(_data, &child);
         }
     };
 
-    // メッシュグループの作成
-    CreateMeshGroupFormNode(_renderer, model.get(), &model->meshData_->rootNode);
+    for (auto& slot : models_) {
+        slot.meshOffset = static_cast<uint32_t>(meshGroup_->size());
+        slot.meshCount  = 0;
+        if (slot.fileName.empty()) {
+            continue;
+        }
 
-    // インスタンシング判定用に ModelMeshData を保持
-    _renderer->SetModelData(model->meshData_);
+        // モデル本体の読み込み・キャッシュは ModelAssetManager が行い、
+        // ModelManager::Create は共有アセットを参照する Model インスタンスを
+        // 同期的に組み立てて返す
+        auto model = ModelManager::GetInstance()->Create(slot.directory, slot.fileName);
+        if (!model || model->meshData_ == nullptr) {
+            LOG_ERROR("Failed to create ModelMeshRenderer. path : {}/{}", slot.directory, slot.fileName);
+            continue;
+        }
+
+        appendMeshesFromNode(model->meshData_, &model->meshData_->rootNode);
+        slot.meshCount = static_cast<uint32_t>(meshGroup_->size()) - slot.meshOffset;
+        loadedModelData = model->meshData_;
+    }
+
+    // インスタンシング判定用に ModelMeshData を保持。モデルが2つ以上なら「同一モデル」を定められないので持たない
+    if (models_.size() == 1) {
+        modelData_ = loadedModelData;
+    }
+}
+
+Material* ModelMeshRenderer::FindMaterial(Scene* _scene, int32_t _meshIndex) const {
+    if (!_scene || _meshIndex < 0 || _meshIndex >= GetMaterialHandleCount()) {
+        return nullptr;
+    }
+    const EntityHandle& materialEntity = meshMaterialBuff_[_meshIndex].first;
+    if (!materialEntity.IsValid()) {
+        return nullptr;
+    }
+    return _scene->GetComponent<Material>(materialEntity);
+}
+
+Material* OriGine::FindMeshMaterial(Scene* _scene, const EntityHandle& _host, int32_t _meshIndex) {
+    if (!_scene) {
+        return nullptr;
+    }
+    if (ModelMeshRenderer* renderer = _scene->GetComponent<ModelMeshRenderer>(_host)) {
+        return renderer->FindMaterial(_scene, _meshIndex);
+    }
+    return _scene->GetComponent<Material>(_host);
 }
 
 /// <summary>
 /// モデルファイルに埋め込まれた既定マテリアル（色・テクスチャ等）を読み出し、
-/// エンティティのMaterialコンポーネントとして展開する。
-/// モデルを差し替えた際に、そのモデル本来の見た目を初期値として復元するために使う
+/// メッシュごとの子 Entity の Material として展開する。
+/// モデルを差し替えた際に、そのモデル本来の見た目を初期値として復元するために使う。
+/// Material は 1 Entity に1個しか持てないので、メッシュごとに子 Entity を作って1個ずつ載せる
 /// </summary>
 /// <param name="_renderer">対象のレンダラ</param>
-/// <param name="_scene">所属シーン（Materialコンポーネントの追加先）</param>
-/// <param name="_hostEntity">レンダラを保持するエンティティ</param>
-/// <param name="_directory">モデルファイルのあるディレクトリ</param>
-/// <param name="_fileName">モデルファイル名</param>
+/// <param name="_scene">所属シーン（子 Entity とMaterialコンポーネントの追加先）</param>
+/// <param name="_hostEntity">レンダラを保持するエンティティ(子 Entity の親になる)</param>
 void OriGine::InitializeMaterialFromModelFile(
     ModelMeshRenderer* _renderer,
     Scene* _scene,
-    const EntityHandle& _hostEntity,
-    const std::string& _directory,
-    const std::string& _fileName) {
-    if (!_renderer->GetMeshGroup()->empty()) {
-        _renderer->GetMeshGroup()->clear();
-    }
+    const EntityHandle& _hostEntity) {
 
-    // -------------------- Modelの取得 --------------------//
-    const auto& defaultModelMaterial = ModelManager::GetInstance()->GetDefaultMaterials(_directory, _fileName);
-
-    // -------------------- Materialの初期化 --------------------//
-    auto materialArray = _scene->GetComponentArray<Material>();
-    auto& materials    = materialArray->GetComponents(_hostEntity);
     // Bufferの初期化
     _renderer->InitializeMaterialBuffer();
-    // nullptr の場合は,生成から
-    if (materials.empty()) {
-        for (int32_t i = 0; i < static_cast<int32_t>(_renderer->GetMeshGroupSize()); ++i) {
-            // 生成&初期化
-            ComponentHandle createdMaterialHandle = materialArray->AddComponent(_scene, _hostEntity);
-            Material* material                    = materialArray->GetComponent(createdMaterialHandle);
-            *material                             = defaultModelMaterial[i].material.openData_;
 
-            _renderer->SetMaterialHandle(i, createdMaterialHandle);
-        }
-    } else {
-        for (int32_t i = 0; i < static_cast<int32_t>(_renderer->GetMeshGroupSize()); ++i) {
-            // マテリアルの設定
-            ComponentHandle materialHandle = _renderer->GetMaterialHandle(i);
-            if (!materialHandle.IsValid()) {
-                // 生成&初期化
-                ComponentHandle createdMaterialHandle = materialArray->AddComponent(_scene, _hostEntity);
-                Material* material                    = materialArray->GetComponent(createdMaterialHandle);
-                *material                             = defaultModelMaterial[i].material.openData_;
+    auto* entityRepository = _scene->GetEntityRepositoryRef();
 
-                _renderer->SetMaterialHandle(i, createdMaterialHandle);
-                continue;
+    for (const auto& slot : _renderer->GetModels()) {
+        // -------------------- Modelの取得 --------------------//
+        const auto& defaultModelMaterial = ModelManager::GetInstance()->GetDefaultMaterials(slot.directory, slot.fileName);
+
+        // -------------------- Materialの初期化 --------------------//
+        for (uint32_t local = 0; local < slot.meshCount && local < defaultModelMaterial.size(); ++local) {
+            const int32_t meshIndex = static_cast<int32_t>(slot.meshOffset + local);
+
+            Material* material = _renderer->FindMaterial(_scene, meshIndex);
+            if (!material) {
+                // 子 Entity が無い(未生成、または消えた)ので作る。親は後から SetParent するので、
+                // 親子の付け忘れが無いよう作成直後に結ぶ
+                EntityHandle child = _scene->CreateEntity("Material");
+                if (!child.IsValid() || !entityRepository->SetParent(child, _hostEntity) || !_scene->AddComponent<Material>(child)) {
+                    LOG_ERROR("InitializeMaterialFromModelFile: failed to create the Material child Entity. mesh : {}", meshIndex);
+                    continue;
+                }
+                _renderer->SetMaterialHandle(meshIndex, child);
+                material = _scene->GetComponent<Material>(child);
             }
-            Material* material = materialArray->GetComponent(materialHandle);
-            *material          = defaultModelMaterial[i].material.openData_;
+            if (material) {
+                *material = defaultModelMaterial[local].material.openData_;
+            }
         }
-    }
-    for (uint32_t i = 0; i < static_cast<uint32_t>(_renderer->GetMeshGroupSize()); ++i) {
-        _renderer->SetTexture(i, defaultModelMaterial[i].texturePath);
+        for (uint32_t local = 0; local < slot.meshCount && local < defaultModelMaterial.size(); ++local) {
+            _renderer->SetTexture(static_cast<int32_t>(slot.meshOffset + local), defaultModelMaterial[local].texturePath);
+        }
     }
 }
 
@@ -323,37 +346,56 @@ void ModelMeshRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] co
         ImGui::EndCombo();
     }
 
-    ImGui::Text("Model File: %s", fileName_.c_str());
+    // モデルは型内配列(models_)。LoadModel は「1つだけに置き換え」、AddModel は「末尾に追加」。
+    // どちらも読み込み直し(Finalize → Initialize)が要るので、モデルの配列ごと差し替えるコマンドにまとめる
+    for (size_t modelIndex = 0; modelIndex < models_.size(); ++modelIndex) {
+        ImGui::Text("Model [%d] File: %s (meshes %u..%u)", static_cast<int>(modelIndex), models_[modelIndex].fileName.c_str(),
+            models_[modelIndex].meshOffset, models_[modelIndex].meshOffset + models_[modelIndex].meshCount);
+    }
+
+    auto pushModelsCommand = [this, _scene](const std::vector<ModelSlot>& _newModels) {
+        auto command = std::make_unique<SetterCommand<std::vector<ModelSlot>>>(&models_, _newModels,
+            [this, _scene](std::vector<ModelSlot>*) {
+                if (!this) {
+                    return;
+                }
+                this->Finalize();
+                meshGroup_ = std::make_shared<std::vector<TextureColorMesh>>();
+                this->Initialize(_scene, this->GetHostEntityHandle());
+            });
+        OriGine::EditorController::GetInstance()->PushCommand(std::move(command));
+    };
 
     label = "LoadModel##" + _parentLabel;
     if (ImGui::Button(label.c_str())) {
         std::string directory;
         std::string fileName;
         if (myfs::SelectFileDialog(kApplicationResourceDirectory, directory, fileName, {"obj", "gltf", "dds"})) {
-            auto SetDirectory                          = std::make_unique<SetterCommand<std::string>>(&directory_, kApplicationResourceDirectory + "/" + directory);
-            auto SetName                               = std::make_unique<SetterCommand<std::string>>(&fileName_, fileName);
-            std::unique_ptr<CommandCombo> commandCombo = std::make_unique<CommandCombo>();
-            commandCombo->AddCommand(std::move(SetDirectory));
-            commandCombo->AddCommand(std::move(SetName));
-            commandCombo->SetFuncOnAfterCommand([this, _scene]() {
-                if (!this) {
-                    return;
-                }
-                this->Finalize();
-                meshGroup_ = std::make_shared<std::vector<TextureColorMesh>>();
-                this->Initialize(_scene,this->GetHostEntityHandle());
-            },
-                true);
-            OriGine::EditorController::GetInstance()->PushCommand(std::move(commandCombo));
+            pushModelsCommand({ModelSlot{kApplicationResourceDirectory + "/" + directory, fileName, 0, 0}});
         }
+    }
+    ImGui::SameLine();
+    label = "AddModel##" + _parentLabel;
+    if (ImGui::Button(label.c_str())) {
+        std::string directory;
+        std::string fileName;
+        if (myfs::SelectFileDialog(kApplicationResourceDirectory, directory, fileName, {"obj", "gltf", "dds"})) {
+            std::vector<ModelSlot> newModels = models_;
+            newModels.push_back(ModelSlot{kApplicationResourceDirectory + "/" + directory, fileName, 0, 0});
+            pushModelsCommand(newModels);
+        }
+    }
+
+    label = "CreateMaterialEntities##" + _parentLabel;
+    if (ImGui::Button(label.c_str())) {
+        // モデルの既定マテリアルで、メッシュごとの子 Entity(Material)を作る/上書きする
+        InitializeMaterialFromModelFile(this, _scene, _handle);
     }
 
     ImGui::Separator();
 
     std::string meshName = "Mesh##" + _parentLabel;
 
-    auto& materials            = _scene->GetComponents<Material>(_handle);
-    int32_t entityMaterialSize = static_cast<int32_t>(materials.size());
     for (int32_t i = 0; i < meshGroup_->size(); ++i) {
         meshName = std::format("Mesh [{}]##", i) + _parentLabel;
         if (ImGui::CollapsingHeader(meshName.c_str())) {
@@ -383,34 +425,14 @@ void ModelMeshRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] co
                 ImGui::TreePop();
             }
 
-            label = "MaterialIndex##" + _parentLabel;
-
-            ComponentHandle& materialHandle = meshMaterialBuff_[i].first;
-            int32_t materialIndex           = -1;
-            if (materialHandle.IsValid()) {
-                for (int32_t mIndex = 0; mIndex < entityMaterialSize; ++mIndex) {
-                    if (materials[mIndex].GetHandle() == materialHandle) {
-                        materialIndex = mIndex;
-                        break;
-                    }
-                }
-            }
-
-            ImGui::InputInt(label.c_str(), &materialIndex);
-            materialIndex = std::clamp(materialIndex, -1, entityMaterialSize - 1);
-            if (materialIndex >= 0) {
-                // 選択されたものと違う場合は変更
-                if (materialHandle != materials[materialIndex].GetHandle()) {
-                    auto command = std::make_unique<SetterCommand<ComponentHandle>>(
-                        &meshMaterialBuff_[i].first, materials[materialIndex].GetHandle());
-                    OriGine::EditorController::GetInstance()->PushCommand(std::move(command));
-                }
-
-                label = "Material##" + _parentLabel;
-                if (ImGui::TreeNode(label.c_str())) {
-                    // Material編集
-                    materials[materialIndex].Edit(_scene, _handle, meshName);
-                    ImGui::TreePop();
+            // Material はメッシュごとの子 Entity が持つ。親から辿れる形で、その Material をここで直接編集する
+            {
+                const EntityHandle& materialHandle = meshMaterialBuff_[i].first;
+                if (Material* material = FindMaterial(_scene, i)) {
+                    ImGui::Text("Material Entity: %s", uuids::to_string(materialHandle.uuid).c_str());
+                    material->Edit(_scene, materialHandle, meshName);
+                } else {
+                    ImGui::Text("Material Entity: (none)");
                 }
             }
             ImGui::Unindent();
@@ -427,13 +449,17 @@ namespace OriGine {
 
 /// <summary>
 /// ModelMeshRendererの状態をjsonへ書き出す。
-/// meshGroup_自体(頂点データ)は書き出さず、再読込に必要な directory/fileName と、
-/// メッシュごとのTransform・Materialハンドル・テクスチャパスのみを保存する
-/// (モデル形状はファイルから復元する前提のため)
+/// meshGroup_自体(頂点データ)は書き出さず、再読込に必要な models(directory/fileName の配列)と、
+/// メッシュごとのTransform・Material の子 Entity のハンドル・テクスチャパスのみを保存する
+/// (モデル形状はファイルから復元する前提のため)。
+/// Transform/Material/テクスチャはモデルを連結した meshGroup_ と同じ添字で並ぶ
 /// </summary>
 void to_json(nlohmann::json& _j, const ModelMeshRenderer& _comp) {
-    _j["directory"] = _comp.directory_;
-    _j["fileName"]  = _comp.fileName_;
+    nlohmann::json modelsData = nlohmann::json::array();
+    for (const auto& slot : _comp.models_) {
+        modelsData.push_back({{"directory", slot.directory}, {"fileName", slot.fileName}});
+    }
+    _j["models"] = modelsData;
 
     _j["isRender"]  = _comp.isRender_;
     _j["blendMode"] = static_cast<int32_t>(_comp.currentBlend_);
@@ -447,9 +473,10 @@ void to_json(nlohmann::json& _j, const ModelMeshRenderer& _comp) {
     }
     _j["transformBufferDatas"] = transformBufferData;
 
-    // Material Index(ComponentHandle)
+    // Material を持つ子 Entity のハンドル(メッシュごと)。
+    // meshGroup_ ではなく meshMaterialBuff_ の長さで書くのは、モデル未読込(GPU 無し)の状態でも保存内容が欠けないようにするため
     nlohmann::json materialBufferDatas = nlohmann::json::array();
-    for (int32_t i = 0; i < _comp.meshGroup_->size(); ++i) {
+    for (size_t i = 0; i < _comp.meshMaterialBuff_.size(); ++i) {
         nlohmann::json bufferData;
         bufferData["Handle"] = _comp.meshMaterialBuff_[i].first;
         materialBufferDatas.push_back(bufferData);
@@ -466,12 +493,27 @@ void to_json(nlohmann::json& _j, const ModelMeshRenderer& _comp) {
 
 /// <summary>
 /// jsonからModelMeshRendererの状態を復元する。
-/// meshGroup_(実際のモデル形状)はここでは復元されず、Initialize()内でdirectory_/fileName_を元に
-/// 改めてモデルファイルから読み込まれる想定。ここではTransform/Materialハンドル/テクスチャパスのみを復元する
+/// meshGroup_(実際のモデル形状)はここでは復元されず、Initialize()内でmodels_を元に
+/// 改めてモデルファイルから読み込まれる想定。ここではTransform/Materialハンドル/テクスチャパスのみを復元する。
+/// GPU の定数バッファはここでは作らない(Initialize が meshGroup_ のメッシュ数に合わせて作る)ので、GPU が無くても読める。
+/// 旧形式(トップレベルの "directory"/"fileName" = モデル1つ)は models の1要素として読む。
+/// 旧形式の「同型を複数持つ配列」は SceneSerializer が先に1つへ束ねてからここに渡す
 /// </summary>
 void from_json(const nlohmann::json& _j, ModelMeshRenderer& _comp) {
-    _j.at("directory").get_to(_comp.directory_);
-    _j.at("fileName").get_to(_comp.fileName_);
+    _comp.models_.clear();
+    if (_j.contains("models")) {
+        for (auto& modelData : _j.at("models")) {
+            ModelMeshRenderer::ModelSlot slot;
+            modelData.at("directory").get_to(slot.directory);
+            modelData.at("fileName").get_to(slot.fileName);
+            _comp.models_.push_back(std::move(slot));
+        }
+    } else if (_j.contains("fileName")) {
+        ModelMeshRenderer::ModelSlot slot;
+        _j.at("directory").get_to(slot.directory);
+        _j.at("fileName").get_to(slot.fileName);
+        _comp.models_.push_back(std::move(slot));
+    }
 
     _j.at("isRender").get_to(_comp.isRender_);
     int32_t blendMode = 0;
@@ -483,21 +525,19 @@ void from_json(const nlohmann::json& _j, ModelMeshRenderer& _comp) {
     auto& transformBufferData = _j.at("transformBufferDatas");
     for (auto& transformData : transformBufferData) {
         IConstantBuffer<Transform> transformBuff;
-        transformBuff.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
         from_json(transformData, transformBuff.openData_);
         transformBuff.openData_.UpdateMatrix();
-        transformBuff.ConvertToBuffer();
         _comp.meshTransformBuff_.emplace_back(std::move(transformBuff));
     }
 
-    // Material Index
+    // Material を持つ子 Entity のハンドル
     _comp.meshMaterialBuff_.clear();
     if (_j.find("materialIndexDatas") != _j.end()) {
         auto& materialBufferDatas = _j.at("materialIndexDatas");
         for (auto& materialData : materialBufferDatas) {
-            auto& backMaterial = _comp.meshMaterialBuff_.emplace_back(std::make_pair(ComponentHandle(), SimpleConstantBuffer<Material>()));
+            auto& backMaterial = _comp.meshMaterialBuff_.emplace_back(std::make_pair(EntityHandle(), SimpleConstantBuffer<Material>()));
             if (materialData.contains("Handle")) {
-                materialData["Handle"].get_to<ComponentHandle>(backMaterial.first);
+                materialData["Handle"].get_to<EntityHandle>(backMaterial.first);
             }
         }
     }

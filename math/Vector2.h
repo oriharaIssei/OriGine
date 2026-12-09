@@ -26,7 +26,6 @@ struct Vector2 final
     using Vector<2, valueType>::operator*=;
     using Vector<2, valueType>::operator/;
     using Vector<2, valueType>::operator/=;
-    using Vector<2, valueType>::operator=;
     using Vector<2, valueType>::operator==;
     using Vector<2, valueType>::operator!=;
     using Vector<2, valueType>::length;

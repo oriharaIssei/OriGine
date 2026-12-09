@@ -85,7 +85,7 @@ void BenchmarkControlRegion::GenerateScene() {
     config.seed           = static_cast<uint32_t>(seedInput_);
     // frames/warmup はCLIベンチ専用のパラメータであり、エディタでのライブ実行では使用しない
 
-    scene_ = std::make_unique<Scene>("__EditorBenchmarkScene__");
+    scene_ = std::make_unique<Scene>("__EditorBenchmarkScene__", Engine::GetInstance()->GetChunkAllocator());
     scene_->SetInputDevices(
         InputManager::GetInstance()->GetKeyboard(),
         InputManager::GetInstance()->GetMouse(),

@@ -45,7 +45,6 @@ void SkeletonRenderSystem::Initialize() {
     BaseRenderSystem::Initialize();
 
     //** ModelMeshRenderer **//
-    skinningAnimationArray_ = GetComponentArray<SkinningAnimationComponent>();
 
     //** JointMeshRenderer **//
     jointRenderer_ = std::make_unique<LineRenderer>(std::vector<Mesh<ColorVertexData>>());
@@ -90,40 +89,35 @@ void SkeletonRenderSystem::CreateRenderMesh() {
     jointMeshItr_ = jointMeshGroup->begin();
     boneMeshItr_  = boneMeshGroup->begin();
 
-    for (auto& componentSlot : skinningAnimationArray_->GetSlots()) {
-        Entity* entity = GetEntity(componentSlot.owner);
+    ForEachComponent<SkinningAnimationComponent>([&](const EntityHandle& componentSlotOwner, SkinningAnimationComponent& componentSlotComp) {
+        Entity* entity = GetEntity(componentSlotOwner);
         if (!entity) {
-            continue; // Entityが存在しない場合はスキップ
+            return; // Entityが存在しない場合はスキップ
         }
         Matrix4x4 worldMat = MakeMatrix4x4::Identity();
 
-        auto* transform = GetComponent<Transform>(componentSlot.owner);
+        auto* transform = GetComponent<Transform>(componentSlotOwner);
         if (transform) {
             worldMat = transform->worldMat;
         }
 
-        auto& skinningAnimationComps = skinningAnimationArray_->GetComponents(componentSlot.owner);
-        if (skinningAnimationComps.empty()) {
-            continue; // modelMeshRendererが存在しない場合はスキップ
+
+        auto& skinningAnimationComp = componentSlotComp;
+        const auto& skeleton = skinningAnimationComp.GetSkeleton();
+
+        if (skeleton.joints.empty()) {
+            return;
         }
 
-        for (auto& skinningAnimationComp : skinningAnimationComps) {
-            const auto& skeleton = skinningAnimationComp.GetSkeleton();
-
-            if (skeleton.joints.empty()) {
-                continue;
-            }
-
-            CreateMeshForChildren(
-                jointMeshGroup.get(),
-                boneMeshGroup.get(),
-                worldMat,
-                skeleton,
-                skeleton.joints[skeleton.rootJointIndex],
-                nullptr,
-                {0.f, 0.f, 0.f});
-        }
-    }
+        CreateMeshForChildren(
+            jointMeshGroup.get(),
+            boneMeshGroup.get(),
+            worldMat,
+            skeleton,
+            skeleton.joints[skeleton.rootJointIndex],
+            nullptr,
+            {0.f, 0.f, 0.f});
+    });
 
     jointMeshItr_->TransferData();
     boneMeshItr_->TransferData();
@@ -224,7 +218,7 @@ void SkeletonRenderSystem::StartRender() {
 /// <returns>true = 描画対象なし / false = 描画対象あり</returns>
 bool SkeletonRenderSystem::ShouldSkipRender() const {
     // 描画オブジェクトが無いときは描画をスキップする
-    return !skinningAnimationArray_ || skinningAnimationArray_->IsEmpty();
+    return !HasAnyComponent<SkinningAnimationComponent>();
 }
 
 /// <summary>

@@ -13,6 +13,7 @@
 // component
 #include "component/material/light/LightManager.h"
 #include "component/renderer/MeshRenderer.h"
+#include "scene/Scene.h"
 #include "component/transform/Transform.h"
 
 /// math
@@ -39,7 +40,6 @@ void ColliderRenderingSystem::Initialize() {
     BaseRenderSystem::Initialize();
 
     //** AABB **//
-    aabbColliders_ = GetComponentArray<AABBCollider>();
     aabbRenderer_  = std::make_unique<LineRenderer>(std::vector<Mesh<ColorVertexData>>());
     aabbRenderer_->Initialize(nullptr, EntityHandle());
     aabbRenderer_->GetMeshGroup()->push_back(Mesh<ColorVertexData>());
@@ -47,7 +47,6 @@ void ColliderRenderingSystem::Initialize() {
     aabbMeshItr_ = aabbRenderer_->GetMeshGroup()->begin();
 
     //** OBB **//
-    obbColliders_ = GetComponentArray<OBBCollider>();
     obbRenderer_  = std::make_unique<LineRenderer>(std::vector<Mesh<ColorVertexData>>());
     obbRenderer_->Initialize(nullptr, EntityHandle());
     obbRenderer_->GetMeshGroup()->push_back(Mesh<ColorVertexData>());
@@ -55,7 +54,6 @@ void ColliderRenderingSystem::Initialize() {
     obbMeshItr_ = obbRenderer_->GetMeshGroup()->begin();
 
     //** Sphere **//
-    sphereColliders_ = GetComponentArray<SphereCollider>();
     sphereRenderer_  = std::make_unique<LineRenderer>(std::vector<Mesh<ColorVertexData>>());
     sphereRenderer_->Initialize(nullptr, EntityHandle());
     sphereRenderer_->GetMeshGroup()->push_back(Mesh<ColorVertexData>());
@@ -63,7 +61,6 @@ void ColliderRenderingSystem::Initialize() {
     sphereMeshItr_ = sphereRenderer_->GetMeshGroup()->begin();
 
     //** Ray **//
-    rayColliders_ = GetComponentArray<RayCollider>();
     rayRenderer_  = std::make_unique<LineRenderer>(std::vector<Mesh<ColorVertexData>>());
     rayRenderer_->Initialize(nullptr, EntityHandle());
     rayRenderer_->GetMeshGroup()->push_back(Mesh<ColorVertexData>());
@@ -71,7 +68,6 @@ void ColliderRenderingSystem::Initialize() {
     rayMeshItr_ = rayRenderer_->GetMeshGroup()->begin();
 
     //** Segment **//
-    segmentColliders_ = GetComponentArray<SegmentCollider>();
     segmentRenderer_  = std::make_unique<LineRenderer>(std::vector<Mesh<ColorVertexData>>());
     segmentRenderer_->Initialize(nullptr, EntityHandle());
     segmentRenderer_->GetMeshGroup()->push_back(Mesh<ColorVertexData>());
@@ -79,7 +75,6 @@ void ColliderRenderingSystem::Initialize() {
     segmentMeshItr_ = segmentRenderer_->GetMeshGroup()->begin();
 
     //** Capsule **//
-    capsuleColliders_ = GetComponentArray<CapsuleCollider>();
     capsuleRenderer_  = std::make_unique<LineRenderer>(std::vector<Mesh<ColorVertexData>>());
     capsuleRenderer_->Initialize(nullptr, EntityHandle());
     capsuleRenderer_->GetMeshGroup()->push_back(Mesh<ColorVertexData>());
@@ -218,65 +213,60 @@ void ColliderRenderingSystem::CreateRenderMesh() {
 
         aabbMeshItr_ = meshGroup->begin();
 
-        for (auto& slot : aabbColliders_->GetSlots()) {
-            // このシステムはentities_/EraseDeadEntityを経由せずComponentArrayのスロットを直接走査するため、
+        ForEachComponent<AABBCollider>([&](const EntityHandle& slotOwner, AABBCollider& slotComp) {
+            // このシステムはentities_/EraseDeadEntityを経由せず Archetype の Chunk を直接走査するため、
             // 所有Entityがすでに破棄されていないかをここで都度確認する必要がある
-            Entity* entity = GetEntity(slot.owner);
+            Entity* entity = GetEntity(slotOwner);
             if (!entity) {
-                continue; // Entityが存在しない場合はスキップ
+                return; // Entityが存在しない場合はスキップ
             }
 
             // Transformを持たないEntityも存在しうる(その場合SetParentにnullptrを渡し、
             // コライダーのローカル座標がそのままワールド座標として扱われる)
-            Transform* transform = GetComponent<Transform>(slot.owner);
+            Transform* transform = GetComponent<Transform>(slotOwner);
             if (transform) {
                 transform->UpdateMatrix();
             }
 
-            auto& colliders = aabbColliders_->GetComponents(slot.owner);
-            if (colliders.empty()) {
-                continue; // AABBColliderが存在しない場合はスキップ
+            auto& aabb = slotComp;
+
+            if (!aabb.IsActive()) {
+                return; // 無効化中のコライダーは描画対象から除外する
             }
-            for (auto& aabb : colliders) {
+            // コライダー内部のTransformを所有EntityのTransformにぶら下げ、
+            // 親子関係の変化(Transformの再取得含む)を毎フレーム反映させる
+            aabb.SetParent(transform);
+            // ローカル形状と(親子関係を反映した)Transformから、描画に使うワールド空間の形状を再計算する
+            aabb.CalculateWorldShape();
 
-                if (!aabb.IsActive()) {
-                    continue; // 無効化中のコライダーは描画対象から除外する
+            // Capacityが足りなかったら 新しいMeshを作成する
+            // (現在のメッシュに空きインデックスが無ければ、TransferDataでGPUバッファへ確定転送してから
+            //  次のメッシュへ進む。無ければ新規にメッシュを確保する。1メッシュが持てる形状数には上限があるため)
+            if (aabbMeshItr_->GetIndexCapacity() <= 0) {
+                aabbMeshItr_->TransferData();
+                ++aabbMeshItr_;
+                if (aabbMeshItr_ == meshGroup->end()) {
+                    meshGroup->push_back(Mesh<ColorVertexData>());
+                    meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kAabbVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kAabbIndexSize);
+                    aabbMeshItr_ = --meshGroup->end();
                 }
-                // コライダー内部のTransformを所有EntityのTransformにぶら下げ、
-                // 親子関係の変化(Transformの再取得含む)を毎フレーム反映させる
-                aabb.SetParent(transform);
-                // ローカル形状と(親子関係を反映した)Transformから、描画に使うワールド空間の形状を再計算する
-                aabb.CalculateWorldShape();
+            }
 
-                // Capacityが足りなかったら 新しいMeshを作成する
-                // (現在のメッシュに空きインデックスが無ければ、TransferDataでGPUバッファへ確定転送してから
-                //  次のメッシュへ進む。無ければ新規にメッシュを確保する。1メッシュが持てる形状数には上限があるため)
-                if (aabbMeshItr_->GetIndexCapacity() <= 0) {
-                    aabbMeshItr_->TransferData();
-                    ++aabbMeshItr_;
-                    if (aabbMeshItr_ == meshGroup->end()) {
-                        meshGroup->push_back(Mesh<ColorVertexData>());
-                        meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kAabbVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kAabbIndexSize);
-                        aabbMeshItr_ = --meshGroup->end();
+            // 色の設定
+            Vec4f color    = {1, 1, 1, 1};
+            auto& stateMap = aabb.GetCollisionStateMap();
+            if (!stateMap.empty()) {
+                for (auto& [collEntityIdx, state] : stateMap) {
+                    if (state != CollisionState::None) {
+                        color = {1, 0, 0, 1};
+                        break; // 1つでも衝突していたら赤にする
                     }
                 }
-
-                // 色の設定
-                Vec4f color    = {1, 1, 1, 1};
-                auto& stateMap = aabb.GetCollisionStateMap();
-                if (!stateMap.empty()) {
-                    for (auto& [collEntityIdx, state] : stateMap) {
-                        if (state != CollisionState::None) {
-                            color = {1, 0, 0, 1};
-                            break; // 1つでも衝突していたら赤にする
-                        }
-                    }
-                }
-
-                // メッシュ作成
-                CreateLineMesh(aabbMeshItr_._Ptr, aabb.GetWorldShape(), color);
             }
-        }
+
+            // メッシュ作成
+            CreateLineMesh(aabbMeshItr_._Ptr, aabb.GetWorldShape(), color);
+        });
     }
     aabbMeshItr_->TransferData();
 
@@ -294,61 +284,56 @@ void ColliderRenderingSystem::CreateRenderMesh() {
 
         obbMeshItr_ = meshGroup->begin();
 
-        for (auto& slot : obbColliders_->GetSlots()) {
+        ForEachComponent<OBBCollider>([&](const EntityHandle& slotOwner, OBBCollider& slotComp) {
             // Entityがすでに破棄されている可能性があるため確認してからスキップする
-            Entity* entity = GetEntity(slot.owner);
+            Entity* entity = GetEntity(slotOwner);
             if (!entity) {
-                continue; // Entityが存在しない場合はスキップ
+                return; // Entityが存在しない場合はスキップ
             }
 
-            Transform* transform = GetComponent<Transform>(slot.owner);
+            Transform* transform = GetComponent<Transform>(slotOwner);
             if (transform) {
                 transform->UpdateMatrix();
             }
 
-            auto& colliders = obbColliders_->GetComponents(slot.owner);
-            if (colliders.empty()) {
-                continue; // AABBColliderが存在しない場合はスキップ
+            auto& obb = slotComp;
+
+            if (!obb.IsActive()) {
+                return; // 無効化中のコライダーは描画対象から除外する
             }
-            for (auto& obb : colliders) {
+            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
+            obb.SetParent(transform);
+            // ローカル形状とTransformから、描画に使うワールド空間の形状(回転込み)を再計算する
+            obb.CalculateWorldShape();
 
-                if (!obb.IsActive()) {
-                    continue; // 無効化中のコライダーは描画対象から除外する
+            // Capacityが足りなかったら 新しいMeshを作成する
+            // (現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
+            //  無ければ新規にメッシュを確保する)
+            if (obbMeshItr_->GetIndexCapacity() <= 0) {
+                obbMeshItr_->TransferData();
+                ++obbMeshItr_;
+                if (obbMeshItr_ == meshGroup->end()) {
+                    obbMeshItr_ = meshGroup->end();
+                    meshGroup->push_back(Mesh<ColorVertexData>());
+                    meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kObbVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kObbIndexSize);
                 }
-                // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-                obb.SetParent(transform);
-                // ローカル形状とTransformから、描画に使うワールド空間の形状(回転込み)を再計算する
-                obb.CalculateWorldShape();
+            }
 
-                // Capacityが足りなかったら 新しいMeshを作成する
-                // (現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
-                //  無ければ新規にメッシュを確保する)
-                if (obbMeshItr_->GetIndexCapacity() <= 0) {
-                    obbMeshItr_->TransferData();
-                    ++obbMeshItr_;
-                    if (obbMeshItr_ == meshGroup->end()) {
-                        obbMeshItr_ = meshGroup->end();
-                        meshGroup->push_back(Mesh<ColorVertexData>());
-                        meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kObbVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kObbIndexSize);
+            // 色の設定
+            Vec4f color    = {1, 1, 1, 1};
+            auto& stateMap = obb.GetCollisionStateMap();
+            if (!stateMap.empty()) {
+                for (auto& [collEntityIdx, state] : stateMap) {
+                    if (state != CollisionState::None) {
+                        color = {1, 0, 0, 1};
+                        break; // 1つでも衝突していたら赤にする
                     }
                 }
-
-                // 色の設定
-                Vec4f color    = {1, 1, 1, 1};
-                auto& stateMap = obb.GetCollisionStateMap();
-                if (!stateMap.empty()) {
-                    for (auto& [collEntityIdx, state] : stateMap) {
-                        if (state != CollisionState::None) {
-                            color = {1, 0, 0, 1};
-                            break; // 1つでも衝突していたら赤にする
-                        }
-                    }
-                }
-
-                // メッシュ作成
-                CreateLineMesh(obbMeshItr_._Ptr, obb.GetWorldShape(), color);
             }
-        }
+
+            // メッシュ作成
+            CreateLineMesh(obbMeshItr_._Ptr, obb.GetWorldShape(), color);
+        });
     }
     obbMeshItr_->TransferData();
 
@@ -366,59 +351,54 @@ void ColliderRenderingSystem::CreateRenderMesh() {
 
         sphereMeshItr_ = meshGroup->begin();
 
-        for (auto& slot : sphereColliders_->GetSlots()) {
+        ForEachComponent<SphereCollider>([&](const EntityHandle& slotOwner, SphereCollider& slotComp) {
             // Entityがすでに破棄されている可能性があるため確認してからスキップする
-            Entity* entity = GetEntity(slot.owner);
+            Entity* entity = GetEntity(slotOwner);
             if (!entity) {
-                continue; // Entityが存在しない場合はスキップ
+                return; // Entityが存在しない場合はスキップ
             }
 
-            Transform* transform = GetComponent<Transform>(slot.owner);
+            Transform* transform = GetComponent<Transform>(slotOwner);
             if (transform) {
                 transform->UpdateMatrix();
             }
 
-            auto& colliders = sphereColliders_->GetComponents(slot.owner);
-            if (colliders.empty()) {
-                continue; // sphereCollider が存在しない場合はスキップ
+            auto& sphere = slotComp;
+            if (!sphere.IsActive()) {
+                return; // 無効化中のコライダーは描画対象から除外する
             }
-            for (auto& sphere : colliders) {
-                if (!sphere.IsActive()) {
-                    continue; // 無効化中のコライダーは描画対象から除外する
-                }
-                // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-                sphere.SetParent(transform);
-                // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
-                sphere.CalculateWorldShape();
+            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
+            sphere.SetParent(transform);
+            // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
+            sphere.CalculateWorldShape();
 
-                // Capacityが足りなかったら 新しいMeshを作成する
-                // (現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
-                //  無ければ新規にメッシュを確保する)
-                if (sphereMeshItr_->GetIndexCapacity() <= 0) {
-                    sphereMeshItr_->TransferData();
-                    ++sphereMeshItr_;
-                    if (sphereMeshItr_ == meshGroup->end()) {
-                        sphereMeshItr_ = meshGroup->end();
-                        meshGroup->push_back(Mesh<ColorVertexData>());
-                        meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kSphereVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kSphereIndexSize);
+            // Capacityが足りなかったら 新しいMeshを作成する
+            // (現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
+            //  無ければ新規にメッシュを確保する)
+            if (sphereMeshItr_->GetIndexCapacity() <= 0) {
+                sphereMeshItr_->TransferData();
+                ++sphereMeshItr_;
+                if (sphereMeshItr_ == meshGroup->end()) {
+                    sphereMeshItr_ = meshGroup->end();
+                    meshGroup->push_back(Mesh<ColorVertexData>());
+                    meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kSphereVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kSphereIndexSize);
+                }
+            }
+
+            // 色の設定
+            Vec4f color    = {1, 1, 1, 1};
+            auto& stateMap = sphere.GetCollisionStateMap();
+            if (!stateMap.empty()) {
+                for (auto& [collEntityIdx, state] : stateMap) {
+                    if (state != CollisionState::None) {
+                        color = {1, 0, 0, 1};
+                        break; // 1つでも衝突していたら赤にする
                     }
                 }
-
-                // 色の設定
-                Vec4f color    = {1, 1, 1, 1};
-                auto& stateMap = sphere.GetCollisionStateMap();
-                if (!stateMap.empty()) {
-                    for (auto& [collEntityIdx, state] : stateMap) {
-                        if (state != CollisionState::None) {
-                            color = {1, 0, 0, 1};
-                            break; // 1つでも衝突していたら赤にする
-                        }
-                    }
-                }
-                // メッシュ作成
-                CreateLineMesh(sphereMeshItr_._Ptr, sphere.GetWorldShape(), color);
             }
-        }
+            // メッシュ作成
+            CreateLineMesh(sphereMeshItr_._Ptr, sphere.GetWorldShape(), color);
+        });
     }
     sphereMeshItr_->TransferData();
 
@@ -434,57 +414,52 @@ void ColliderRenderingSystem::CreateRenderMesh() {
 
         rayMeshItr_ = meshGroup->begin();
 
-        for (auto& slot : rayColliders_->GetSlots()) {
+        ForEachComponent<RayCollider>([&](const EntityHandle& slotOwner, RayCollider& slotComp) {
             // Entityがすでに破棄されている可能性があるため確認してからスキップする
-            Entity* entity = GetEntity(slot.owner);
+            Entity* entity = GetEntity(slotOwner);
             if (!entity) {
-                continue;
+                return;
             }
 
-            Transform* transform = GetComponent<Transform>(slot.owner);
+            Transform* transform = GetComponent<Transform>(slotOwner);
             if (transform) {
                 transform->UpdateMatrix();
             }
 
-            auto& colliders = rayColliders_->GetComponents(slot.owner);
-            if (colliders.empty()) {
-                continue;
+            auto& ray = slotComp;
+            if (!ray.IsActive()) {
+                return; // 無効化中のコライダーは描画対象から除外する
             }
-            for (auto& ray : colliders) {
-                if (!ray.IsActive()) {
-                    continue; // 無効化中のコライダーは描画対象から除外する
-                }
-                // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-                ray.SetParent(transform);
-                // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
-                ray.CalculateWorldShape();
+            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
+            ray.SetParent(transform);
+            // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
+            ray.CalculateWorldShape();
 
-                // 現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
-                // 無ければ新規にメッシュを確保する
-                if (rayMeshItr_->GetIndexCapacity() <= 0) {
-                    rayMeshItr_->TransferData();
-                    ++rayMeshItr_;
-                    if (rayMeshItr_ == meshGroup->end()) {
-                        meshGroup->push_back(Mesh<ColorVertexData>());
-                        meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kRayVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kRayIndexSize);
-                        rayMeshItr_ = --meshGroup->end();
+            // 現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
+            // 無ければ新規にメッシュを確保する
+            if (rayMeshItr_->GetIndexCapacity() <= 0) {
+                rayMeshItr_->TransferData();
+                ++rayMeshItr_;
+                if (rayMeshItr_ == meshGroup->end()) {
+                    meshGroup->push_back(Mesh<ColorVertexData>());
+                    meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kRayVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kRayIndexSize);
+                    rayMeshItr_ = --meshGroup->end();
+                }
+            }
+
+            Vec4f color    = {1, 1, 1, 1};
+            auto& stateMap = ray.GetCollisionStateMap();
+            if (!stateMap.empty()) {
+                for (auto& [collEntityIdx, state] : stateMap) {
+                    if (state != CollisionState::None) {
+                        color = {1, 0, 0, 1};
+                        break;
                     }
                 }
-
-                Vec4f color    = {1, 1, 1, 1};
-                auto& stateMap = ray.GetCollisionStateMap();
-                if (!stateMap.empty()) {
-                    for (auto& [collEntityIdx, state] : stateMap) {
-                        if (state != CollisionState::None) {
-                            color = {1, 0, 0, 1};
-                            break;
-                        }
-                    }
-                }
-
-                CreateLineMesh(rayMeshItr_._Ptr, ray.GetWorldShape(), color);
             }
-        }
+
+            CreateLineMesh(rayMeshItr_._Ptr, ray.GetWorldShape(), color);
+        });
     }
     rayMeshItr_->TransferData();
 
@@ -499,57 +474,52 @@ void ColliderRenderingSystem::CreateRenderMesh() {
 
         segmentMeshItr_ = meshGroup->begin();
 
-        for (auto& slot : segmentColliders_->GetSlots()) {
+        ForEachComponent<SegmentCollider>([&](const EntityHandle& slotOwner, SegmentCollider& slotComp) {
             // Entityがすでに破棄されている可能性があるため確認してからスキップする
-            Entity* entity = GetEntity(slot.owner);
+            Entity* entity = GetEntity(slotOwner);
             if (!entity) {
-                continue;
+                return;
             }
 
-            Transform* transform = GetComponent<Transform>(slot.owner);
+            Transform* transform = GetComponent<Transform>(slotOwner);
             if (transform) {
                 transform->UpdateMatrix();
             }
 
-            auto& colliders = segmentColliders_->GetComponents(slot.owner);
-            if (colliders.empty()) {
-                continue;
+            auto& segment = slotComp;
+            if (!segment.IsActive()) {
+                return; // 無効化中のコライダーは描画対象から除外する
             }
-            for (auto& segment : colliders) {
-                if (!segment.IsActive()) {
-                    continue; // 無効化中のコライダーは描画対象から除外する
-                }
-                // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-                segment.SetParent(transform);
-                // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
-                segment.CalculateWorldShape();
+            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
+            segment.SetParent(transform);
+            // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
+            segment.CalculateWorldShape();
 
-                // 現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
-                // 無ければ新規にメッシュを確保する
-                if (segmentMeshItr_->GetIndexCapacity() <= 0) {
-                    segmentMeshItr_->TransferData();
-                    ++segmentMeshItr_;
-                    if (segmentMeshItr_ == meshGroup->end()) {
-                        meshGroup->push_back(Mesh<ColorVertexData>());
-                        meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kSegmentVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kSegmentIndexSize);
-                        segmentMeshItr_ = --meshGroup->end();
+            // 現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
+            // 無ければ新規にメッシュを確保する
+            if (segmentMeshItr_->GetIndexCapacity() <= 0) {
+                segmentMeshItr_->TransferData();
+                ++segmentMeshItr_;
+                if (segmentMeshItr_ == meshGroup->end()) {
+                    meshGroup->push_back(Mesh<ColorVertexData>());
+                    meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kSegmentVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kSegmentIndexSize);
+                    segmentMeshItr_ = --meshGroup->end();
+                }
+            }
+
+            Vec4f color    = {1, 1, 1, 1};
+            auto& stateMap = segment.GetCollisionStateMap();
+            if (!stateMap.empty()) {
+                for (auto& [collEntityIdx, state] : stateMap) {
+                    if (state != CollisionState::None) {
+                        color = {1, 0, 0, 1};
+                        break;
                     }
                 }
-
-                Vec4f color    = {1, 1, 1, 1};
-                auto& stateMap = segment.GetCollisionStateMap();
-                if (!stateMap.empty()) {
-                    for (auto& [collEntityIdx, state] : stateMap) {
-                        if (state != CollisionState::None) {
-                            color = {1, 0, 0, 1};
-                            break;
-                        }
-                    }
-                }
-
-                CreateLineMesh(segmentMeshItr_._Ptr, segment.GetWorldShape(), color);
             }
-        }
+
+            CreateLineMesh(segmentMeshItr_._Ptr, segment.GetWorldShape(), color);
+        });
     }
     segmentMeshItr_->TransferData();
 
@@ -567,57 +537,52 @@ void ColliderRenderingSystem::CreateRenderMesh() {
 
         capsuleMeshItr_ = meshGroup->begin();
 
-        for (auto& slot : capsuleColliders_->GetSlots()) {
+        ForEachComponent<CapsuleCollider>([&](const EntityHandle& slotOwner, CapsuleCollider& slotComp) {
             // Entityがすでに破棄されている可能性があるため確認してからスキップする
-            Entity* entity = GetEntity(slot.owner);
+            Entity* entity = GetEntity(slotOwner);
             if (!entity) {
-                continue;
+                return;
             }
 
-            Transform* transform = GetComponent<Transform>(slot.owner);
+            Transform* transform = GetComponent<Transform>(slotOwner);
             if (transform) {
                 transform->UpdateMatrix();
             }
 
-            auto& colliders = capsuleColliders_->GetComponents(slot.owner);
-            if (colliders.empty()) {
-                continue;
+            auto& capsule = slotComp;
+            if (!capsule.IsActive()) {
+                return; // 無効化中のコライダーは描画対象から除外する
             }
-            for (auto& capsule : colliders) {
-                if (!capsule.IsActive()) {
-                    continue; // 無効化中のコライダーは描画対象から除外する
-                }
-                // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-                capsule.SetParent(transform);
-                // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
-                capsule.CalculateWorldShape();
+            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
+            capsule.SetParent(transform);
+            // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
+            capsule.CalculateWorldShape();
 
-                // 現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
-                // 無ければ新規にメッシュを確保する
-                if (capsuleMeshItr_->GetIndexCapacity() <= 0) {
-                    capsuleMeshItr_->TransferData();
-                    ++capsuleMeshItr_;
-                    if (capsuleMeshItr_ == meshGroup->end()) {
-                        meshGroup->push_back(Mesh<ColorVertexData>());
-                        meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kCapsuleVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kCapsuleIndexSize);
-                        capsuleMeshItr_ = --meshGroup->end();
+            // 現在のメッシュに空きインデックスが無ければTransferDataで確定転送してから次のメッシュへ進む。
+            // 無ければ新規にメッシュを確保する
+            if (capsuleMeshItr_->GetIndexCapacity() <= 0) {
+                capsuleMeshItr_->TransferData();
+                ++capsuleMeshItr_;
+                if (capsuleMeshItr_ == meshGroup->end()) {
+                    meshGroup->push_back(Mesh<ColorVertexData>());
+                    meshGroup->back().Initialize(ColliderRenderingSystem::kDefaultMeshCount_ * kCapsuleVertexSize, ColliderRenderingSystem::kDefaultMeshCount_ * kCapsuleIndexSize);
+                    capsuleMeshItr_ = --meshGroup->end();
+                }
+            }
+
+            Vec4f color    = {1, 1, 1, 1};
+            auto& stateMap = capsule.GetCollisionStateMap();
+            if (!stateMap.empty()) {
+                for (auto& [collEntityIdx, state] : stateMap) {
+                    if (state != CollisionState::None) {
+                        color = {1, 0, 0, 1};
+                        break;
                     }
                 }
-
-                Vec4f color    = {1, 1, 1, 1};
-                auto& stateMap = capsule.GetCollisionStateMap();
-                if (!stateMap.empty()) {
-                    for (auto& [collEntityIdx, state] : stateMap) {
-                        if (state != CollisionState::None) {
-                            color = {1, 0, 0, 1};
-                            break;
-                        }
-                    }
-                }
-
-                CreateLineMesh(capsuleMeshItr_._Ptr, capsule.GetWorldShape(), color);
             }
-        }
+
+            CreateLineMesh(capsuleMeshItr_._Ptr, capsule.GetWorldShape(), color);
+        });
     }
     capsuleMeshItr_->TransferData();
 }
@@ -712,7 +677,12 @@ void ColliderRenderingSystem::Rendering() {
 /// </summary>
 /// <returns>true = 描画対象なし / false = 描画対象あり</returns>
 bool ColliderRenderingSystem::ShouldSkipRender() const {
-    bool isSkip = aabbColliders_->IsEmpty() && obbColliders_->IsEmpty() && sphereColliders_->IsEmpty() && rayColliders_->IsEmpty() && segmentColliders_->IsEmpty() && capsuleColliders_->IsEmpty();
+    bool isSkip = !HasAnyComponent<AABBCollider>()
+                  && !HasAnyComponent<OBBCollider>()
+                  && !HasAnyComponent<SphereCollider>()
+                  && !HasAnyComponent<RayCollider>()
+                  && !HasAnyComponent<SegmentCollider>()
+                  && !HasAnyComponent<CapsuleCollider>();
 
     return isSkip;
 }

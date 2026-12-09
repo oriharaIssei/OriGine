@@ -21,6 +21,8 @@
 #include "component/animation/SkinningAnimationComponent.h"
 #include "component/ComponentRepository.h"
 
+#include "component/ComponentInfoRegistry.h"
+#include "component/ComponentRegistry.h"
 #include "component/renderer/ModelMeshRenderer.h"
 #include "component/renderer/primitive/BoxRenderer.h"
 #include "component/renderer/primitive/CylinderRenderer.h"
@@ -34,7 +36,7 @@
 
 namespace OriGine {
 
-Scene::Scene(const ::std::string& _name) : name_(_name) {}
+Scene::Scene(const ::std::string& _name, ChunkAllocator* _chunkAllocator) : name_(_name), chunkAllocator_(_chunkAllocator) {}
 Scene::~Scene() {}
 
 void Scene::Initialize() {
@@ -58,7 +60,7 @@ void Scene::Initialize() {
 void Scene::InitializeECS() {
     entityRepository_ = ::std::make_unique<EntityRepository>();
     entityRepository_->Initialize();
-    componentRepository_ = ::std::make_unique<ComponentRepository>();
+    componentRepository_ = ::std::make_unique<ComponentRepository>(chunkAllocator_);
     systemRunner_        = ::std::make_unique<SystemRunner>(this);
 }
 
@@ -135,7 +137,9 @@ void Scene::Render() {
 void Scene::Finalize() {
     systemRunner_->AllUnregisterSystem(true);
     entityRepository_->Finalize();
-    componentRepository_->Clear();
+    // Archetype 内部の destruct_ は Finalize を呼ばない(移動と区別できないため)ので、捨てる前に1回だけ明示的に呼ぶ
+    componentRepository_->FinalizeAllComponents();
+    componentRepository_->ResetArchetypes();
 
     systemRunner_.reset();
     componentRepository_.reset();
@@ -165,10 +169,18 @@ void Scene::ExecuteDeleteEntities() {
             LOG_ERROR("Failed Delete Entity : {}", uuids::to_string(entityID.uuid));
             return;
         }
+        // 子 Entity(メッシュごとの Material など)の寿命は親に従う。親を消すと子の親子関係が切れて辿れなくなるので、
+        // 消す前に子を削除予定の末尾へ積む(std::list なので走査中の push_back は反復子を壊さない。孫もこの繰り返しで拾える)
+        for (const EntityHandle& child : entityRepository_->GetChildren(entityID)) {
+            deleteEntities_.push_back(child);
+        }
         // 参照している側から先に外し、最後に実体を消す。
         // 逆順にするとシステムやコンポーネントが解放済みのエンティティを指したままになる
-        // コンポーネント を削除
-        componentRepository_->RemoveEntity(entityID);
+        // コンポーネント を削除(Finalize してから Chunk から外す)。Component を1つも持たない Entity は Archetype に入っていない
+        const EntityId entityId = entityRepository_->FindEntityId(entityID);
+        if (const EntityRecord* record = entityRepository_->GetRecord(entityId); record && record->archetype_) {
+            componentRepository_->RemoveEntityFromArchetype(*entityRepository_, entityId);
+        }
         // システムからエンティティを削除
         systemRunner_->RemoveEntityFromAllSystems(entityID);
         // エンティティを削除
@@ -179,92 +191,79 @@ void Scene::ExecuteDeleteEntities() {
 
 void Scene::DispatchMeshForRaytracing() {
     // ModelMeshRendererを持つエンティティのメッシュをレイトレーシング用リストへ収集する
-    auto* modelRendererComponentArray = componentRepository_->GetComponentArray<ModelMeshRenderer>();
-    if (modelRendererComponentArray) {
-        for (auto& slot : modelRendererComponentArray->GetSlotsRef()) {
-            for (size_t compIdx = 0; compIdx < slot.components.size(); ++compIdx) {
-                auto& meshRenderer = slot.components[compIdx];
-                if (!meshRenderer.IsRender()) {
-                    continue;
-                }
-
-                // エンティティの Transform を取得して parent にセット
-                auto* entityTransform = componentRepository_->GetComponent<Transform>(slot.owner);
-
-                auto& meshGroup = meshRenderer.GetMeshGroup();
-                for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
-                    RaytracingMeshEntry entry{};
-                    entry.mesh = &(*meshGroup)[meshIdx];
-                    if (!entry.mesh || !entry.mesh->GetVertexBuffer().IsValid()) {
-                        continue;
-                    }
-
-                    auto* material = componentRepository_->GetComponent<Material>(meshRenderer.GetMaterialHandle(meshIdx));
-                    if (!material || !material->enableLighting_) {
-                        continue;
-                    }
-
-                    entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
-                    auto& meshTransform = meshRenderer.GetTransformRef(meshIdx);
-                    if (meshTransform.parent == nullptr && entityTransform) {
-                        meshTransform.parent = entityTransform;
-                    }
-                    meshTransform.UpdateMatrix();
-                    entry.worldMat  = meshRenderer.GetTransform(meshIdx).worldMat;
-                    entry.isDynamic = MeshIsDynamic(this, slot.owner, meshRenderer.GetMeshRaytracingType(meshIdx), true);
-                    meshForRaytracing_.push_back(entry);
-                }
-            }
-        }
-    }
-
-    // プリミティブ形状(Box/Cylinder/Plane/Ring/Sphere)は型ごとに処理内容が同一のため、共通処理をラムダ化して使い回す
-    auto dispatchPrimitiveRenderers = [this](auto* primitiveRendererComponentArray) {
-        if (!primitiveRendererComponentArray) {
+    ForEachComponent<ModelMeshRenderer>([&](const EntityHandle& owner, ModelMeshRenderer& meshRenderer) {
+        if (!meshRenderer.IsRender()) {
             return;
         }
-        for (auto& slot : primitiveRendererComponentArray->GetSlotsRef()) {
-            for (size_t compIdx = 0; compIdx < slot.components.size(); ++compIdx) {
-                auto& meshRenderer = slot.components[compIdx];
-                if (!meshRenderer.IsRender()) {
+
+        // エンティティの Transform を取得して parent にセット
+        auto* entityTransform = componentRepository_->GetComponent<Transform>(*entityRepository_, owner);
+
+        auto& meshGroup = meshRenderer.GetMeshGroup();
+        for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
+            RaytracingMeshEntry entry{};
+            entry.mesh = &(*meshGroup)[meshIdx];
+            if (!entry.mesh || !entry.mesh->GetVertexBuffer().IsValid()) {
+                continue;
+            }
+
+            // lighting 有効なマテリアルのメッシュだけを登録する。Material はメッシュごとの子 Entity が持つ
+            Material* material = meshRenderer.FindMaterial(this, meshIdx);
+            if (!material || !material->enableLighting_) {
+                continue;
+            }
+
+            entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
+            auto& meshTransform = meshRenderer.GetTransformRef(meshIdx);
+            // 親 Transform は Chunk 内を指すポインタで、Entity の増減で移動しうる。以前は「null のときだけ設定」して
+            // 使い回していたが、古いポインタが残るのでフレームごとに引き直す(使う直前に代入するので、この間に Chunk は動かない)
+            meshTransform.parent = entityTransform;
+            meshTransform.UpdateMatrix();
+            entry.worldMat  = meshRenderer.GetTransform(meshIdx).worldMat;
+            entry.isDynamic = MeshIsDynamic(this, owner, meshRenderer.GetMeshRaytracingType(meshIdx), true);
+            meshForRaytracing_.push_back(entry);
+        }
+    });
+
+    // プリミティブ形状(Box/Cylinder/Plane/Ring/Sphere)は型ごとに処理内容が同一のため、共通処理をラムダ化して使い回す
+    auto dispatchPrimitiveRenderers = [this]<typename RendererType>() {
+        ForEachComponent<RendererType>([&](const EntityHandle& owner, RendererType& meshRenderer) {
+            if (!meshRenderer.IsRender()) {
+                return;
+            }
+
+            // エンティティの Transform を取得して parent にセット
+            auto* entityTransform = componentRepository_->GetComponent<Transform>(*entityRepository_, owner);
+
+            auto& meshGroup = meshRenderer.GetMeshGroup();
+            for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
+                RaytracingMeshEntry entry{};
+                entry.mesh = &(*meshGroup)[meshIdx];
+                if (!entry.mesh || !entry.mesh->GetVertexBuffer().IsValid()) {
                     continue;
                 }
 
-                // エンティティの Transform を取得して parent にセット
-                auto* entityTransform = componentRepository_->GetComponent<Transform>(slot.owner);
-
-                auto& meshGroup = meshRenderer.GetMeshGroup();
-                for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
-                    RaytracingMeshEntry entry{};
-                    entry.mesh = &(*meshGroup)[meshIdx];
-                    if (!entry.mesh || !entry.mesh->GetVertexBuffer().IsValid()) {
-                        continue;
-                    }
-
-                    Material* material = GetComponent<Material>(slot.owner, meshRenderer.GetMaterialIndex());
-                    if (!material || !material->enableLighting_) {
-                        continue;
-                    }
-
-                    entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
-                    auto& meshTransform = meshRenderer.GetTransformBuff().openData_;
-                    if (meshTransform.parent == nullptr && entityTransform) {
-                        meshTransform.parent = entityTransform;
-                    }
-                    meshTransform.UpdateMatrix();
-                    entry.worldMat   = meshTransform.worldMat;
-                    entry.isDynamic  = MeshIsDynamic(this, slot.owner, meshRenderer.GetMeshRaytracingType(meshIdx));
-                    meshForRaytracing_.push_back(entry);
+                Material* material = GetComponent<Material>(owner);
+                if (!material || !material->enableLighting_) {
+                    continue;
                 }
+
+                entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
+                auto& meshTransform = meshRenderer.GetTransformBuff().openData_;
+                meshTransform.parent = entityTransform; // 上と同じ理由で毎フレーム引き直す
+                meshTransform.UpdateMatrix();
+                entry.worldMat   = meshTransform.worldMat;
+                entry.isDynamic  = MeshIsDynamic(this, owner, meshRenderer.GetMeshRaytracingType(meshIdx));
+                meshForRaytracing_.push_back(entry);
             }
-        }
+        });
     };
 
-    dispatchPrimitiveRenderers(componentRepository_->GetComponentArray<BoxRenderer>());
-    dispatchPrimitiveRenderers(componentRepository_->GetComponentArray<CylinderRenderer>());
-    dispatchPrimitiveRenderers(componentRepository_->GetComponentArray<PlaneRenderer>());
-    dispatchPrimitiveRenderers(componentRepository_->GetComponentArray<RingRenderer>());
-    dispatchPrimitiveRenderers(componentRepository_->GetComponentArray<SphereRenderer>());
+    dispatchPrimitiveRenderers.operator()<BoxRenderer>();
+    dispatchPrimitiveRenderers.operator()<CylinderRenderer>();
+    dispatchPrimitiveRenderers.operator()<PlaneRenderer>();
+    dispatchPrimitiveRenderers.operator()<RingRenderer>();
+    dispatchPrimitiveRenderers.operator()<SphereRenderer>();
 }
 
 void Scene::UpdateRaytracingScene() {
@@ -360,22 +359,87 @@ bool Scene::UnregisterUniqueEntity(Entity* _entity) {
     return false;
 }
 
+void* Scene::GetComponentRaw(const EntityHandle& _handle, ComponentTypeId _typeId) const {
+    return componentRepository_->GetComponentRaw(*entityRepository_, _handle, _typeId);
+}
+
+ComponentMask Scene::GetComponentMask(const EntityHandle& _handle) const {
+    const EntityRecord* record = entityRepository_->GetRecord(_handle);
+    return (record && record->archetype_) ? record->archetype_->componentMask_ : ComponentMask{};
+}
+
 bool Scene::AddComponent(const ::std::string& _compTypeName, const EntityHandle& _handle) {
-    if (!_handle.IsValid()) {
+    const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(_compTypeName);
+    if (typeId == kInvalidComponentTypeId) {
+        LOG_ERROR("Scene::AddComponent: Component type '{}' is not registered.", _compTypeName);
+        return false;
+    }
+    return AddComponentById(typeId, _handle);
+}
+
+bool Scene::AddComponentById(ComponentTypeId _typeId, const EntityHandle& _handle) {
+    const EntityId entityId = entityRepository_->FindEntityId(_handle);
+    if (entityId == kInvalidEntityID) {
         LOG_ERROR("Entity with ID '{}' not found.", uuids::to_string(_handle.uuid));
         return false;
     }
-    componentRepository_->AddComponent(this, _compTypeName, _handle);
+    if (!componentRepository_->AddComponentToEntityById(*entityRepository_, entityId, _typeId)) {
+        return false;
+    }
+    // 追加(= Archetype 間の移動)が全て済んでから Initialize する。Initialize の中で同じ Entity に別の
+    // Component を足すと、this が指す Chunk 内の位置が動くため、ここで引いたポインタはその場限りで使う
+    const ComponentInfo& info = ComponentInfoRegistry::GetComponentInfo(_typeId);
+    if (info.initialize_) {
+        if (void* component = componentRepository_->GetComponentRaw(*entityRepository_, _handle, _typeId)) {
+            info.initialize_(component, this, _handle);
+        }
+    }
     return true;
 }
 
-bool Scene::RemoveComponent(const ::std::string& _compTypeName, const EntityHandle& _handle, int32_t _componentIndex) {
-    if (!_handle.IsValid()) {
+bool Scene::AddComponentsByMask(const ComponentMask& _mask, const EntityHandle& _handle) {
+    const EntityId entityId = entityRepository_->FindEntityId(_handle);
+    if (entityId == kInvalidEntityID) {
         LOG_ERROR("Entity with ID '{}' not found.", uuids::to_string(_handle.uuid));
         return false;
     }
-    componentRepository_->RemoveComponent(_compTypeName, _handle, _componentIndex);
+    Archetype* archetype = componentRepository_->GetOrCreateArchetype(_mask);
+    if (!archetype || !componentRepository_->AddEntityToArchetype(*entityRepository_, entityId, archetype)) {
+        return false;
+    }
+    // 全型が配置されてから Initialize する(Initialize が同じ Entity の別の型を参照しても、既定値が見える)。
+    // Initialize の中で Component が増減しうるので、ポインタは使う都度引き直す
+    for (ComponentTypeId typeId = 0; typeId < kMaxComponentTypes; ++typeId) {
+        if (!_mask.test(typeId)) {
+            continue;
+        }
+        const ComponentInfo& info = ComponentInfoRegistry::GetComponentInfo(typeId);
+        if (!info.initialize_) {
+            continue;
+        }
+        if (void* component = componentRepository_->GetComponentRaw(*entityRepository_, _handle, typeId)) {
+            info.initialize_(component, this, _handle);
+        }
+    }
     return true;
+}
+
+bool Scene::RemoveComponent(const ::std::string& _compTypeName, const EntityHandle& _handle) {
+    const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(_compTypeName);
+    if (typeId == kInvalidComponentTypeId) {
+        LOG_ERROR("Scene::RemoveComponent: Component type '{}' is not registered.", _compTypeName);
+        return false;
+    }
+    return RemoveComponentById(typeId, _handle);
+}
+
+bool Scene::RemoveComponentById(ComponentTypeId _typeId, const EntityHandle& _handle) {
+    const EntityId entityId = entityRepository_->FindEntityId(_handle);
+    if (entityId == kInvalidEntityID) {
+        LOG_ERROR("Entity with ID '{}' not found.", uuids::to_string(_handle.uuid));
+        return false;
+    }
+    return componentRepository_->RemoveComponentFromEntityById(*entityRepository_, entityId, _typeId);
 }
 
 ::std::shared_ptr<ISystem> Scene::GetSystem(const ::std::string& _systemTypeName) const {

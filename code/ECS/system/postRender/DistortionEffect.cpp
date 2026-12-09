@@ -1,4 +1,5 @@
 #include "DistortionEffect.h"
+#include "component/renderer/ModelMeshRenderer.h"
 
 /// engine
 #include "Engine.h"
@@ -195,7 +196,7 @@ void DistortionEffect::RenderEnd() {
 /// </summary>
 /// <param name="_handle">エンティティ</param>
 void DistortionEffect::DispatchComponent(const EntityHandle& _handle) {
-    auto& distortionEffectParams = GetComponents<DistortionEffectParam>(_handle);
+    auto distortionEffectParams = ToComponentSpan(GetComponent<DistortionEffectParam>(_handle));
     if (distortionEffectParams.empty()) {
         return;
     }
@@ -213,8 +214,9 @@ void DistortionEffect::DispatchComponent(const EntityHandle& _handle) {
         // マテリアル情報の更新
         int32_t materialIndex = effectParam.GetMaterialIndex();
         auto& materialBuff    = effectParam.GetMaterialBuffer();
-        if (materialIndex >= 0) {
-            Material* material = GetComponent<Material>(_handle, materialIndex);
+        // 添字はメッシュ番号。Material は子 Entity が持つので、Material が無いメッシュは既定のテクスチャ・色のまま描く
+        Material* material = materialIndex >= 0 ? FindMeshMaterial(GetScene(), _handle, materialIndex) : nullptr;
+        if (material) {
             material->UpdateUvMatrix();
 
             materialBuff.ConvertToBuffer(ColorAndUvTransform(material->color_, material->uvTransform_));

@@ -9,7 +9,7 @@
 #include "EngineInclude.h"
 
 /// scene
-#include "scene/SceneFactory.h"
+#include "scene/SceneSerializer.h"
 #include "scene/SceneManager.h"
 
 /// ECS
@@ -34,14 +34,13 @@ ChangeEditEntityCommand::ChangeEditEntityCommand(EntityInspectorArea* _inspector
 		return;
 	}
 
-	SceneFactory factory;
 	if(toHandle_.IsValid()){
 		Entity* toEntity = currentScene->GetEntityRepositoryRef()->GetEntity(toHandle_);
-		toEntityData_    = factory.CreateEntityJsonFromEntity(currentScene,toEntity);
+		toEntityData_    = SceneSerializer::CreateEntityJsonFromEntity(currentScene,toEntity);
 	}
 	if(fromHandle_.IsValid()){
 		Entity* fromEntity = currentScene->GetEntityRepositoryRef()->GetEntity(fromHandle_);
-		fromEntityData_    = factory.CreateEntityJsonFromEntity(currentScene,fromEntity);
+		fromEntityData_    = SceneSerializer::CreateEntityJsonFromEntity(currentScene,fromEntity);
 	}
 }
 
@@ -250,9 +249,8 @@ void DeleteEntityCommand::Execute(){
 		return;
 	}
 
-	SceneFactory factory;
 
-	entityData_ = factory.CreateEntityJsonFromEntity(currentScene,entity);
+	entityData_ = SceneSerializer::CreateEntityJsonFromEntity(currentScene,entity);
 	currentScene->AddDeleteEntity(entityHandle_);
 	LOG_DEBUG("DeleteEntityCommand::Execute: Deleted entity with ID '{}'.",uuids::to_string(entityHandle_.uuid));
 }
@@ -264,9 +262,8 @@ void DeleteEntityCommand::Undo(){
 		return;
 	}
 
-	SceneFactory factory;
 	// エンティティを復元
-	Entity* entity = factory.BuildEntity(currentScene,entityData_);
+	Entity* entity = SceneSerializer::BuildEntity(currentScene,entityData_);
 	entityHandle_  = entity->GetHandle(); // 復元後のエンティティIDを更新
 	// 編集対象エンティティを復元したエンティティに変更
 	ChangeEditEntityCommand changeEditEntity = ChangeEditEntityCommand(parentArea_,entityHandle_,parentArea_->GetEditEntityHandle());
@@ -283,28 +280,22 @@ void DeleteEntityCommand::Undo(){
 // RemoveComponentFromEditListCommand
 // ==========================================
 
-RemoveComponentFromEditListCommand::RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea,const ::std::string& _componentTypeName,int32_t _compIndex)
-	: parentArea_(_parentArea),componentTypeName_(_componentTypeName),componentIndex_(_compIndex){
+RemoveComponentFromEditListCommand::RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea,const ::std::string& _componentTypeName)
+	: parentArea_(_parentArea),componentTypeName_(_componentTypeName){
 	if(!parentArea_){
 		LOG_ERROR("RemoveComponentFromEditListCommand: parentArea is null.");
 		return;
 	}
-	// 現在のコンポーネントデータを保存
+	// 現在のコンポーネントデータを保存(Undo で値を戻すため)
 	auto* scene = parentArea_->GetParentWindow()->GetCurrentScene();
 	if(!scene){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	const auto& compArray = scene->GetComponentArray(componentTypeName_);
-	if(compArray){
-		EntityHandle editEntityHandle = parentArea_->GetEditEntityHandle();
-		// コンポーネントデータを保存
-		// 失敗したらエラーログを出す
-		if(!compArray->SaveComponent(editEntityHandle,componentIndex_,componentData_)){
-			LOG_ERROR("RemoveComponentFromEditListCommand: Edit entity is null.");
-		}
-	} else{
-		LOG_ERROR("RemoveComponentFromEditListCommand: Component array '{}' not found.",componentTypeName_);
+	const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
+	// 失敗したらエラーログを出す
+	if(typeId == kInvalidComponentTypeId || !SceneSerializer::SaveComponentToJson(scene,parentArea_->GetEditEntityHandle(),typeId,componentData_)){
+		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be saved.",componentTypeName_);
 	}
 }
 
@@ -318,7 +309,7 @@ void RemoveComponentFromEditListCommand::Execute(){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	scene->RemoveComponent(componentTypeName_,parentArea_->GetEditEntityHandle(),componentIndex_);
+	scene->RemoveComponent(componentTypeName_,parentArea_->GetEditEntityHandle());
 }
 
 void RemoveComponentFromEditListCommand::Undo(){
@@ -332,14 +323,12 @@ void RemoveComponentFromEditListCommand::Undo(){
 		return;
 	}
 	EntityHandle editEntity = parentArea_->GetEditEntityHandle();
-	auto componentArray     = scene->GetComponentArray(componentTypeName_);
-	if(!componentArray){
-		LOG_ERROR("RemoveComponentFromEditListCommand: Component array '{}' not found.",componentTypeName_);
+	if(!scene->AddComponent(componentTypeName_,editEntity)){
+		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be restored.",componentTypeName_);
 		return;
 	}
-
-	componentArray->InsertComponent(scene,editEntity,componentIndex_);
-	componentArray->LoadComponent(editEntity,componentIndex_,componentData_);
+	const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
+	SceneSerializer::LoadComponentFromJson(scene,editEntity,typeId,componentData_);
 }
 
 // ==========================================
@@ -583,8 +572,8 @@ void AddSystemsForTargetEntitiesCommand::Undo(){
 // RemoveComponentForEntityCommand
 // ==========================================
 
-RemoveComponentForEntityCommand::RemoveComponentForEntityCommand(Scene* _scene,const ::std::string& _componentTypeName,const EntityHandle& _entityHandle,int32_t _compIndex)
-	: scene_(_scene),componentTypeName_(_componentTypeName),entityHandle_(_entityHandle),compIndex_(_compIndex){
+RemoveComponentForEntityCommand::RemoveComponentForEntityCommand(Scene* _scene,const ::std::string& _componentTypeName,const EntityHandle& _entityHandle)
+	: scene_(_scene),componentTypeName_(_componentTypeName),entityHandle_(_entityHandle){
 	if(!scene_){
 		LOG_ERROR("RemoveComponentForEntityCommand: Scene is null.");
 		return;
@@ -596,8 +585,10 @@ RemoveComponentForEntityCommand::RemoveComponentForEntityCommand(Scene* _scene,c
 			LOG_ERROR("RemoveComponentForEntityCommand: Entity with ID '{}' not found.",uuids::to_string(entityHandle_.uuid));
 			return;
 		}
-		const auto& compArray = scene_->GetComponentArray(componentTypeName_);
-		compArray->SaveComponent(entityHandle_,compIndex_,componentData_);
+		const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
+		if(typeId == kInvalidComponentTypeId || !SceneSerializer::SaveComponentToJson(scene_,entityHandle_,typeId,componentData_)){
+			LOG_ERROR("RemoveComponentForEntityCommand: Component '{}' can not be saved.",componentTypeName_);
+		}
 	}
 }
 
@@ -611,12 +602,7 @@ void RemoveComponentForEntityCommand::Execute(){
 		LOG_ERROR("RemoveComponentForEntityCommand::Execute: Entity with ID '{}' not found.",uuids::to_string(entityHandle_.uuid));
 		return;
 	}
-	const auto& compArray = scene_->GetComponentArray(componentTypeName_);
-	if(!compArray){
-		LOG_ERROR("RemoveComponentForEntityCommand::Execute: Component array '{}' not found.",componentTypeName_);
-		return;
-	}
-	compArray->RemoveComponent(entityHandle_,compIndex_);
+	scene_->RemoveComponent(componentTypeName_,entityHandle_);
 }
 
 void RemoveComponentForEntityCommand::Undo(){
@@ -629,13 +615,12 @@ void RemoveComponentForEntityCommand::Undo(){
 		LOG_ERROR("RemoveComponentForEntityCommand::Undo: Entity with ID '{}' not found.",uuids::to_string(entityHandle_.uuid));
 		return;
 	}
-	const auto& compArray = scene_->GetComponentArray(componentTypeName_);
-	if(!compArray){
-		LOG_ERROR("RemoveComponentForEntityCommand::Undo: Component array '{}' not found.",componentTypeName_);
+	if(!scene_->AddComponent(componentTypeName_,entityHandle_)){
+		LOG_ERROR("RemoveComponentForEntityCommand::Undo: Component '{}' can not be restored.",componentTypeName_);
 		return;
 	}
-	compArray->InsertComponent(scene_,entityHandle_,compIndex_);
-	compArray->LoadComponent(entityHandle_,compIndex_,componentData_);
+	const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
+	SceneSerializer::LoadComponentFromJson(scene_,entityHandle_,typeId,componentData_);
 }
 
 #endif // _DEBUG

@@ -128,7 +128,7 @@ private:
 
 private:
     EntityHandle entityHandle_         = EntityHandle();
-    int32_t bindModeMeshRendererIndex_ = -1;
+    int32_t bindModelIndex_ = -1; // ModelMeshRenderer の型内配列(models_)のうち、スキニングするモデルの添字。範囲外・-1 はモデル 0 として扱う
 
     std::unordered_map<std::string, int32_t> animationIndexBinder_;
     std::vector<AnimationCombo> animationTable_; // アニメーションの組み合わせ
@@ -227,8 +227,8 @@ public:
     bool IsPrePlay(int32_t _animationIndex = 0) const { return animationTable_[_animationIndex].prePlay; }
     void SetIsPrePlay(int32_t _animationIndex = 0, bool isPlay = false) { animationTable_[_animationIndex].prePlay = isPlay; }
 
-    int32_t GetBindModeMeshRendererIndex() const { return bindModeMeshRendererIndex_; }
-    void SetBindModeMeshRendererIndex(int32_t index) { bindModeMeshRendererIndex_ = index; }
+    int32_t GetBindModelIndex() const { return bindModelIndex_; }
+    void SetBindModelIndex(int32_t index) { bindModelIndex_ = index; }
 
     float GetAnimationDuration(int32_t _animationIndex = 0) const { return animationTable_[_animationIndex].duration; }
     float GetAnimationCurrentTime(int32_t _animationIndex = 0) const { return animationTable_[_animationIndex].currentTime; }

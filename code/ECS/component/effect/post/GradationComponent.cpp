@@ -58,7 +58,7 @@ void GradationComponent::Initialize(Scene* /*_scene*/, const EntityHandle& /*_ow
 
 void GradationComponent::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const EntityHandle& _owner, [[maybe_unused]] const std::string& _parentLabel) {
 #ifdef ORIGINE_EDITOR_ENABLED
-    auto& materials = _scene->GetComponents<Material>(_owner);
+    auto materials = ToComponentSpan(_scene->GetComponent<Material>(_owner));
     if (!materials.empty()) {
         int32_t maxMaterialIndex = static_cast<int32_t>(materials.size()) - 1;
         InputGuiCommand<int32_t>("Material Index##" + _parentLabel, materialIndex_, "%d", [this, maxMaterialIndex](int32_t* /*_newVal*/) {

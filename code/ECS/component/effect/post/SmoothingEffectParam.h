@@ -1,6 +1,7 @@
 #pragma once
 
 #include "component/IComponent.h"
+#include "component/ComponentReflection.h"
 
 /// engine
 // directX12

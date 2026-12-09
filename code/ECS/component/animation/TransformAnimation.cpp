@@ -90,14 +90,6 @@ void TransformAnimation::Edit(
     SlideGuiCommand("LocalTime", currentTime_, 0.f, duration_);
     ::ImGui::Spacing();
 
-    label                       = "Target Transform Index##" + _parentLabel;
-    auto& transforms            = _scene->GetComponents<Transform>(_entity);
-    int32_t entityTransformSize = static_cast<int32_t>(transforms.size()) - 1;
-
-    InputGuiCommand(label, targetTransformIndex_);
-    targetTransformIndex_ = std::clamp(targetTransformIndex_, -1, entityTransformSize);
-
-    ::ImGui::Spacing();
 
     // -----------------------------
     // Play / Loop
@@ -342,7 +334,6 @@ void OriGine::to_json(nlohmann::json& _j, const TransformAnimation& _comp) {
     _j["isLoop"]               = _comp.animationState_.isLoop_;
     _j["isPlay"]               = _comp.animationState_.isPlay_;
     _j["InterpolationType"]    = _comp.interpolationType_;
-    _j["targetTransformIndex"] = _comp.targetTransformIndex_;
 
     auto writeCurve = [&_j](const std::string& _name, const auto& _curve) {
         nlohmann::json arr = nlohmann::json::array();
@@ -373,7 +364,7 @@ void OriGine::from_json(const nlohmann::json& _j, TransformAnimation& _comp) {
     _j.at("isLoop").get_to(_comp.animationState_.isLoop_);
     _j.at("isPlay").get_to(_comp.animationState_.isPlay_);
     _j.at("InterpolationType").get_to(_comp.interpolationType_);
-    _j.at("targetTransformIndex").get_to(_comp.targetTransformIndex_);
+    // 旧データの "targetTransformIndex" は読み捨てる(Transform は 1 Entity に1個なので対象は常にその Transform)
 
     auto readCurve = [&_j](const std::string& _name, auto& _curve) {
         for (const auto& k : _j.at(_name)) {

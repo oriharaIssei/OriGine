@@ -33,7 +33,7 @@ void ParticleSystemEditor::Draw(ParticleSystem& _emitter, Scene* _scene, const E
     ImGui::Spacing();
 
     {
-        auto& materials            = _scene->GetComponents<Material>(_entity);
+        auto materials            = ToComponentSpan(_scene->GetComponent<Material>(_entity));
         int32_t entityMaterialSize = static_cast<int32_t>(materials.size());
 
         std::string label = "MaterialIndex##" + _parentLabel;

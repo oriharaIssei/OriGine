@@ -19,8 +19,6 @@ EmitterShapeRenderingSystem::~EmitterShapeRenderingSystem() {}
 void EmitterShapeRenderingSystem::Initialize() {
     BaseRenderSystem::Initialize();
 
-    emitters_ = GetComponentArray<ParticleSystem>();
-    spawners_ = GetComponentArray<EntitySpawner>();
 
     auto makeRenderer = [](uint32_t _vertexSize, uint32_t _indexSize, int32_t _defaultCount) {
         auto renderer = std::make_unique<LineRenderer>(std::vector<Mesh<ColorVertexData>>());
@@ -135,21 +133,17 @@ void EmitterShapeRenderingSystem::CreateRenderMesh() {
     clearRenderer(coneRenderer_.get(),    coneMeshItr_);
 
     // ── Emitter ────────────────────────────────────────────────
-    if (emitters_ && !emitters_->IsEmpty()) {
-        for (auto& slot : emitters_->GetSlots()) {
-            for (auto& emitter : slot.components) {
-                AddShapeToMesh(emitter.emitter_);
-            }
-        }
+    {
+        ForEachComponent<ParticleSystem>([&](const EntityHandle&, ParticleSystem& emitter) {
+            AddShapeToMesh(emitter.emitter_);
+        });
     }
 
     // ── EntitySpawner ──────────────────────────────────────────
-    if (spawners_ && !spawners_->IsEmpty()) {
-        for (auto& slot : spawners_->GetSlots()) {
-            for (auto& spawner : slot.components) {
-                AddShapeToMesh(spawner.emitter_);
-            }
-        }
+    {
+        ForEachComponent<EntitySpawner>([&](const EntityHandle&, EntitySpawner& spawner) {
+            AddShapeToMesh(spawner.emitter_);
+        });
     }
 
     sphereMeshItr_->TransferData();
@@ -246,7 +240,7 @@ void EmitterShapeRenderingSystem::Rendering() {
 }
 
 bool EmitterShapeRenderingSystem::ShouldSkipRender() const {
-    bool noEmitters = !emitters_ || emitters_->IsEmpty();
-    bool noSpawners = !spawners_ || spawners_->IsEmpty();
+    bool noEmitters = !HasAnyComponent<ParticleSystem>();
+    bool noSpawners = !HasAnyComponent<EntitySpawner>();
     return noEmitters && noSpawners;
 }

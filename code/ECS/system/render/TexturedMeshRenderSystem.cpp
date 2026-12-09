@@ -67,7 +67,7 @@ void OriGine::TexturedMeshRenderSystem::Update() {
         Entity* entity = GetEntity(entityID);
         if (!entityID.IsValid() || !entity || !entity->IsAlive()) {
             // ModelMeshRenderer のインスタンスハンドルを解放
-            auto& modelRenderers = GetComponents<ModelMeshRenderer>(entityID);
+            auto modelRenderers = ToComponentSpan(GetComponent<ModelMeshRenderer>(entityID));
             for (auto& renderer : modelRenderers) {
                 if (renderer.GetInstanceHandle().IsValid()) {
                     instancedMeshManager_.RemoveInstance(renderer.GetInstanceHandle());
@@ -76,7 +76,7 @@ void OriGine::TexturedMeshRenderSystem::Update() {
             }
 
             // Primitive のインスタンスハンドルを解放
-            auto cleanupPrimitive = [this](auto& renderers) {
+            auto cleanupPrimitive = [this](auto renderers) {
                 for (auto& renderer : renderers) {
                     if (renderer.GetInstanceHandle().IsValid()) {
                         instancedMeshManager_.RemoveInstance(renderer.GetInstanceHandle());
@@ -84,11 +84,11 @@ void OriGine::TexturedMeshRenderSystem::Update() {
                     }
                 }
             };
-            cleanupPrimitive(GetComponents<PlaneRenderer>(entityID));
-            cleanupPrimitive(GetComponents<BoxRenderer>(entityID));
-            cleanupPrimitive(GetComponents<RingRenderer>(entityID));
-            cleanupPrimitive(GetComponents<SphereRenderer>(entityID));
-            cleanupPrimitive(GetComponents<CylinderRenderer>(entityID));
+            cleanupPrimitive(ToComponentSpan(GetComponent<PlaneRenderer>(entityID)));
+            cleanupPrimitive(ToComponentSpan(GetComponent<BoxRenderer>(entityID)));
+            cleanupPrimitive(ToComponentSpan(GetComponent<RingRenderer>(entityID)));
+            cleanupPrimitive(ToComponentSpan(GetComponent<SphereRenderer>(entityID)));
+            cleanupPrimitive(ToComponentSpan(GetComponent<CylinderRenderer>(entityID)));
         }
     }
 
@@ -100,7 +100,7 @@ void OriGine::TexturedMeshRenderSystem::Update() {
     // 判定するために、先に全エンティティを1回走査してモデルごとの出現数を数えておく
     modelInstanceCounts_.clear();
     for (auto& entityID : entities_) {
-        auto& modelMeshRenderers = GetComponents<ModelMeshRenderer>(entityID);
+        auto modelMeshRenderers = ToComponentSpan(GetComponent<ModelMeshRenderer>(entityID));
         for (auto& renderer : modelMeshRenderers) {
             ModelMeshData* modelData = renderer.GetModelData();
             if (modelData && !renderer.IsForceNonInstanced()) {
@@ -145,7 +145,7 @@ void TexturedMeshRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
     //==============================
     // ModelMeshRenderer の振り分け
     //==============================
-    auto& modelMeshRenderers = GetComponents<ModelMeshRenderer>(_entity);
+    auto modelMeshRenderers = ToComponentSpan(GetComponent<ModelMeshRenderer>(_entity));
     if (!modelMeshRenderers.empty()) {
 
         for (auto& renderer : modelMeshRenderers) {
@@ -178,8 +178,7 @@ void TexturedMeshRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
                 entry.isCulling  = renderer.IsCulling();
                 uint32_t submeshCount = static_cast<uint32_t>(renderer.GetMeshGroup()->size());
                 for (uint32_t i = 0; i < submeshCount; ++i) {
-                    ComponentHandle matHandle = renderer.GetMaterialHandle(i);
-                    Material* material = GetComponent<Material>(matHandle);
+                    Material* material = renderer.FindMaterial(GetScene(), static_cast<int32_t>(i)); // メッシュごとの子 Entity の Material
                     if (material && i < entry.materials.size()) {
                         material->UpdateUvMatrix();
                         entry.materials[i] = *material;
@@ -227,7 +226,7 @@ void TexturedMeshRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
     //==============================
     // Primitive の振り分け
     //==============================
-    auto dispatchPrimitive = [this, _entity, entityTransform](auto& renderers) {
+    auto dispatchPrimitive = [this, _entity, entityTransform](auto renderers) {
         for (auto& renderer : renderers) {
             if (!renderer.IsRender()) {
                 continue;
@@ -251,7 +250,7 @@ void TexturedMeshRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
                 entry.blendMode  = renderer.GetCurrentBlend();
                 entry.isCulling  = renderer.IsCulling();
                 if (!entry.materials.empty()) {
-                    Material* material = GetComponent<Material>(_entity, renderer.GetMaterialIndex());
+                    Material* material = GetComponent<Material>(_entity); // プリミティブはメッシュ1つなので、Entity 自身の Material を使う(旧 materialIndex は同型複数の添字で、1 Entity 1個になって不要)
                     if (material) {
                         material->UpdateUvMatrix();
                         entry.materials[0] = *material;
@@ -290,18 +289,18 @@ void TexturedMeshRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
             activePrimitiveMeshRenderer_[isCulling][blendIndex].push_back(&renderer);
 
             // lighting有効なマテリアルのみ、RaytracingSceneへ登録する
-            Material* meshMaterial = GetComponent<Material>(_entity, renderer.GetMaterialIndex());
+            Material* meshMaterial = GetComponent<Material>(_entity); // プリミティブはメッシュ1つなので、Entity 自身の Material を使う(旧 materialIndex は同型複数の添字で、1 Entity 1個になって不要)
             if (!meshMaterial || !meshMaterial->enableLighting_) {
                 continue;
             }
         }
     };
 
-    dispatchPrimitive(GetComponents<PlaneRenderer>(_entity));
-    dispatchPrimitive(GetComponents<RingRenderer>(_entity));
-    dispatchPrimitive(GetComponents<BoxRenderer>(_entity));
-    dispatchPrimitive(GetComponents<SphereRenderer>(_entity));
-    dispatchPrimitive(GetComponents<CylinderRenderer>(_entity));
+    dispatchPrimitive(ToComponentSpan(GetComponent<PlaneRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<RingRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<BoxRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<SphereRenderer>(_entity)));
+    dispatchPrimitive(ToComponentSpan(GetComponent<CylinderRenderer>(_entity)));
 }
 
 /// <summary>
@@ -657,42 +656,33 @@ void TexturedMeshRenderSystem::CreatePSO() {
 /// ライトの情報を更新してバインドする
 /// </summary>
 void TexturedMeshRenderSystem::LightUpdate() {
-    auto* directionalLight = GetComponentArray<DirectionalLight>();
-    auto* pointLight       = GetComponentArray<PointLight>();
-    auto* spotLight        = GetComponentArray<SpotLight>();
 
     auto* lightManager = LightManager::GetInstance();
 
     lightManager->ClearLights();
 
-    if (directionalLight) {
-        for (auto& lightVec : directionalLight->GetSlots()) {
-            for (auto& light : lightVec.components) {
-                if (light.isActive) {
-                    lightManager->PushDirectionalLight(light);
-                }
+    {
+        ForEachComponent<DirectionalLight>([&](const EntityHandle&, DirectionalLight& light) {
+            if (light.isActive) {
+                lightManager->PushDirectionalLight(light);
             }
-        }
+        });
     }
 
-    if (pointLight) {
-        for (auto& lightVec : pointLight->GetSlots()) {
-            for (auto& light : lightVec.components) {
-                if (light.isActive) {
-                    lightManager->PushPointLight(light);
-                }
+    {
+        ForEachComponent<PointLight>([&](const EntityHandle&, PointLight& light) {
+            if (light.isActive) {
+                lightManager->PushPointLight(light);
             }
-        }
+        });
     }
 
-    if (spotLight) {
-        for (auto& lightVec : spotLight->GetSlots()) {
-            for (auto& light : lightVec.components) {
-                if (light.isActive) {
-                    lightManager->PushSpotLight(light);
-                }
+    {
+        ForEachComponent<SpotLight>([&](const EntityHandle&, SpotLight& light) {
+            if (light.isActive) {
+                lightManager->PushSpotLight(light);
             }
-        }
+        });
     }
 
     LightManager::GetInstance()->Update();
@@ -820,7 +810,6 @@ void TexturedMeshRenderSystem::RenderModelMesh(Microsoft::WRL::ComPtr<ID3D12Grap
         const IConstantBuffer<Transform>& meshTransform = _renderer->GetTransformBuff(index);
         auto& materialBuff                              = _renderer->GetMaterialBuff(index);
         Material* material                              = nullptr;
-        ComponentHandle materialHandle                  = _renderer->GetMaterialHandle(index);
 
         // ============================= Viewのセット ============================= //
         _commandList->IASetVertexBuffers(0, 1, &mesh.GetVBView());
@@ -831,7 +820,7 @@ void TexturedMeshRenderSystem::RenderModelMesh(Microsoft::WRL::ComPtr<ID3D12Grap
         meshTransform.SetForRootParameter(_commandList, transformBufferIndex_);
 
         // ============================= Materialのセット ============================= //
-        material = GetComponent<Material>(materialHandle);
+        material = _renderer->FindMaterial(GetScene(), static_cast<int32_t>(index)); // メッシュごとの子 Entity の Material
         if (material) {
             material->UpdateUvMatrix();
             materialBuff.ConvertToBuffer(*material);
@@ -870,7 +859,7 @@ void TexturedMeshRenderSystem::RenderPrimitiveMesh(
         int32_t materialIndex = _renderer->GetMaterialIndex();
         // ============================= Materialのセット ============================= //
         if (materialIndex >= 0) {
-            material = GetComponent<Material>(_renderer->GetHostEntityHandle(), static_cast<uint32_t>(materialIndex));
+            material = GetComponent<Material>(_renderer->GetHostEntityHandle()); // プリミティブはメッシュ1つなので、Entity 自身の Material を使う(旧 materialIndex は同型複数の添字で、1 Entity 1個になって不要)
             if (material) {
                 material->UpdateUvMatrix();
                 materialBuff.ConvertToBuffer(*material);

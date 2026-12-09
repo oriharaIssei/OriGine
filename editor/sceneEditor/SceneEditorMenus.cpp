@@ -106,7 +106,7 @@ void CreateMenuItem::DrawGui() {
 
                 SceneJsonRegistry::GetInstance()->SaveScene(currentScene, sceneFolderPath);
 
-                auto newScene = std::make_unique<Scene>(newSceneName_);
+                auto newScene = std::make_unique<Scene>(newSceneName_, Engine::GetInstance()->GetChunkAllocator());
                 newScene->Initialize();
                 parentMenu_->GetParentWindow()->ChangeScene(newSceneName_);
 

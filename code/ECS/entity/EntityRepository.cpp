@@ -2,6 +2,9 @@
 
 #include "entity/Entity.h"
 
+/// stl
+#include <algorithm>
+
 /// externals
 #include "logger/Logger.h"
 #include <uuid/uuid.h>
@@ -24,6 +27,8 @@ EntityRepository::~EntityRepository() {}
 /// </summary>
 void EntityRepository::Initialize() {
     entities_.resize(size_);
+    records_.resize(size_);
+    generations_.resize(size_);
     entityActiveBits_.resize(size_);
 }
 
@@ -42,6 +47,8 @@ int32_t EntityRepository::AllocateIndex() {
     if (entityActiveBits_.GetTrueCount() >= size_) {
         size_ *= 2;
         entities_.resize(size_);
+        records_.resize(size_);
+        generations_.resize(size_); // 新しいスロットは世代 0 から
         entityActiveBits_.resize(size_);
     }
     // ビット集合から未使用のビット(=空きスロット)を1つ確保する。RemoveEntityで解放されたインデックスも
@@ -189,10 +196,27 @@ bool EntityRepository::RemoveEntity(const EntityHandle& _handle) {
         uniqueEntities_.erase(e.dataType_);
     }
 
+    // 親子の対応表から自分を外す。子の寿命は呼び出し側(Scene::ExecuteDeleteEntities)が先に面倒を見るので、
+    // ここに子が残っているのは「リポジトリ単体で消した」場合だけ。その子は親なしに戻す(宙ぶらりんの親を残さない)
+    ClearParent(_handle);
+    if (auto childItr = childrenOf_.find(_handle.uuid); childItr != childrenOf_.end()) {
+        for (const EntityHandle& child : childItr->second) {
+            parentOf_.erase(child.uuid);
+        }
+        childrenOf_.erase(childItr);
+    }
+
     uuidToIndex_.erase(it);
     entityActiveBits_.Set(index, false);
 
     e = Entity(); // スロットをデフォルト状態に戻し、再利用可能にする
+    ++generations_[index]; // 再利用後に古い EntityRef が一致しないようにする。再利用側は今の世代をそのまま使う
+    // Record はここでは無効化しない。Archetype 内のデータの破棄(と末尾Entityの穴埋め)は
+    // ComponentRepository::RemoveEntityFromArchetype が行い、そこで Record も無効化する。
+    // 先にこちらで消すと、Archetype 側から削除対象の位置が引けなくなる。呼び忘れは警告で気づけるようにする
+    if (records_[index].archetype_) {
+        LOG_WARN("EntityRepository::RemoveEntity: Entity {} is still stored in an Archetype. Call RemoveEntityFromArchetype first.", index);
+    }
     return true;
 }
 
@@ -201,9 +225,59 @@ bool EntityRepository::RemoveEntity(const EntityHandle& _handle) {
 /// </summary>
 void OriGine::EntityRepository::Clear() {
     entities_.clear();
+    records_.clear();
+    generations_.clear(); // Initialize し直すと世代は 0 に戻る。Clear をまたいだ EntityRef は保持しない前提
     entityActiveBits_.resize(0);
     uuidToIndex_.clear();
     uniqueEntities_.clear();
+    parentOf_.clear();
+    childrenOf_.clear();
+}
+
+bool EntityRepository::SetParent(const EntityHandle& _child, const EntityHandle& _parent) {
+    if (_child == _parent || !uuidToIndex_.contains(_child.uuid) || !uuidToIndex_.contains(_parent.uuid)) {
+        return false;
+    }
+    // _parent から祖先を辿って _child に当たるなら、_child を _parent の下に置くと循環する
+    for (EntityHandle ancestor = _parent; ancestor.IsValid(); ancestor = GetParent(ancestor)) {
+        if (ancestor == _child) {
+            return false;
+        }
+    }
+    ClearParent(_child);
+    parentOf_[_child.uuid] = _parent;
+    childrenOf_[_parent.uuid].push_back(_child);
+    return true;
+}
+
+void EntityRepository::ClearParent(const EntityHandle& _child) {
+    auto parentItr = parentOf_.find(_child.uuid);
+    if (parentItr == parentOf_.end()) {
+        return;
+    }
+    if (auto childrenItr = childrenOf_.find(parentItr->second.uuid); childrenItr != childrenOf_.end()) {
+        auto& children = childrenItr->second;
+        children.erase(std::remove(children.begin(), children.end(), _child), children.end());
+        if (children.empty()) {
+            childrenOf_.erase(childrenItr);
+        }
+    }
+    parentOf_.erase(parentItr);
+}
+
+EntityHandle EntityRepository::GetParent(const EntityHandle& _child) const {
+    auto itr = parentOf_.find(_child.uuid);
+    return itr == parentOf_.end() ? EntityHandle{} : itr->second;
+}
+
+const std::vector<EntityHandle>& EntityRepository::GetChildren(const EntityHandle& _parent) const {
+    static const std::vector<EntityHandle> kEmpty;
+    auto itr = childrenOf_.find(_parent.uuid);
+    return itr == childrenOf_.end() ? kEmpty : itr->second;
+}
+
+void EntityRepository::LogEntityNotFound(const EntityHandle& _handle) {
+    LOG_ERROR("Entity not fount. \n uuid : {}", uuids::to_string(_handle.uuid));
 }
 
 /// <summary>
@@ -213,6 +287,15 @@ Entity* EntityRepository::GetEntity(const EntityHandle& _handle) {
     auto itr = uuidToIndex_.find(_handle.uuid);
     if (itr == uuidToIndex_.end()) {
         LOG_ERROR("Entity not fount. \n uuid : {}", uuids::to_string(_handle.uuid));
+        return nullptr;
+    }
+    return &entities_[itr->second];
+}
+
+const Entity* OriGine::EntityRepository::GetEntity(const EntityHandle& _handle) const{
+    auto itr = uuidToIndex_.find(_handle.uuid);
+    if(itr == uuidToIndex_.end()){
+        LOG_ERROR("Entity not fount. \n uuid : {}",uuids::to_string(_handle.uuid));
         return nullptr;
     }
     return &entities_[itr->second];

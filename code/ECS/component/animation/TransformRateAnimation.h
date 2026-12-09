@@ -49,7 +49,6 @@ public:
     void Update(float _deltaTime, Transform* _transform);
 
 private:
-    int32_t targetTransformIndex_ = -1;
 
     bool isPlay_ = false;
 
@@ -62,8 +61,6 @@ public: // アクセッサ
     bool IsPlaying() const { return isPlay_; }
     void SetIsPlay(bool _isPlay) { isPlay_ = _isPlay; }
 
-    int32_t GetTargetTransformIndex() const { return targetTransformIndex_; }
-    void SetTargetTransformIndex(int32_t _idx) { targetTransformIndex_ = _idx; }
 
     RateParam& GetScaleRate() { return scaleRate_; }
     RateParam& GetRotateRate() { return rotateRate_; }

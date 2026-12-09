@@ -4,7 +4,6 @@
 #include "Engine.h"
 
 // component
-#include "component/ComponentArray.h"
 #include "component/effect/post/RandomEffectParam.h"
 
 // directX12
@@ -172,7 +171,7 @@ void RandomEffect::RenderEnd() {
 /// <param name="_handle">エンティティ</param>
 void RandomEffect::DispatchComponent(const EntityHandle& _handle) {
     // activeなComponentをBlendModeごとに振り分ける
-    auto& components = GetComponents<RandomEffectParam>(_handle);
+    auto components = ToComponentSpan(GetComponent<RandomEffectParam>(_handle));
 
     if (components.empty()) {
         return;

@@ -171,7 +171,7 @@ void SmoothingEffect::RenderEnd() {
 /// </summary>
 /// <param name="_handle">エンティティ</param>
 void SmoothingEffect::DispatchComponent(const EntityHandle& _handle) {
-    auto params = GetComponents<SmoothingEffectParam>(_handle);
+    auto params = ToComponentSpan(GetComponent<SmoothingEffectParam>(_handle));
     if (params.empty()) {
         return;
     }

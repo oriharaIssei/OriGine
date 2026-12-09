@@ -29,9 +29,9 @@ void OriGine::CollisionTriggeredSceneTransition::Finalize() {}
 /// </summary>
 /// <param name="_handle">対象のエンティティハンドル</param>
 void OriGine::CollisionTriggeredSceneTransition::UpdateEntity(const EntityHandle& _handle) {
-    auto& aabbColliders   = GetComponents<AABBCollider>(_handle);
-    auto& sphereColliders = GetComponents<SphereCollider>(_handle);
-    auto& obbColliders    = GetComponents<OBBCollider>(_handle);
+    auto aabbColliders   = ToComponentSpan(GetComponent<AABBCollider>(_handle));
+    auto sphereColliders = ToComponentSpan(GetComponent<SphereCollider>(_handle));
+    auto obbColliders    = ToComponentSpan(GetComponent<OBBCollider>(_handle));
 
     // Stayではなく毎フレーム見るCollisionState::Enterだけを条件にすることで、
     // 触れ続けている間に何度もシーン遷移を発火させてしまうのを防いでいる
@@ -42,7 +42,7 @@ void OriGine::CollisionTriggeredSceneTransition::UpdateEntity(const EntityHandle
             }
             for (const auto& [otherHandle, collisionState] : aabbCollider.GetCollisionStateMap()) {
                 if (collisionState == CollisionState::Enter) {
-                    auto& sceneChangers = GetComponents<SceneChanger>(_handle);
+                    auto sceneChangers = ToComponentSpan(GetComponent<SceneChanger>(_handle));
                     for (auto& sceneChanger : sceneChangers) {
                         sceneChanger.ChangeScene();
                     }
@@ -58,7 +58,7 @@ void OriGine::CollisionTriggeredSceneTransition::UpdateEntity(const EntityHandle
             }
             for (const auto& [otherHandle, collisionState] : sphereCollider.GetCollisionStateMap()) {
                 if (collisionState == CollisionState::Enter) {
-                    auto& sceneChangers = GetComponents<SceneChanger>(_handle);
+                    auto sceneChangers = ToComponentSpan(GetComponent<SceneChanger>(_handle));
                     for (auto& sceneChanger : sceneChangers) {
                         sceneChanger.ChangeScene();
                     }
@@ -73,7 +73,7 @@ void OriGine::CollisionTriggeredSceneTransition::UpdateEntity(const EntityHandle
             }
             for (const auto& [otherHandle, collisionState] : obbCollider.GetCollisionStateMap()) {
                 if (collisionState == CollisionState::Enter) {
-                    auto& sceneChangers = GetComponents<SceneChanger>(_handle);
+                    auto sceneChangers = ToComponentSpan(GetComponent<SceneChanger>(_handle));
                     for (auto& sceneChanger : sceneChangers) {
                         sceneChanger.ChangeScene();
                     }

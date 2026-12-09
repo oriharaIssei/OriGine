@@ -80,7 +80,7 @@ const AnimationData* SkinningAnimationComponent::LoadAnimationAsset(AnimationCom
 }
 
 void OriGine::to_json(nlohmann::json& _j, const SkinningAnimationComponent& _comp) {
-    _j["bindModeMeshRendererIndex"] = _comp.bindModeMeshRendererIndex_;
+    _j["bindModelIndex"] = _comp.bindModelIndex_;
 
     _j["Animations"] = nlohmann::json::array();
     for (const auto& animation : _comp.animationTable_) {
@@ -96,7 +96,13 @@ void OriGine::to_json(nlohmann::json& _j, const SkinningAnimationComponent& _com
 }
 
 void OriGine::from_json(const nlohmann::json& _j, SkinningAnimationComponent& _comp) {
-    _j.at("bindModeMeshRendererIndex").get_to(_comp.bindModeMeshRendererIndex_);
+    // 旧形式のキー "bindModeMeshRendererIndex" は「同型 ModelMeshRenderer の何個目か」だった。旧データの読み込み時に
+    // それらの ModelMeshRenderer は型内配列 models_ へ同じ順で束ねられる(SceneSerializer)ので、値はそのまま添字として使える
+    if (_j.contains("bindModelIndex")) {
+        _j.at("bindModelIndex").get_to(_comp.bindModelIndex_);
+    } else if (_j.contains("bindModeMeshRendererIndex")) {
+        _j.at("bindModeMeshRendererIndex").get_to(_comp.bindModelIndex_);
+    }
 
     if (!_comp.animationTable_.empty()) {
         _comp.animationTable_.clear();
@@ -135,10 +141,12 @@ void SkinningAnimationComponent::Edit([[maybe_unused]] Scene* _scene, const Enti
 
 #ifdef ORIGINE_EDITOR_ENABLED
 
-    auto& modelMeshes = _scene->GetComponents<ModelMeshRenderer>(entityHandle_);
-    InputGuiCommand<int32_t>("Bind Mode MeshRenderer Index##" + _parentLabel, bindModeMeshRendererIndex_, "%d",
-        [meshRenderSize = modelMeshes.size()](int32_t* _newVal) {
-            *_newVal = std::clamp(*_newVal, 0, static_cast<int32_t>(meshRenderSize) - 1);
+    // スキニング対象は ModelMeshRenderer の型内配列(models_)の何番目のモデルか
+    const auto* modelMesh = _scene->GetComponent<ModelMeshRenderer>(entityHandle_);
+    const int32_t modelCount = modelMesh ? modelMesh->GetModelCount() : 0;
+    InputGuiCommand<int32_t>("Bind Model Index##" + _parentLabel, bindModelIndex_, "%d",
+        [modelCount](int32_t* _newVal) {
+            *_newVal = std::clamp(*_newVal, 0, (std::max)(modelCount - 1, 0));
         });
 
     ImGui::SeparatorText("Animations");
@@ -232,7 +240,7 @@ void SkinningAnimationComponent::Finalize() {
     currentAnimationIndex_ = 0;
     blendingAnimationData_ = std::nullopt;
 
-    bindModeMeshRendererIndex_ = -1;
+    bindModelIndex_ = -1;
 
     entityHandle_ = EntityHandle();
 }
@@ -331,16 +339,23 @@ void SkinningAnimationComponent::CreateSkinnedVertex(Scene* _scene) {
     DxDescriptorHeap<DxDescriptorHeapType::CBV_SRV_UAV>* uavHeap = Engine::GetInstance()->GetSrvHeap(); // cbv_srv_uav heap
     auto& device                                                 = Engine::GetInstance()->GetDxDevice()->device_;
 
-    ModelMeshRenderer* meshRenderer = _scene->GetComponent<ModelMeshRenderer>(entityHandle_, bindModeMeshRendererIndex_);
+    ModelMeshRenderer* meshRenderer = _scene->GetComponent<ModelMeshRenderer>(entityHandle_);
     if (!meshRenderer) {
         LOG_ERROR("MeshRenderer not found for SkinningAnimationComponent");
         return;
     }
-    ModelMeshData* modelMeshData = ModelManager::GetInstance()->GetModelMeshData(meshRenderer->GetDirectory(), meshRenderer->GetFileName());
-    if (!modelMeshData) {
-        LOG_ERROR("ModelMeshData not found for directory: {}, fileName: {}", meshRenderer->GetDirectory(), meshRenderer->GetFileName());
+    // スキニングするのは、ModelMeshRenderer の型内配列のうち bindModelIndex_ 番目のモデルのメッシュだけ
+    const ModelMeshRenderer::ModelSlot* modelSlot = meshRenderer->GetModelSlot(bindModelIndex_);
+    if (!modelSlot) {
+        LOG_ERROR("ModelMeshRenderer has no model for SkinningAnimationComponent");
         return;
     }
+    ModelMeshData* modelMeshData = ModelManager::GetInstance()->GetModelMeshData(modelSlot->directory, modelSlot->fileName);
+    if (!modelMeshData) {
+        LOG_ERROR("ModelMeshData not found for directory: {}, fileName: {}", modelSlot->directory, modelSlot->fileName);
+        return;
+    }
+    const auto [boundMeshBegin, boundMeshCount] = meshRenderer->GetModelMeshRange(bindModelIndex_);
     auto* meshGroup = meshRenderer->GetMeshGroup().get();
     if (!meshGroup) {
         LOG_ERROR(
@@ -368,7 +383,8 @@ void SkinningAnimationComponent::CreateSkinnedVertex(Scene* _scene) {
         skinnedVertexBuffer_.resize(meshGroupSize);
     }
 
-    for (uint32_t i = 0; i < meshGroupSize; ++i) {
+    // 頂点バッファは meshGroup_ と同じ添字で持つが、作るのは束縛したモデルの範囲だけ(他のモデルのメッシュは触らない)
+    for (uint32_t i = boundMeshBegin; i < boundMeshBegin + boundMeshCount && i < meshGroupSize; ++i) {
         auto& mesh                = (*meshGroup)[i];
         size_t requiredBufferSize = mesh.vertexes_.size() * sizeof(decltype(mesh.vertexes_)::value_type);
 
@@ -404,7 +420,7 @@ void SkinningAnimationComponent::CreateSkinnedVertex(Scene* _scene) {
         }
 
         if (!modelMeshData->skeleton.has_value()) {
-            LOG_ERROR("Skeleton not found in ModelMeshData for directory: {}, fileName: {}", meshRenderer->GetDirectory(), meshRenderer->GetFileName());
+            LOG_ERROR("Skeleton not found in ModelMeshData for directory: {}, fileName: {}", modelSlot->directory, modelSlot->fileName);
             skeleton_ = Skeleton{};
             continue;
         }

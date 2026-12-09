@@ -12,7 +12,7 @@ namespace OriGine::Benchmark {
 
 /// <summary>
 /// 保存・読み込み1回分の計測結果(D-2: 3D(シリアライズをディスクリプタ経由に書き換える段階)の
-/// 前後比較用の器具。シリアライズ本体(SceneFactory / ComponentArray::Save|LoadComponents)は
+/// 前後比較用の器具。シリアライズ本体(SceneSerializer)は
 /// このタスクの範囲外で、書き換えない)
 /// </summary>
 struct SerializeBenchRecord {
@@ -29,7 +29,7 @@ struct SerializeBenchRecord {
 /// <summary>
 /// _config で指定したベンチマークシーン(BuildBenchmarkSceneと同じ生成規則。Transform +
 /// Rigidbody + SphereCollider を持つエンティティを entityCount 個)を1つ構築し、
-/// SceneFactory 経由の「保存」(CreateSceneJsonFromScene)と「読み込み」(BuildSceneFromJson)
+/// SceneSerializer 経由の「保存」(CreateSceneJsonFromScene)と「読み込み」(BuildSceneFromJson)
 /// だけを _repeat 回計測する。フレームループ(Update/Draw)は一切回さない
 /// (計測フレーム内には保存・読み込みが無いため、通常の--benchとは別の経路として用意する)。
 ///

@@ -17,7 +17,6 @@ void TextBoundsRenderSystem::Initialize() {
     BaseRenderSystem::Initialize();
 
     // 登録に依存せず走査するため TextComponent 配列を直接取得しておく
-    textComponents_ = GetComponentArray<TextComponent>();
 
     WinApp* window = Engine::GetInstance()->GetWinApp();
     viewPortMat_   = MakeMatrix4x4::Orthographic(
@@ -58,7 +57,7 @@ void TextBoundsRenderSystem::PushRect(float _x0, float _y0, float _x1, float _y1
 
 void TextBoundsRenderSystem::Update() {
     // 描画対象（TextComponent）が無ければスキップ
-    if (!textComponents_ || textComponents_->IsEmpty()) {
+    if (!HasAnyComponent<TextComponent>()) {
         return;
     }
 
@@ -73,45 +72,39 @@ void TextBoundsRenderSystem::Update() {
 
 void TextBoundsRenderSystem::BuildLines() {
     lineVertices_.clear();
-    if (!textComponents_) {
-        return;
-    }
-
     FontManager* fm = FontManager::GetInstance();
 
-    for (auto& slot : textComponents_->GetSlots()) {
-        Entity* entity = GetEntity(slot.owner);
+    ForEachComponent<TextComponent>([&](const EntityHandle& slotOwner, TextComponent& slotComp) {
+        Entity* entity = GetEntity(slotOwner);
         if (!entity) {
-            continue;
+            return;
         }
 
-        auto& texts = textComponents_->GetComponents(slot.owner);
-        for (auto& text : texts) {
-            if (!text.visible || !text.showBounds) continue;
+        auto& text = slotComp;
+        if (!text.visible || !text.showBounds) return;
 
-            BitmapFont* font = fm->GetFont(text.fontHandle);
-            if (!font) continue;
+        BitmapFont* font = fm->GetFont(text.fontHandle);
+        if (!font) return;
 
-            // 毎フレーム再計算する。dirty は TextRenderSystem 側が消費するため、
-            // ここでは消費しない（消費すると描画側の更新が止まる）。
-            scratchLayout_.valid = false;
-            layoutSystem_.UpdateLayout(*font, text, scratchLayout_, false);
+        // 毎フレーム再計算する。dirty は TextRenderSystem 側が消費するため、
+        // ここでは消費しない（消費すると描画側の更新が止まる）。
+        scratchLayout_.valid = false;
+        layoutSystem_.UpdateLayout(*font, text, scratchLayout_, false);
 
-            float x0 = text.position[X];
-            float y0 = text.position[Y];
-            float x1 = x0 + scratchLayout_.boundingSize[X];
-            float y1 = y0 + scratchLayout_.boundingSize[Y];
+        float x0 = text.position[X];
+        float y0 = text.position[Y];
+        float x1 = x0 + scratchLayout_.boundingSize[X];
+        float y1 = y0 + scratchLayout_.boundingSize[Y];
 
-            // レイアウト境界の枠
-            PushRect(x0, y0, x1, y1, boundsColor_);
+        // レイアウト境界の枠
+        PushRect(x0, y0, x1, y1, boundsColor_);
 
-            // 折り返し幅のガイド（maxWidth が設定されているとき）
-            if (text.maxWidth > 0.0f) {
-                float wrapX = x0 + text.maxWidth;
-                PushLine({wrapX, y0}, {wrapX, y1}, wrapColor_);
-            }
+        // 折り返し幅のガイド（maxWidth が設定されているとき）
+        if (text.maxWidth > 0.0f) {
+            float wrapX = x0 + text.maxWidth;
+            PushLine({wrapX, y0}, {wrapX, y1}, wrapColor_);
         }
-    }
+    });
 }
 
 void TextBoundsRenderSystem::UploadVertices() {

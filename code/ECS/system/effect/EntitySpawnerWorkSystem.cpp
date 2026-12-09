@@ -20,7 +20,7 @@ void EntitySpawnerWorkSystem::Finalize() {
 void EntitySpawnerWorkSystem::UpdateEntity(const EntityHandle& _handle) {
     const float deltaTime = Engine::GetInstance()->GetDeltaTime();
 
-    auto& spawners = GetComponents<EntitySpawner>(_handle);
+    auto spawners = ToComponentSpan(GetComponent<EntitySpawner>(_handle));
     if (spawners.empty()) {
         return;
     }

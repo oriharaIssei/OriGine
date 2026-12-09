@@ -17,7 +17,7 @@ namespace {
 
 // Registerの重複判定に使う「完全な名前」を保持する容量。
 // EngineConfig::Profiler::kEventNameCapacity(48)はPROFILE_SCOPE用の短いスコープ名に
-// 合わせた値で、"ComponentRepository::GetComponentArray<...>"のように型名を埋め込む名前だと
+// 合わせた値で、"ComponentRepository::Xxx<...>"のように型名を埋め込む名前だと
 // プレフィックスだけで40文字近くを消費してしまう。48文字制限のまま重複判定すると、
 // 例えば"Transform"と"Transform2d"が同じ切り詰め結果に丸められ、
 // 型ごとに分けたいという要求そのものが壊れてしまう。

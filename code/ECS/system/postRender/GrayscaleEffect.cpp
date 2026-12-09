@@ -171,7 +171,7 @@ void GrayscaleEffect::RenderEnd() {
 /// </summary>
 /// <param name="_owner">エンティティ</param>
 void OriGine::GrayscaleEffect::DispatchComponent(const EntityHandle& _owner) {
-    auto& comps = GetComponents<GrayscaleComponent>(_owner);
+    auto comps = ToComponentSpan(GetComponent<GrayscaleComponent>(_owner));
     if (comps.empty()) {
         return;
     }

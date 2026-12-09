@@ -186,7 +186,7 @@ void ModelNodeAnimation::Edit(Scene* _scene, const EntityHandle& _entity, [[mayb
     // --- ModelMeshRenderer からノードツリーを取得・可視化 ---
     {
         ModelMeshData* modelData = nullptr;
-        auto& renderers          = _scene->GetComponents<ModelMeshRenderer>(_entity);
+        auto renderers          = ToComponentSpan(_scene->GetComponent<ModelMeshRenderer>(_entity));
         if (!renderers.empty()) {
             modelData = renderers[0].GetModelData();
         }
