@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <set>
 
 namespace OriGine {
 
@@ -21,97 +20,115 @@ void SpatialHash::SetCellSize(float _cellSize) {
 }
 
 /// <summary>
-/// 登録済みの全セル・全エンティティをクリアする（毎フレームの再構築のために使う）
+/// 登録内容をクリアする(毎フレームの再構築のために使う)。容量は手放さない
 /// </summary>
 void SpatialHash::Clear() {
-    cells_.clear();
-    entityCells_.clear();
+    items_.clear();
+    entries_.clear();
+    entriesSorted_ = true;
 }
 
 /// <summary>
 /// エンティティのAABBが属するセルすべてに登録する
 /// </summary>
 void SpatialHash::Insert(const EntityHandle& _entity, const Bounds::AABB& _aabb) {
-    CellKey minCell, maxCell;
-    GetCellRange(_aabb, minCell, maxCell);
+    Item item;
+    item.handle = _entity;
+    GetCellRange(_aabb, item.minCell, item.maxCell);
 
-    std::vector<CellKey>& cellList = entityCells_[_entity];
-    cellList.clear();
+    const uint32_t index = static_cast<uint32_t>(items_.size());
+    items_.push_back(item);
 
     // AABBがカバーする全てのセルに登録
     // 1つのセルにだけ入れると、セルの境界をまたぐオブジェクトが隣のセルから見えなくなり
     // 衝突を取りこぼす。跨る全セルに重複して登録することでどのセルからでも発見できる
     // (その代償として、同じペアが複数のセルで見つかるためGetAllPairs側で重複排除が必要)
-    for (int32_t z = minCell.z; z <= maxCell.z; ++z) {
-        for (int32_t y = minCell.y; y <= maxCell.y; ++y) {
-            for (int32_t x = minCell.x; x <= maxCell.x; ++x) {
-                CellKey key{x, y, z};
-                cells_[key].push_back(_entity);
-                cellList.push_back(key);
+    for (int32_t z = item.minCell.z; z <= item.maxCell.z; ++z) {
+        for (int32_t y = item.minCell.y; y <= item.maxCell.y; ++y) {
+            for (int32_t x = item.minCell.x; x <= item.maxCell.x; ++x) {
+                entries_.push_back(CellEntry{CellKey{x, y, z}, index});
             }
         }
     }
+    entriesSorted_ = false;
 }
 
 /// <summary>
-/// 指定AABBがカバーするセルに登録されているエンティティを収集する
+/// entries_ をセル順(x,y,z) → 登録順に並べる。
+/// 登録順まで比較に入れるのは、std::sort が不安定でも結果の並びを毎回同じにするため
 /// </summary>
-void SpatialHash::Query(const Bounds::AABB& _aabb, std::unordered_set<EntityHandle>& _outEntities) const {
-    CellKey minCell, maxCell;
-    GetCellRange(_aabb, minCell, maxCell);
-
-    for (int32_t z = minCell.z; z <= maxCell.z; ++z) {
-        for (int32_t y = minCell.y; y <= maxCell.y; ++y) {
-            for (int32_t x = minCell.x; x <= maxCell.x; ++x) {
-                CellKey key{x, y, z};
-                auto it = cells_.find(key);
-                if (it != cells_.end()) {
-                    for (EntityHandle entity : it->second) {
-                        _outEntities.insert(entity);
-                    }
-                }
-            }
-        }
+void SpatialHash::SortEntries() {
+    if (entriesSorted_) {
+        return;
     }
+    std::sort(entries_.begin(), entries_.end(), [](const CellEntry& _l, const CellEntry& _r) {
+        if (_l.cell.x != _r.cell.x) {
+            return _l.cell.x < _r.cell.x;
+        }
+        if (_l.cell.y != _r.cell.y) {
+            return _l.cell.y < _r.cell.y;
+        }
+        if (_l.cell.z != _r.cell.z) {
+            return _l.cell.z < _r.cell.z;
+        }
+        return _l.item < _r.item;
+    });
+    entriesSorted_ = true;
 }
 
 /// <summary>
-/// 衝突している可能性のあるエンティティのペアを列挙する(ブロードフェーズ)。
+/// 衝突している可能性のあるエンティティのペアを登録順の添字で列挙する(ブロードフェーズ)。
 /// </summary>
 /// <remarks>
 /// 全エンティティを総当たりするとO(n^2)になるため、同じセルに入っているもの同士だけを
 /// 候補として返す。ここで返るのはあくまで「近くにある」ペアであり、
 /// 実際に接触しているかは呼び出し側の詳細判定(ナローフェーズ)で確かめる必要がある。
 /// </remarks>
-void SpatialHash::GetAllPairs(std::vector<std::pair<EntityHandle, EntityHandle>>& _outPairs) const {
+void SpatialHash::GetAllPairsIndexed(std::vector<std::pair<uint32_t, uint32_t>>& _outPairs) {
     _outPairs.clear();
+    SortEntries();
 
-    // 重複チェック用セット（EntityHandle同士のペア）
-    // Insertで大きなオブジェクトは複数セルに登録されるため、同じペアが別々のセルで
-    // 何度も見つかる。重複したまま返すと衝突応答が多重に適用されてしまう
-    std::set<std::pair<EntityHandle, EntityHandle>> checkedPairs;
+    // 同じセルの連続区間 [begin, end) ごとに総当たりする
+    const size_t total = entries_.size();
+    size_t begin       = 0;
+    while (begin < total) {
+        const CellKey cell = entries_[begin].cell;
+        size_t end         = begin + 1;
+        while (end < total && entries_[end].cell == cell) {
+            ++end;
+        }
 
-    for (const auto& [cellKey, entities] : cells_) {
-        size_t count = entities.size();
-        for (size_t i = 0; i < count; ++i) {
-            for (size_t j = i + 1; j < count; ++j) {
-                EntityHandle a = entities[i];
-                EntityHandle b = entities[j];
+        for (size_t i = begin; i < end; ++i) {
+            const Item& a = items_[entries_[i].item];
+            for (size_t j = i + 1; j < end; ++j) {
+                const Item& b = items_[entries_[j].item];
 
-                // 順序を正規化
-                // (A,B)と(B,A)は同じ組み合わせだが、そのままでは別のキーとして扱われ
-                // 重複排除が効かない。必ず小さい方を先にして1通りの表現に揃える
-                if (b < a) {
-                    std::swap(a, b);
+                // 重複排除は集合(std::set)ではなく「代表セル」で行う。
+                // 2体が共有するセルは、両者のセル範囲の交差(箱)になり、その最小隅のセルが必ず1つだけ
+                // 存在する。このセルのときだけ出力すれば、同じペアが別のセルで見つかっても捨てられ、
+                // ペアごとのノード確保も比較も要らない
+                if (cell.x != (std::max)(a.minCell.x, b.minCell.x) || cell.y != (std::max)(a.minCell.y, b.minCell.y) || cell.z != (std::max)(a.minCell.z, b.minCell.z)) {
+                    continue;
                 }
-                auto pairKey = std::make_pair(a, b);
-
-                // 未チェックのペアのみ追加
-                if (checkedPairs.insert(pairKey).second) {
-                    _outPairs.emplace_back(a, b);
-                }
+                // 区間内は登録順に並んでいるので first < second が保証される
+                _outPairs.emplace_back(entries_[i].item, entries_[j].item);
             }
         }
+        begin = end;
+    }
+}
+
+/// <summary>
+/// 衝突候補ペアを EntityHandle で取得する(テストや外部利用向け。毎フレームの本線は GetAllPairsIndexed)
+/// </summary>
+void SpatialHash::GetAllPairs(std::vector<std::pair<EntityHandle, EntityHandle>>& _outPairs) {
+    std::vector<std::pair<uint32_t, uint32_t>> indexed;
+    GetAllPairsIndexed(indexed);
+
+    _outPairs.clear();
+    _outPairs.reserve(indexed.size());
+    for (const auto& [a, b] : indexed) {
+        _outPairs.emplace_back(items_[a].handle, items_[b].handle);
     }
 }
 

@@ -2,8 +2,7 @@
 
 /// stl
 #include <cstdint>
-#include <unordered_map>
-#include <unordered_set>
+#include <utility>
 #include <vector>
 
 /// math
@@ -23,20 +22,6 @@ struct CellKey {
 
     bool operator==(const CellKey& other) const {
         return x == other.x && y == other.y && z == other.z;
-    }
-};
-
-/// <summary>
-/// CellKeyのハッシュ関数
-/// </summary>
-struct CellKeyHash {
-    size_t operator()(const CellKey& key) const {
-        // 素数を使った単純なハッシュ
-        // 空間ハッシュで広く使われる3つの大きな素数。各軸を別々の素数倍してからXORすることで、
-        // 隣接するセル同士(x,y,zが1違い)のハッシュ値が大きく散らばり、衝突が起きにくくなる。
-        // 単純な加算やx+y*100のような式だと、対称な座標((1,2,3)と(3,2,1)など)が
-        // 同じ値になりやすくバケットが偏る
-        return static_cast<size_t>(key.x * 73856093) ^ static_cast<size_t>(key.y * 19349663) ^ static_cast<size_t>(key.z * 83492791);
     }
 };
 
@@ -68,7 +53,8 @@ public:
     float GetCellSize() const { return cellSize_; }
 
     /// <summary>
-    /// 全セルをクリア
+    /// 登録内容をクリア(毎フレームの再構築用)。
+    /// 内部の配列は容量を保持したまま空にするので、定常状態では確保が起きない
     /// </summary>
     void Clear();
 
@@ -77,30 +63,30 @@ public:
     /// </summary>
     /// <param name="_entity">エンティティハンドル</param>
     /// <param name="_aabb">オブジェクトのAABB</param>
+    /// <remarks>登録順に 0,1,2... の添字が振られる(GetAllPairsIndexed / GetHandle で使う)</remarks>
     void Insert(const EntityHandle& _entity, const Bounds::AABB& _aabb);
 
     /// <summary>
-    /// 指定AABBと衝突する可能性のあるエンティティを取得
+    /// 全ての衝突候補ペアを取得(EntityHandle 版)
     /// </summary>
-    /// <param name="_aabb">検索範囲のAABB</param>
-    /// <param name="_outEntities">結果を格納するセット</param>
-    void Query(const Bounds::AABB& _aabb, std::unordered_set<EntityHandle>& _outEntities) const;
+    /// <param name="_outPairs">結果を格納するベクター(重複なし)</param>
+    void GetAllPairs(std::vector<std::pair<EntityHandle, EntityHandle>>& _outPairs);
 
     /// <summary>
-    /// 全ての衝突候補ペアを取得
+    /// 全ての衝突候補ペアを登録順の添字で取得する(確保を伴わない版。毎フレームの本線はこちら)
     /// </summary>
-    /// <param name="_outPairs">結果を格納するベクター（pair<EntityA, EntityB>）</param>
-    void GetAllPairs(std::vector<std::pair<EntityHandle, EntityHandle>>& _outPairs) const;
+    /// <param name="_outPairs">結果(first &lt; second、重複なし、毎回同じ順)</param>
+    void GetAllPairsIndexed(std::vector<std::pair<uint32_t, uint32_t>>& _outPairs);
+
+    /// <summary>
+    /// 登録順の添字からハンドルを引く
+    /// </summary>
+    const EntityHandle& GetHandle(uint32_t _index) const { return items_[_index].handle; }
 
     /// <summary>
     /// 登録されているエンティティ数を取得
     /// </summary>
-    size_t GetEntityCount() const { return entityCells_.size(); }
-
-    /// <summary>
-    /// 使用中のセル数を取得
-    /// </summary>
-    size_t GetCellCount() const { return cells_.size(); }
+    size_t GetEntityCount() const { return items_.size(); }
 
 private:
     /// <summary>
@@ -114,14 +100,39 @@ private:
     void GetCellRange(const Bounds::AABB& _aabb, CellKey& _min, CellKey& _max) const;
 
 private:
+    /// <summary>
+    /// 登録1件ぶん。セル範囲を持つのは、GetAllPairs で「ペアが共有する最小のセル」を割り出すため
+    /// </summary>
+    struct Item {
+        EntityHandle handle;
+        CellKey minCell;
+        CellKey maxCell;
+    };
+
+    /// <summary>
+    /// (セル, 登録添字) の1組。AABB がまたぐセルの数だけ作られる
+    /// </summary>
+    struct CellEntry {
+        CellKey cell;
+        uint32_t item;
+    };
+
+    /// <summary>
+    /// entries_ をセル順 → 登録順に並べる(Insert 以降の初回だけ)
+    /// </summary>
+    void SortEntries();
+
     float cellSize_;
     float inverseCellSize_; // 除算を避けるため逆数を保持
 
-    // セルごとのエンティティリスト
-    std::unordered_map<CellKey, std::vector<EntityHandle>, CellKeyHash> cells_;
+    // 登録されたエンティティ(登録順)
+    std::vector<Item> items_;
 
-    // エンティティが属するセルのリスト（複数セルに跨る場合あり）
-    std::unordered_map<EntityHandle, std::vector<CellKey>> entityCells_;
+    // セルごとの登録を1本の配列に平らに並べたもの。
+    // セルごとに vector を持つハッシュマップだと、毎フレームの全破棄でセル数ぶんの確保・解放が走る。
+    // 平らな配列にしてセルで並べ替えれば、同じセルのものが連続し、容量も毎フレーム使い回せる
+    std::vector<CellEntry> entries_;
+    bool entriesSorted_ = true;
 };
 
 } // namespace OriGine

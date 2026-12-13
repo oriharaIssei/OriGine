@@ -3,6 +3,7 @@
 /// stl
 #include <algorithm>
 #include <cfloat>
+#include <type_traits>
 
 /// util
 #include "util/globalVariables/GlobalVariables.h"
@@ -13,6 +14,7 @@
 #include "component/collision/CollisionPushBackInfo.h"
 #include "component/transform/Transform.h"
 // shape
+#include "component/BuildComponentMask.h"
 #include "component/collision/collider/AABBCollider.h"
 #include "component/collision/collider/CapsuleCollider.h"
 #include "component/collision/collider/OBBCollider.h"
@@ -40,10 +42,6 @@ CollisionCheckSystem::~CollisionCheckSystem() {}
 /// 初期化処理
 /// </summary>
 void CollisionCheckSystem::Initialize() {
-    // 想定される最大エンティティ数の目安。事前確保しておくことでUpdate中の再アロケーションを避ける
-    constexpr size_t reserveSize = 100;
-    entities_.reserve(reserveSize);
-
     // GlobalVariablesからCellSizeを読み込み
     GlobalVariables* gv = GlobalVariables::GetInstance();
     float cellSize      = *gv->AddValue<float>("Settings", "Collision", "SpatialHashCellSize");
@@ -52,113 +50,172 @@ void CollisionCheckSystem::Initialize() {
     }
 }
 
+namespace {
+
+/// <summary>
+/// コライダー型 T を持つ全 Entity に _fn を呼ぶ(対象はコンポーネントで決まり、entities_ の登録には依存しない)。
+/// Transform を持たない Archetype には nullptr を渡す(従来の GetComponent<Transform> が nullptr を返す挙動と同じ)。
+/// </summary>
+template <typename T, typename Fn>
+void ForEachTargetCollider(ComponentRepository* _repo, const ComponentMask& _mask, Fn&& _fn) {
+    const ComponentTypeId typeId      = GetComponentTypeId<T>();
+    const ComponentTypeId transformId = GetComponentTypeId<Transform>();
+    _repo->ForEachArchetype(_mask, [&](Archetype& _archetype) {
+        const bool hasTransform = _archetype.componentMask_.test(transformId);
+        for (Chunk* chunk : _archetype.chunks_) {
+            T* colliders        = reinterpret_cast<T*>(chunk->buffer_ + _archetype.componentOffsets_[typeId]);
+            Transform* trs      = hasTransform ? reinterpret_cast<Transform*>(chunk->buffer_ + _archetype.componentOffsets_[transformId]) : nullptr;
+            auto ids            = _archetype.GetEntityIds(chunk);
+            for (uint32_t i = 0; i < chunk->entityCount_; ++i) {
+                _fn(colliders[i], ids[i], trs ? &trs[i] : nullptr);
+            }
+        }
+    });
+}
+
+} // namespace
+
 /// <summary>
 /// 全体の衝突判定更新
 /// </summary>
 void CollisionCheckSystem::Update() {
-    EraseDeadEntity();
+    static const ComponentMask aabbMask             = BuildComponentMask<AABBCollider>();
+    static const ComponentMask sphereMask           = BuildComponentMask<SphereCollider>();
+    static const ComponentMask obbMask              = BuildComponentMask<OBBCollider>();
+    static const ComponentMask capsuleMask          = BuildComponentMask<CapsuleCollider>();
+    static const ComponentMask segmentMask          = BuildComponentMask<SegmentCollider>();
+    static const ComponentMask rayMask              = BuildComponentMask<RayCollider>();
+    static const ComponentMask transformMask        = BuildComponentMask<Transform>();
+    static const ComponentMask collPushbackInfoMask = BuildComponentMask<CollisionPushBackInfo>();
 
     // SpatialHashをクリア
     spatialHash_.Clear();
+    insertedIds_.clear();
+    orderedIds_.clear();
 
-    // 衝突判定の記録開始処理 + SpatialHashへの登録
-    for (auto entity : entities_) {
-        Transform* transform = GetComponent<Transform>(entity);
-        if (transform) {
-            transform->UpdateMatrix();
+    ComponentRepository* repo     = GetScene()->GetComponentRepositoryRef();
+    EntityRepository* entityRepo  = GetScene()->GetEntityRepositoryRef();
+
+    // EntityId 添字の作業表。毎フレーム assign するが容量は保持され、確保は起きない
+    const size_t capacity = entityRepo->GetCapacity();
+    aabbScratch_.assign(capacity, EntityAABBAccum{});
+    colliderRefs_.assign(capacity, EntityColliderRefs{});
+
+    // 6 種のコライダーに同じ処理を適用する
+    auto forAllColliders = [&](auto&& _fn) {
+        ForEachTargetCollider<AABBCollider>(repo, aabbMask, _fn);
+        ForEachTargetCollider<SphereCollider>(repo, sphereMask, _fn);
+        ForEachTargetCollider<OBBCollider>(repo, obbMask, _fn);
+        ForEachTargetCollider<CapsuleCollider>(repo, capsuleMask, _fn);
+        ForEachTargetCollider<SegmentCollider>(repo, segmentMask, _fn);
+        ForEachTargetCollider<RayCollider>(repo, rayMask, _fn);
+    };
+
+    // Transform の行列更新(コライダーのワールド形状が参照するため先に済ませる)。
+    // 対象はコライダーを持つ Entity。Archetype 単位で判定するので、複数種のコライダーを持つ Entity でも1回だけ更新される
+    ComponentMask anyColliderMask;
+    for (const ComponentMask* m : {&aabbMask, &sphereMask, &obbMask, &capsuleMask, &segmentMask, &rayMask}) {
+        anyColliderMask |= *m;
+    }
+    repo->ForEachArchetype(transformMask, [&](Archetype& _archetype) {
+        if ((_archetype.componentMask_ & anyColliderMask).none()) {
+            return;
+        }
+        const ComponentTypeId id = GetComponentTypeId<Transform>();
+        for (Chunk* chunk : _archetype.chunks_) {
+            Transform* trs = reinterpret_cast<Transform*>(chunk->buffer_ + _archetype.componentOffsets_[id]);
+            auto ids       = _archetype.GetEntityIds(chunk);
+            for (uint32_t i = 0; i < chunk->entityCount_; ++i) {
+                trs[i].UpdateMatrix();
+            }
+        }
+    });
+
+    // 押し戻し情報のクリア
+    repo->ForEachArchetype(collPushbackInfoMask, [&](Archetype& _archetype) {
+        const ComponentTypeId id = GetComponentTypeId<CollisionPushBackInfo>();
+        for (Chunk* chunk : _archetype.chunks_) {
+            CollisionPushBackInfo* infos = reinterpret_cast<CollisionPushBackInfo*>(chunk->buffer_ + _archetype.componentOffsets_[id]);
+            auto ids                     = _archetype.GetEntityIds(chunk);
+            for (uint32_t i = 0; i < chunk->entityCount_; ++i) {
+                infos[i].ClearInfo();
+                colliderRefs_[ids[i]].pushBack = &infos[i];
+            }
+        }
+    });
+
+    // 衝突判定の記録開始処理 + エンティティ単位の包含AABBの合成
+    // 各コライダーのワールドAABBをmin/maxの更新という形で合成し、エンティティが持つ全コライダーを
+    // 包含する1つのAABBを作る(ブロードフェーズ登録用)。型ごとに走査するため、Entity ごとの結果は
+    // EntityId 添字の作業領域に溜め、有効になった順(Archetype 走査順)に orderedIds_ へ記録する
+    forAllColliders([&](auto& _collider, EntityId _id, Transform* _transform) {
+        _collider.SetParent(_transform);
+        _collider.StartCollision();
+
+        // 型ごとのポインタ表に登録(CheckEntityPair が GetComponent を引き直さずに済むように)
+        using ColliderT = std::remove_reference_t<decltype(_collider)>;
+        if constexpr (std::is_same_v<ColliderT, AABBCollider>) {
+            colliderRefs_[_id].aabb = &_collider;
+        } else if constexpr (std::is_same_v<ColliderT, SphereCollider>) {
+            colliderRefs_[_id].sphere = &_collider;
+        } else if constexpr (std::is_same_v<ColliderT, OBBCollider>) {
+            colliderRefs_[_id].obb = &_collider;
+        } else if constexpr (std::is_same_v<ColliderT, CapsuleCollider>) {
+            colliderRefs_[_id].capsule = &_collider;
+        } else if constexpr (std::is_same_v<ColliderT, SegmentCollider>) {
+            colliderRefs_[_id].segment = &_collider;
+        } else if constexpr (std::is_same_v<ColliderT, RayCollider>) {
+            colliderRefs_[_id].ray = &_collider;
         }
 
-        // AABB
-        auto aabbColliders = ToComponentSpan(GetComponent<AABBCollider>(entity));
-        for (auto& collider : aabbColliders) {
-            collider.SetParent(transform);
-            collider.StartCollision();
+        if (!_collider.IsActive()) {
+            return;
         }
-        // Sphere
-        auto sphereColliders = ToComponentSpan(GetComponent<SphereCollider>(entity));
-        for (auto& collider : sphereColliders) {
-            collider.SetParent(transform);
-            collider.StartCollision();
+        const Bounds::AABB aabb = _collider.ToWorldAABB();
+        if (aabb.halfSize.lengthSq() <= 0.0f) {
+            return;
         }
-        // OBB
-        auto obbColliders = ToComponentSpan(GetComponent<OBBCollider>(entity));
-        for (auto& collider : obbColliders) {
-            collider.SetParent(transform);
-            collider.StartCollision();
+        EntityAABBAccum& acc = aabbScratch_[_id];
+        const Vec3f aabbMin  = aabb.center - aabb.halfSize;
+        const Vec3f aabbMax  = aabb.center + aabb.halfSize;
+        if (!acc.hasCollider) {
+            acc.hasCollider = true;
+            orderedIds_.push_back(_id);
+            acc.minPoint    = aabbMin;
+            acc.maxPoint    = aabbMax;
+            return;
         }
-        // Capsule
-        auto capsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(entity));
-        for (auto& collider : capsuleColliders) {
-            collider.SetParent(transform);
-            collider.StartCollision();
+        for (int axis = X; axis <= Z; ++axis) {
+            acc.minPoint[axis] = (std::min)(acc.minPoint[axis], aabbMin[axis]);
+            acc.maxPoint[axis] = (std::max)(acc.maxPoint[axis], aabbMax[axis]);
         }
-        // Segment
-        auto segmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(entity));
-        for (auto& collider : segmentColliders) {
-            collider.SetParent(transform);
-            collider.StartCollision();
-        }
-        // Ray
-        auto rayColliders = ToComponentSpan(GetComponent<RayCollider>(entity));
-        for (auto& collider : rayColliders) {
-            collider.SetParent(transform);
-            collider.StartCollision();
-        }
+    });
 
-        auto collPushbackInfo = GetComponent<CollisionPushBackInfo>(entity);
-        if (collPushbackInfo) {
-            collPushbackInfo->ClearInfo();
-        }
-
-        // エンティティの包含AABBを計算してSpatialHashに登録
-        Bounds::AABB entityAABB = ComputeEntityAABB(entity);
+    // SpatialHash への登録は orderedIds_ の順(Archetype 走査順なので Entity 構成が同じなら毎フレーム同じ)
+    const auto& entities = entityRepo->GetEntities();
+    for (EntityId id : orderedIds_) {
+        const EntityAABBAccum& acc = aabbScratch_[id];
+        Bounds::AABB entityAABB;
+        entityAABB.center   = (acc.minPoint + acc.maxPoint) * 0.5f;
+        entityAABB.halfSize = (acc.maxPoint - acc.minPoint) * 0.5f;
         if (entityAABB.halfSize.lengthSq() > 0.0f) {
-            spatialHash_.Insert(entity, entityAABB);
+            spatialHash_.Insert(entities[id].GetHandle(), entityAABB);
+            insertedIds_.push_back(id);
         }
     }
 
     // SpatialHashから衝突候補ペアを取得
-    spatialHash_.GetAllPairs(collisionPairs_);
+    spatialHash_.GetAllPairsIndexed(collisionPairs_);
 
     // 衝突候補ペアのみ判定
-    for (const auto& [aEntity, bEntity] : collisionPairs_) {
-        CheckEntityPair(aEntity, bEntity);
+    for (const auto& [a, b] : collisionPairs_) {
+        CheckEntityPair(insertedIds_[a], insertedIds_[b], spatialHash_.GetHandle(a), spatialHash_.GetHandle(b));
     }
 
     // 衝突判定の記録終了処理
-    for (auto entity : entities_) {
-        // AABB
-        auto aabbColliders = ToComponentSpan(GetComponent<AABBCollider>(entity));
-        for (auto& collider : aabbColliders) {
-            collider.EndCollision();
-        }
-
-        // Sphere
-        auto sphereColliders = ToComponentSpan(GetComponent<SphereCollider>(entity));
-        for (auto& collider : sphereColliders) {
-            collider.EndCollision();
-        }
-        // OBB
-        auto obbColliders = ToComponentSpan(GetComponent<OBBCollider>(entity));
-        for (auto& collider : obbColliders) {
-            collider.EndCollision();
-        }
-        // Capsule
-        auto capsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(entity));
-        for (auto& collider : capsuleColliders) {
-            collider.EndCollision();
-        }
-        // Segment
-        auto segmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(entity));
-        for (auto& collider : segmentColliders) {
-            collider.EndCollision();
-        }
-        // Ray
-        auto rayColliders = ToComponentSpan(GetComponent<RayCollider>(entity));
-        for (auto& collider : rayColliders) {
-            collider.EndCollision();
-        }
-    }
+    forAllColliders([](auto& _collider, EntityId, Transform*) {
+        _collider.EndCollision();
+    });
 }
 
 /// <summary>
@@ -169,111 +226,30 @@ void CollisionCheckSystem::Finalize() {
 }
 
 /// <summary>
-/// エンティティの包含AABBを計算
-/// </summary>
-Bounds::AABB CollisionCheckSystem::ComputeEntityAABB(const EntityHandle& _entity) {
-    Bounds::AABB result;
-    result.center   = Vec3f(0.0f, 0.0f, 0.0f);
-    result.halfSize = Vec3f(0.0f, 0.0f, 0.0f);
-
-    bool hasCollider = false;
-    Vec3f minPoint   = Vec3f(FLT_MAX, FLT_MAX, FLT_MAX);
-    Vec3f maxPoint   = Vec3f(-FLT_MAX, -FLT_MAX, -FLT_MAX);
-
-    // 各コライダーのワールドAABBをmin/maxの更新という形で合成し、
-    // エンティティが持つ全コライダーを包含する1つのAABBを作る(ブロードフェーズ登録用)
-    auto mergeAABB = [&](const Bounds::AABB& aabb) {
-        if (aabb.halfSize.lengthSq() <= 0.0f) {
-            return;
-        }
-        hasCollider   = true;
-        Vec3f aabbMin = aabb.center - aabb.halfSize;
-        Vec3f aabbMax = aabb.center + aabb.halfSize;
-        minPoint[X]   = std::min(minPoint[X], aabbMin[X]);
-        minPoint[Y]   = std::min(minPoint[Y], aabbMin[Y]);
-        minPoint[Z]   = std::min(minPoint[Z], aabbMin[Z]);
-        maxPoint[X]   = std::max(maxPoint[X], aabbMax[X]);
-        maxPoint[Y]   = std::max(maxPoint[Y], aabbMax[Y]);
-        maxPoint[Z]   = std::max(maxPoint[Z], aabbMax[Z]);
-    };
-
-    // AABB
-    auto aabbColliders = ToComponentSpan(GetComponent<AABBCollider>(_entity));
-    for (auto& collider : aabbColliders) {
-        if (collider.IsActive()) {
-            mergeAABB(collider.ToWorldAABB());
-        }
-    }
-
-    // Sphere
-    auto sphereColliders = ToComponentSpan(GetComponent<SphereCollider>(_entity));
-    for (auto& collider : sphereColliders) {
-        if (collider.IsActive()) {
-            mergeAABB(collider.ToWorldAABB());
-        }
-    }
-
-    // OBB
-    auto obbColliders = ToComponentSpan(GetComponent<OBBCollider>(_entity));
-    for (auto& collider : obbColliders) {
-        if (collider.IsActive()) {
-            mergeAABB(collider.ToWorldAABB());
-        }
-    }
-
-    // Capsule
-    auto capsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(_entity));
-    for (auto& collider : capsuleColliders) {
-        if (collider.IsActive()) {
-            mergeAABB(collider.ToWorldAABB());
-        }
-    }
-
-    // Segment
-    auto segmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(_entity));
-    for (auto& collider : segmentColliders) {
-        if (collider.IsActive()) {
-            mergeAABB(collider.ToWorldAABB());
-        }
-    }
-
-    // Ray
-    auto rayColliders = ToComponentSpan(GetComponent<RayCollider>(_entity));
-    for (auto& collider : rayColliders) {
-        if (collider.IsActive()) {
-            mergeAABB(collider.ToWorldAABB());
-        }
-    }
-
-    if (hasCollider) {
-        result.center   = (minPoint + maxPoint) * 0.5f;
-        result.halfSize = (maxPoint - minPoint) * 0.5f;
-    }
-
-    return result;
-}
-
-/// <summary>
 /// エンティティペア間の衝突判定を行う
 /// </summary>
-void CollisionCheckSystem::CheckEntityPair(const EntityHandle& _aEntity, const EntityHandle& _bEntity) {
+void CollisionCheckSystem::CheckEntityPair(EntityId _aId, EntityId _bId, const EntityHandle& _aEntity, const EntityHandle& _bEntity) {
     Scene* currentScene = GetScene();
 
-    auto aCollPushbackInfo        = GetComponent<CollisionPushBackInfo>(_aEntity);
-    auto aEntityAabbColliders    = ToComponentSpan(GetComponent<AABBCollider>(_aEntity));
-    auto aEntitySphereColliders  = ToComponentSpan(GetComponent<SphereCollider>(_aEntity));
-    auto aEntityObbColliders     = ToComponentSpan(GetComponent<OBBCollider>(_aEntity));
-    auto aEntityCapsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(_aEntity));
-    auto aEntitySegmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(_aEntity));
-    auto aEntityRayColliders     = ToComponentSpan(GetComponent<RayCollider>(_aEntity));
+    // Update で埋めたポインタ表を引くだけ(ハッシュ検索や Archetype 検索は行わない)
+    const EntityColliderRefs& aRefs = colliderRefs_[_aId];
+    const EntityColliderRefs& bRefs = colliderRefs_[_bId];
 
-    auto bCollPushbackInfo        = GetComponent<CollisionPushBackInfo>(_bEntity);
-    auto bEntityAabbColliders    = ToComponentSpan(GetComponent<AABBCollider>(_bEntity));
-    auto bEntitySphereColliders  = ToComponentSpan(GetComponent<SphereCollider>(_bEntity));
-    auto bEntityObbColliders     = ToComponentSpan(GetComponent<OBBCollider>(_bEntity));
-    auto bEntityCapsuleColliders = ToComponentSpan(GetComponent<CapsuleCollider>(_bEntity));
-    auto bEntitySegmentColliders = ToComponentSpan(GetComponent<SegmentCollider>(_bEntity));
-    auto bEntityRayColliders     = ToComponentSpan(GetComponent<RayCollider>(_bEntity));
+    auto aCollPushbackInfo        = aRefs.pushBack;
+    auto aEntityAabbColliders    = ToComponentSpan(aRefs.aabb);
+    auto aEntitySphereColliders  = ToComponentSpan(aRefs.sphere);
+    auto aEntityObbColliders     = ToComponentSpan(aRefs.obb);
+    auto aEntityCapsuleColliders = ToComponentSpan(aRefs.capsule);
+    auto aEntitySegmentColliders = ToComponentSpan(aRefs.segment);
+    auto aEntityRayColliders     = ToComponentSpan(aRefs.ray);
+
+    auto bCollPushbackInfo        = bRefs.pushBack;
+    auto bEntityAabbColliders    = ToComponentSpan(bRefs.aabb);
+    auto bEntitySphereColliders  = ToComponentSpan(bRefs.sphere);
+    auto bEntityObbColliders     = ToComponentSpan(bRefs.obb);
+    auto bEntityCapsuleColliders = ToComponentSpan(bRefs.capsule);
+    auto bEntitySegmentColliders = ToComponentSpan(bRefs.segment);
+    auto bEntityRayColliders     = ToComponentSpan(bRefs.ray);
 
     // 2つの形状リスト間で総当たり判定を行う共通処理
     // CanCollideWithでレイヤー等によるフィルタを行い、当たった場合は各コライダーへ

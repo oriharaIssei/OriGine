@@ -14,6 +14,14 @@
 
 namespace OriGine {
 
+class AABBCollider;
+class SphereCollider;
+class OBBCollider;
+class CapsuleCollider;
+class SegmentCollider;
+class RayCollider;
+class CollisionPushBackInfo;
+
 /// <summary>
 /// 衝突判定システム
 /// </summary>
@@ -47,30 +55,66 @@ public:
 
 protected:
     /// <summary>
-    /// エンティティの包含AABBを計算
-    /// </summary>
-    Bounds::AABB ComputeEntityAABB(const EntityHandle& _entity);
-
-    /// <summary>
     /// エンティティペア間の衝突判定を行う
     /// </summary>
-    void CheckEntityPair(const EntityHandle& _aEntity, const EntityHandle& _bEntity);
+    /// <param name="_aId">Aの EntityId(colliderRefs_ の添字)</param>
+    /// <param name="_bId">Bの EntityId(colliderRefs_ の添字)</param>
+    void CheckEntityPair(EntityId _aId, EntityId _bId, const EntityHandle& _aEntity, const EntityHandle& _bEntity);
 
 protected:
+    /// <summary>
+    /// Entity ごとのコンポーネントへのポインタ表(1 Entity に同じ型は1個なので、ポインタ or null で足りる)。
+    /// 候補ペアごとに GetComponent を12回引くのをやめ、Update の Chunk 走査で一度だけ埋める。
+    /// Update 中は構造変更(Add/Remove)をしないので、Chunk 内のポインタは安定している
+    /// </summary>
+    struct EntityColliderRefs {
+        AABBCollider* aabb               = nullptr;
+        SphereCollider* sphere           = nullptr;
+        OBBCollider* obb                 = nullptr;
+        CapsuleCollider* capsule         = nullptr;
+        SegmentCollider* segment         = nullptr;
+        RayCollider* ray                 = nullptr;
+        CollisionPushBackInfo* pushBack  = nullptr;
+    };
+
+    /// <summary>
+    /// Entity ごとの包含AABBの作業領域(コライダー型ごとの走査結果を合成する)
+    /// </summary>
+    struct EntityAABBAccum {
+        bool hasCollider = false;
+        Vec3f minPoint{};
+        Vec3f maxPoint{};
+    };
+
     /// <summary>
     /// 空間ハッシュ
     /// </summary>
     SpatialHash spatialHash_;
 
     /// <summary>
-    /// 衝突候補ペア
+    /// 衝突候補ペア(SpatialHash への登録順の添字)
     /// </summary>
-    std::vector<std::pair<EntityHandle, EntityHandle>> collisionPairs_;
+    std::vector<std::pair<uint32_t, uint32_t>> collisionPairs_;
 
     /// <summary>
-    /// エンティティのペアを走査するためのイテレータ
+    /// SpatialHash への登録順の添字 → EntityId
     /// </summary>
-    ::std::vector<EntityHandle>::iterator entityItr_;
+    std::vector<EntityId> insertedIds_;
+
+    /// <summary>
+    /// EntityId 添字のコンポーネントポインタ表。毎フレーム作り直すが容量は保持する
+    /// </summary>
+    std::vector<EntityColliderRefs> colliderRefs_;
+
+    /// <summary>
+    /// 包含AABBが有効になった Entity の EntityId(SpatialHash への登録順)。
+    /// 対象はコライダーを持つ全 Entity で、並びは Archetype 走査順(決定的)。毎フレーム作り直すが容量は保持する
+    /// </summary>
+    std::vector<EntityId> orderedIds_;
+    /// <summary>
+    /// EntityId 添字の包含AABB作業領域
+    /// </summary>
+    std::vector<EntityAABBAccum> aabbScratch_;
 };
 
 } // namespace OriGine

@@ -7,9 +7,11 @@
 #include <format>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <random>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -597,6 +599,119 @@ TestCaseResult BroadphaseOracle_GeometricOverlapMustBeCandidate() {
     return RunSubsetInclusionCheck("GeometricOverlapMustBeCandidate", entities, cellSize);
 }
 
+/// <summary>
+/// 旧実装(セルごとのハッシュマップ + std::set での重複排除)のロジックをそのまま写した参照実装。
+/// 現行の SpatialHash(平らな配列 + 代表セル判定)が、旧実装と同じ候補ペア集合を返すことの
+/// 照合相手にする。ペアは旧実装と同じく EntityHandle の大小で正規化する。
+/// セル計算も旧実装と同じ「逆数を掛けて floor」にしている(ケース1〜7の割り算オラクルと違い、
+/// ここでは丸めまで含めて旧実装と一致することを見たいため)。
+/// </summary>
+std::set<std::pair<EntityHandle, EntityHandle>> LegacyAllPairs(
+    const std::vector<std::pair<EntityHandle, Bounds::AABB>>& _items, float _cellSize) {
+    using Key = std::tuple<int32_t, int32_t, int32_t>;
+    const float inv = 1.0f / _cellSize;
+    std::map<Key, std::vector<EntityHandle>> cells;
+    for (const auto& [handle, aabb] : _items) {
+        const Vec3f mn = aabb.Min();
+        const Vec3f mx = aabb.Max();
+        for (int32_t z = static_cast<int32_t>(std::floor(mn[Z] * inv)); z <= static_cast<int32_t>(std::floor(mx[Z] * inv)); ++z) {
+            for (int32_t y = static_cast<int32_t>(std::floor(mn[Y] * inv)); y <= static_cast<int32_t>(std::floor(mx[Y] * inv)); ++y) {
+                for (int32_t x = static_cast<int32_t>(std::floor(mn[X] * inv)); x <= static_cast<int32_t>(std::floor(mx[X] * inv)); ++x) {
+                    cells[Key{x, y, z}].push_back(handle);
+                }
+            }
+        }
+    }
+    std::set<std::pair<EntityHandle, EntityHandle>> pairs;
+    for (const auto& [key, list] : cells) {
+        for (size_t i = 0; i < list.size(); ++i) {
+            for (size_t j = i + 1; j < list.size(); ++j) {
+                EntityHandle a = list[i];
+                EntityHandle b = list[j];
+                if (b < a) {
+                    std::swap(a, b);
+                }
+                pairs.emplace(a, b);
+            }
+        }
+    }
+    return pairs;
+}
+
+/// <summary>
+/// ケース9: 乱数配置(セル境界またぎ・大きいAABB・軸ごとに非等方なAABBを含む)で、
+/// 現行 SpatialHash の候補ペア集合が旧実装(LegacyAllPairs)と一致することを確かめる。
+/// あわせて (a) 出力に重複がないこと (b) 同じ入力なら2回目(Clear後の再構築)も同じ並びで返ること
+/// (決定的であること)を見る。
+/// </summary>
+TestCaseResult BroadphaseOracle_MatchesLegacyRandomized() {
+    EntityRepository repo;
+    repo.Initialize();
+
+    TestCaseResult result;
+    struct Scenario {
+        uint32_t seed;
+        size_t count;
+        float cellSize;
+        float extent;
+    };
+    const Scenario scenarios[] = {
+        {1u, 400, 3.0f, 60.0f}, // セル境界を頻繁にまたぐ(割り切れないセルサイズ)
+        {2u, 400, 10.0f, 80.0f},
+        {3u, 250, 1.0f, 30.0f}, // 小さいセルに大きいAABBが多数のセルを埋める
+        {4u, 600, 100.0f, 500.0f}, // 既定セルサイズ
+    };
+
+    for (const Scenario& s : scenarios) {
+        std::mt19937 rng(s.seed);
+        std::uniform_real_distribution<float> pos(-s.extent, s.extent);
+        std::uniform_real_distribution<float> smallDist(0.05f, s.cellSize * 0.6f);
+        std::uniform_real_distribution<float> bigDist(s.cellSize * 1.5f, s.cellSize * 4.5f);
+        std::uniform_int_distribution<int> pick(0, 9);
+
+        std::vector<std::pair<EntityHandle, Bounds::AABB>> items;
+        for (size_t i = 0; i < s.count; ++i) {
+            // 1割は大きいAABB、残りは小さい。軸ごとに半径を変えて非等方にする
+            auto radius = [&]() { return pick(rng) == 0 ? bigDist(rng) : smallDist(rng); };
+            Vec3f center(pos(rng), pos(rng), pos(rng));
+            Vec3f half(radius(), radius(), radius());
+            items.emplace_back(repo.CreateEntity(std::format("rnd{}#{}", s.seed, i)), Bounds::AABB(center, half));
+        }
+        // セル境界ちょうどに乗るAABBを数体混ぜる
+        for (int k = 0; k < 8; ++k) {
+            const float edge = s.cellSize * static_cast<float>(k - 4);
+            items.emplace_back(repo.CreateEntity(std::format("edge{}#{}", s.seed, k)), Bounds::AABB(Vec3f(edge, edge, 0.0f), Vec3f(s.cellSize * 0.5f, s.cellSize * 0.5f, 0.1f)));
+        }
+
+        SpatialHash hash(s.cellSize);
+        std::vector<std::pair<EntityHandle, EntityHandle>> first;
+        std::vector<std::pair<EntityHandle, EntityHandle>> second;
+        for (int pass = 0; pass < 2; ++pass) {
+            hash.Clear(); // 2周目は容量再利用後の再構築になる
+            for (const auto& [h, a] : items) {
+                hash.Insert(h, a);
+            }
+            hash.GetAllPairs(pass == 0 ? first : second);
+        }
+
+        std::set<std::pair<EntityHandle, EntityHandle>> actual;
+        for (const auto& [a, b] : first) {
+            actual.emplace((std::min)(a, b), (std::max)(a, b));
+        }
+        const auto legacy = LegacyAllPairs(items, s.cellSize);
+
+        const bool noDuplicates = (actual.size() == first.size());
+        const bool matches      = (actual == legacy);
+        const bool deterministic = (first == second);
+        result.passed &= noDuplicates && matches && deterministic;
+        result.diagnosticLines.push_back(std::format(
+            "[{}] seed={} cell={} n={}: new={} legacy={} duplicates={} deterministic={}",
+            (noDuplicates && matches && deterministic) ? "ok  " : "FAIL",
+            s.seed, s.cellSize, items.size(), actual.size(), legacy.size(), first.size() - actual.size(), deterministic));
+    }
+    return result;
+}
+
 std::vector<TestCaseEntry> MakeBroadphaseOracleTestCases() {
     return {
         {"BroadphaseOracle_Empty", BroadphaseOracle_Empty},
@@ -607,6 +722,7 @@ std::vector<TestCaseEntry> MakeBroadphaseOracleTestCases() {
         {"BroadphaseOracle_BoundaryStraddle", BroadphaseOracle_BoundaryStraddle},
         {"BroadphaseOracle_BenchScale", BroadphaseOracle_BenchScale},
         {"BroadphaseOracle_GeometricOverlapMustBeCandidate", BroadphaseOracle_GeometricOverlapMustBeCandidate},
+        {"BroadphaseOracle_MatchesLegacyRandomized", BroadphaseOracle_MatchesLegacyRandomized},
     };
 }
 
