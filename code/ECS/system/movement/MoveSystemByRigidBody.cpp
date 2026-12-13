@@ -13,90 +13,77 @@
 
 using namespace OriGine;
 
-MoveSystemByRigidBody::MoveSystemByRigidBody() : ISystem(SystemCategory::Movement) {}
+MoveSystemByRigidBody::MoveSystemByRigidBody(): QuerySystem(SystemCategory::Movement){}
 
 /// <summary>
 /// デストラクタ
 /// </summary>
-MoveSystemByRigidBody::~MoveSystemByRigidBody() {}
+MoveSystemByRigidBody::~MoveSystemByRigidBody(){}
 
 /// <summary>
 /// 初期化処理
 /// </summary>
-void MoveSystemByRigidBody::Initialize() {}
+void MoveSystemByRigidBody::Initialize(){}
 
 /// <summary>
 /// 終了処理
 /// </summary>
-void MoveSystemByRigidBody::Finalize() {}
+void MoveSystemByRigidBody::Finalize(){}
 
 /// <summary>
-/// 各エンティティのRigidbodyに基づいた物理移動を計算し、Transformを更新する
+/// 1行分の物理移動を計算し、Transformを更新する
 /// </summary>
-/// <param name="_handle">対象のエンティティハンドル</param>
-void MoveSystemByRigidBody::UpdateEntity(const EntityHandle& _handle) {
-    float deltaTime = 0.f;
+/// <param name="_id">対象のEntityId(未使用)</param>
+/// <param name="_transform">対象のTransform</param>
+/// <param name="_rigidbody">対象のRigidbody</param>
+void MoveSystemByRigidBody::UpdateEntity(EntityId, Transform& _transform, Rigidbody& _rigidbody){
+	// 非アクティブは動かさない(Archetype 化前と同じ挙動)
+	if(!_rigidbody.IsActive()){
+		return;
+	}
 
-    Transform* transform = GetComponent<Transform>(_handle);
+	// Rigidbody ごとにローカル時間を選べるので、dt は行ごとに決める
+	float deltaTime = 0.f;
+	if(_rigidbody.IsUsingLocalDeltaTime()){
+		deltaTime = Engine::GetInstance()->GetDeltaTimer()->GetScaledDeltaTime(_rigidbody.GetLocalDeltaTimeName());
+	} else{
+		deltaTime = Engine::GetInstance()->GetDeltaTime();
+	}
 
-    Rigidbody* rigidbody = GetComponent<Rigidbody>(_handle);
-    bool resourceCheck   = (transform != nullptr) && (rigidbody != nullptr);
+	Vec3f acceleration = _rigidbody.GetAcceleration();
+	Vec3f velocity     = _rigidbody.GetVelocity();
+	float maxFallSpeed = _rigidbody.MaxFallSpeed();
 
-    if (!resourceCheck) {
-        Entity* entity = GetScene()->GetEntity(_handle);
-        if (!transform) {
-            LOG_ERROR("{} doesn't have Transform", entity->GetUniqueID());
-        }
-        if (!rigidbody) {
-            LOG_ERROR("{} doesn't have Rigidbody", entity->GetUniqueID());
-        }
-        return;
-    }
-    if (!rigidbody->IsActive()) {
-        return;
-    }
+	// 重力加速度
+	if(_rigidbody.GetUseGravity()){
+		acceleration[Y] -= (std::min)(gravity_ * _rigidbody.GetMass(),maxFallSpeed);
+	}
+	_rigidbody.SetAcceleration(acceleration);
 
-    if (rigidbody->IsUsingLocalDeltaTime()) {
-        deltaTime = Engine::GetInstance()->GetDeltaTimer()->GetScaledDeltaTime(rigidbody->GetLocalDeltaTimeName());
-    } else {
-        deltaTime = Engine::GetInstance()->GetDeltaTime();
-    }
+	// 速度の更新
+	velocity += acceleration * deltaTime;
 
-    /// --------------------------------------- 速度の更新 --------------------------------------- ///
-    Vec3f acceleration = rigidbody->GetAcceleration();
-    Vec3f velocity     = rigidbody->GetVelocity();
-    float maxFallSpeed = rigidbody->MaxFallSpeed();
+	// xz 平面の速度制限
+	Vec2f xz           = Vec2f(velocity[X],velocity[Z]);
+	float limitXZSpeed = _rigidbody.GetMaxXZSpeed();
+	if(xz.lengthSq() >= limitXZSpeed * limitXZSpeed){
+		xz          = xz.normalize() * limitXZSpeed;
+		velocity[X] = xz[X];
+		velocity[Z] = xz[Y];
+	}
+	if(velocity[Y] * velocity[Y] >= maxFallSpeed * maxFallSpeed){
+		velocity[Y] = (velocity[Y] > 0) ? maxFallSpeed : -maxFallSpeed;
+	}
 
-    // 重力加速度
-    if (rigidbody->GetUseGravity()) {
-        acceleration[Y] -= (std::min)(gravity_ * rigidbody->GetMass(), maxFallSpeed);
-    }
-    rigidbody->SetAcceleration(acceleration);
+	_rigidbody.SetVelocity(velocity);
 
-    // 速度の更新
-    velocity += acceleration * deltaTime;
+	/// --------------------------------------- 位置の更新 --------------------------------------- ///
+	_rigidbody.SetPrePos(_transform.translate);
+	Vec3f realVelo = velocity * deltaTime;
+	_transform.translate += realVelo;
 
-    // xz 平面の速度制限
-    Vec2f xz           = Vec2f(velocity[X], velocity[Z]);
-    float limitXZSpeed = rigidbody->GetMaxXZSpeed();
-    if (xz.lengthSq() >= limitXZSpeed * limitXZSpeed) {
-        xz          = xz.normalize() * limitXZSpeed;
-        velocity[X] = xz[X];
-        velocity[Z] = xz[Y];
-    }
-    if (velocity[Y] * velocity[Y] >= maxFallSpeed * maxFallSpeed) {
-        velocity[Y] = (velocity[Y] > 0) ? maxFallSpeed : -maxFallSpeed;
-    }
+	_rigidbody.SetRealVelocity(realVelo);
 
-    rigidbody->SetVelocity(velocity);
-
-    /// --------------------------------------- 位置の更新 --------------------------------------- ///
-    rigidbody->SetPrePos(transform->translate);
-    Vec3f realVelo = velocity * deltaTime;
-    transform->translate += realVelo;
-
-    rigidbody->SetRealVelocity(realVelo);
-
-    // worldMatの更新
-    transform->UpdateMatrix();
+	// worldMatの更新
+	_transform.UpdateMatrix();
 }

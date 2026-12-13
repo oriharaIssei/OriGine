@@ -1,6 +1,8 @@
 #pragma once
 // parent
-#include "system/ISystem.h"
+#include "system/QuerySystem.h"
+#include "component/physics/Rigidbody.h"
+#include "component/transform/Transform.h"
 
 /// util
 #include "util/globalVariables/SerializedField.h"
@@ -14,7 +16,7 @@ namespace OriGine {
 /// Rigidbodyコンポーネントによる物理挙動（移動・加速度・速度）をTransformに反映するシステム
 /// </summary>
 class ORIGINE_API MoveSystemByRigidBody
-    : public ISystem {
+    : public QuerySystem<MoveSystemByRigidBody, Transform, Rigidbody> {
 public:
     /// <summary>
     /// コンストラクタ
@@ -36,12 +38,11 @@ public:
     /// </summary>
     void Finalize() override;
 
-protected:
     /// <summary>
-    /// 各エンティティのRigidbodyに基づいた物理移動を計算し、Transformを更新する
+    /// 1行分(Transform + Rigidbody)の物理移動を計算し、Transformを更新する。
+    /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。
     /// </summary>
-    /// <param name="_handle">対象のエンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& _handle) override;
+    void UpdateEntity(EntityId _id, Transform& _transform, Rigidbody& _rigidbody);
 
 protected:
     /// <summary>
