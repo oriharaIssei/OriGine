@@ -1,4 +1,4 @@
-# Phase 3C (C-5) で ORIGINE_COMPONENT() を付けた型(2026-12-13 に Outline / Smoothing / TextStream を削除し7型)。
+# Phase 3C (C-5) で ORIGINE_COMPONENT() を付けた型(2026-12-13 に Outline / Smoothing / TextStream を削除し7型。加えてテスト専用の1型を末尾に載せている)。
 # パスは engine の code/ECS を起点にした相対パス(既存コードの #include と同じ書き方)。
 # 型を増やすときはこのファイルに1行足すだけでよい(premake.lua の変更は不要)。
 component/transform/Transform.h
@@ -8,3 +8,6 @@ component/material/light/DirectionalLight.h
 component/material/light/PointLight.h
 component/material/light/SpotLight.h
 component/text/TextComponent.h
+# 入れ子構造体(ORIGINE_STRUCT())のテスト専用型。EngineEditorComponents には登録しない(エディタ・シーン保存には出ない)。
+# code/ECS を起点にした相対パスなので ../test/ から指す(生成物の #include も同じ文字列になり、include パスの code/ECS 経由で解決される)。
+../test/ReflectionTestTypes.h

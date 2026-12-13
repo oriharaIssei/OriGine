@@ -16,6 +16,7 @@
 #include "component/material/light/PointLight.h"
 #include "component/material/light/SpotLight.h"
 #include "component/text/TextComponent.h"
+#include "../test/ReflectionTestTypes.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -96,6 +97,15 @@ const FieldDesc kFields[] = {
     { "dirty", "dirty", static_cast<uint32_t>(offsetof(OriGine::TextComponent, dirty)), static_cast<uint32_t>(sizeof(OriGine::TextComponent::dirty)), OriGine::kFieldTagOf<decltype(OriGine::TextComponent::dirty)>, kFieldFlagNoSave | kFieldFlagReadOnly, kInvalidEnumIndex, 0u },
     { "visible", "visible", static_cast<uint32_t>(offsetof(OriGine::TextComponent, visible)), static_cast<uint32_t>(sizeof(OriGine::TextComponent::visible)), OriGine::kFieldTagOf<decltype(OriGine::TextComponent::visible)>, 0, kInvalidEnumIndex, 0u },
     { "showBounds", "showBounds", static_cast<uint32_t>(offsetof(OriGine::TextComponent, showBounds)), static_cast<uint32_t>(sizeof(OriGine::TextComponent::showBounds)), OriGine::kFieldTagOf<decltype(OriGine::TextComponent::showBounds)>, 0, kInvalidEnumIndex, 0u },
+    // ReflectionTestParam (入れ子構造体)
+    { "width", "width", static_cast<uint32_t>(offsetof(OriGine::ReflectionTestParam, width)), static_cast<uint32_t>(sizeof(OriGine::ReflectionTestParam::width)), OriGine::kFieldTagOf<decltype(OriGine::ReflectionTestParam::width)>, 0, kInvalidEnumIndex, 0u },
+    { "color", "color", static_cast<uint32_t>(offsetof(OriGine::ReflectionTestParam, color)), static_cast<uint32_t>(sizeof(OriGine::ReflectionTestParam::color)), OriGine::kFieldTagOf<decltype(OriGine::ReflectionTestParam::color)>, 0, kInvalidEnumIndex, 0u },
+    // ReflectionTestPlain (入れ子構造体)
+    { "size", "size", static_cast<uint32_t>(offsetof(OriGine::ReflectionTestPlain, size)), static_cast<uint32_t>(sizeof(OriGine::ReflectionTestPlain::size)), OriGine::kFieldTagOf<decltype(OriGine::ReflectionTestPlain::size)>, 0, kInvalidEnumIndex, 0u },
+    // ReflectionTestNestedComponent
+    { "isActive", "isActive", static_cast<uint32_t>(offsetof(OriGine::ReflectionTestNestedComponent, isActive)), static_cast<uint32_t>(sizeof(OriGine::ReflectionTestNestedComponent::isActive)), OriGine::kFieldTagOf<decltype(OriGine::ReflectionTestNestedComponent::isActive)>, 0, kInvalidEnumIndex, 0u },
+    { "paramData", "paramData", static_cast<uint32_t>(offsetof(OriGine::ReflectionTestNestedComponent, paramData) + OriGine::FieldUnwrap<decltype(OriGine::ReflectionTestNestedComponent::paramData)>::kOffset), static_cast<uint32_t>(sizeof(OriGine::FieldUnwrap<decltype(OriGine::ReflectionTestNestedComponent::paramData)>::Type)), OriGine::kFieldTagNestedStruct, kFieldFlagNoSave, kInvalidEnumIndex, 0u },
+    { "plain", "plain", static_cast<uint32_t>(offsetof(OriGine::ReflectionTestNestedComponent, plain) + OriGine::FieldUnwrap<decltype(OriGine::ReflectionTestNestedComponent::plain)>::kOffset), static_cast<uint32_t>(sizeof(OriGine::FieldUnwrap<decltype(OriGine::ReflectionTestNestedComponent::plain)>::Type)), OriGine::kFieldTagNestedStruct, 0, kInvalidEnumIndex, 1u },
 };
 
 static_assert(sizeof(FieldDesc) == 32, "FieldDesc drifted from the 32-byte row layout");
@@ -165,6 +175,12 @@ static_assert(offsetof(OriGine::TextComponent, visibleCharCount) == offsetof(Ori
 static_assert(offsetof(OriGine::TextComponent, dirty) == offsetof(OriGine::TextComponent, dirty), "TextComponent::dirty offset self-check");
 static_assert(offsetof(OriGine::TextComponent, visible) == offsetof(OriGine::TextComponent, visible), "TextComponent::visible offset self-check");
 static_assert(offsetof(OriGine::TextComponent, showBounds) == offsetof(OriGine::TextComponent, showBounds), "TextComponent::showBounds offset self-check");
+static_assert(offsetof(OriGine::ReflectionTestParam, width) == offsetof(OriGine::ReflectionTestParam, width), "ReflectionTestParam::width offset self-check");
+static_assert(offsetof(OriGine::ReflectionTestParam, color) == offsetof(OriGine::ReflectionTestParam, color), "ReflectionTestParam::color offset self-check");
+static_assert(offsetof(OriGine::ReflectionTestPlain, size) == offsetof(OriGine::ReflectionTestPlain, size), "ReflectionTestPlain::size offset self-check");
+static_assert(offsetof(OriGine::ReflectionTestNestedComponent, isActive) == offsetof(OriGine::ReflectionTestNestedComponent, isActive), "ReflectionTestNestedComponent::isActive offset self-check");
+static_assert(offsetof(OriGine::ReflectionTestNestedComponent, paramData) == offsetof(OriGine::ReflectionTestNestedComponent, paramData), "ReflectionTestNestedComponent::paramData offset self-check");
+static_assert(offsetof(OriGine::ReflectionTestNestedComponent, plain) == offsetof(OriGine::ReflectionTestNestedComponent, plain), "ReflectionTestNestedComponent::plain offset self-check");
 
 static_assert(sizeof(OriGine::Transform) == sizeof(OriGine::Transform), "Transform size self-check");
 static_assert(sizeof(OriGine::Transform2d) == sizeof(OriGine::Transform2d), "Transform2d size self-check");
@@ -173,6 +189,13 @@ static_assert(sizeof(OriGine::DirectionalLight) == sizeof(OriGine::DirectionalLi
 static_assert(sizeof(OriGine::PointLight) == sizeof(OriGine::PointLight), "PointLight size self-check");
 static_assert(sizeof(OriGine::SpotLight) == sizeof(OriGine::SpotLight), "SpotLight size self-check");
 static_assert(sizeof(OriGine::TextComponent) == sizeof(OriGine::TextComponent), "TextComponent size self-check");
+static_assert(sizeof(OriGine::ReflectionTestParam) == sizeof(OriGine::ReflectionTestParam), "ReflectionTestParam size self-check");
+static_assert(sizeof(OriGine::ReflectionTestPlain) == sizeof(OriGine::ReflectionTestPlain), "ReflectionTestPlain size self-check");
+static_assert(sizeof(OriGine::ReflectionTestNestedComponent) == sizeof(OriGine::ReflectionTestNestedComponent), "ReflectionTestNestedComponent size self-check");
+
+// 入れ子フィールドの型整合性チェック(トークン一致 vs 実際のFieldUnwrap<...>::Type)。
+static_assert(std::is_same_v<OriGine::FieldUnwrap<decltype(OriGine::ReflectionTestNestedComponent::paramData)>::Type, OriGine::ReflectionTestParam>, "ReflectionTestNestedComponent::paramData は入れ子構造体として判定されたが、実際の中身の型が一致しない");
+static_assert(std::is_same_v<OriGine::FieldUnwrap<decltype(OriGine::ReflectionTestNestedComponent::plain)>::Type, OriGine::ReflectionTestPlain>, "ReflectionTestNestedComponent::plain は入れ子構造体として判定されたが、実際の中身の型が一致しない");
 
 // コンポーネント用の TypeDesc 表(型IDを添字にしたコンポーネント表へ登録する対象)。
 TypeDesc g_componentTypes[] = {
@@ -183,20 +206,22 @@ TypeDesc g_componentTypes[] = {
     { "PointLight", 24u, 8u, static_cast<uint32_t>(sizeof(OriGine::PointLight)), kInvalidComponentTypeId },
     { "SpotLight", 32u, 11u, static_cast<uint32_t>(sizeof(OriGine::SpotLight)), kInvalidComponentTypeId },
     { "TextComponent", 43u, 14u, static_cast<uint32_t>(sizeof(OriGine::TextComponent)), kInvalidComponentTypeId },
+    { "ReflectionTestNestedComponent", 60u, 3u, static_cast<uint32_t>(sizeof(OriGine::ReflectionTestNestedComponent)), kInvalidComponentTypeId },
 };
 
 // 入れ子構造体(ORIGINE_STRUCT())専用の TypeDesc 表。typeId_は常にkInvalidComponentTypeId
 // (コンポーネントではないため型IDを持たない)。ここでの並び順が
 // FieldDesc::nestedTypeIndex_(GetNestedTypeTable()への添字)の意味を決める。
 const TypeDesc g_structTypes[] = {
-    { "", 0u, 0u, 0u, kInvalidComponentTypeId }, // 対象に入れ子構造体が無いための空要素(サイズ0配列を避ける)
+    { "ReflectionTestParam", 57u, 2u, static_cast<uint32_t>(sizeof(OriGine::ReflectionTestParam)), kInvalidComponentTypeId },
+    { "ReflectionTestPlain", 59u, 1u, static_cast<uint32_t>(sizeof(OriGine::ReflectionTestPlain)), kInvalidComponentTypeId },
 };
 
 } // namespace
 
 void RegisterGeneratedComponentDescriptors() {
     RegisterFieldTable(kFields, static_cast<uint32_t>(sizeof(kFields) / sizeof(kFields[0])));
-    RegisterNestedTypeTable(g_structTypes, 0u);
+    RegisterNestedTypeTable(g_structTypes, 2u);
     g_componentTypes[0].typeId_ = GetComponentTypeId<OriGine::Transform>();
     RegisterTypeDescriptor(g_componentTypes[0].typeId_, &g_componentTypes[0]);
     g_componentTypes[1].typeId_ = GetComponentTypeId<OriGine::Transform2d>();
@@ -211,6 +236,8 @@ void RegisterGeneratedComponentDescriptors() {
     RegisterTypeDescriptor(g_componentTypes[5].typeId_, &g_componentTypes[5]);
     g_componentTypes[6].typeId_ = GetComponentTypeId<OriGine::TextComponent>();
     RegisterTypeDescriptor(g_componentTypes[6].typeId_, &g_componentTypes[6]);
+    g_componentTypes[7].typeId_ = GetComponentTypeId<OriGine::ReflectionTestNestedComponent>();
+    RegisterTypeDescriptor(g_componentTypes[7].typeId_, &g_componentTypes[7]);
 }
 
 } // namespace OriGine

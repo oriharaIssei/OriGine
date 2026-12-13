@@ -18,6 +18,7 @@
 #include "component/material/light/PointLight.h"
 #include "component/material/light/SpotLight.h"
 #include "component/text/TextComponent.h"
+#include "test/ReflectionTestTypes.h"
 
 /// math
 #include "math/Matrix3x3.h"
@@ -264,6 +265,182 @@ const FieldDesc* FindFieldByName(const TypeDesc& _desc, const char* _name) {
     return nullptr;
 }
 
+/// <summary>
+/// 入れ子構造体(ORIGINE_STRUCT())専用テーブルは ComponentTypeId を持たないため、
+/// GetTypeDescriptor(typeId) では引けない。名前で舐めて探す(登録数は数個なので線形探索で十分)。
+/// </summary>
+const TypeDesc* FindNestedTypeDescByName(const char* _name) {
+    const TypeDesc* table = GetNestedTypeTable();
+    uint32_t count         = GetNestedTypeTableCount();
+    for (uint32_t i = 0; i < count; ++i) {
+        if (std::string(table[i].typeName_) == _name) {
+            return &table[i];
+        }
+    }
+    return nullptr;
+}
+
+/// <summary>
+/// ケース4: 入れ子構造体(ReflectionTestParam / ReflectionTestPlain)専用の TypeDesc が正しく登録されて
+/// いること・フィールド数と型タグが期待どおりであることを確認する(型ディスクリプタに
+/// 入れ子構造体を追加したタスクの検証手順3番)。対象は test/ReflectionTestTypes.h のテスト専用型。
+/// </summary>
+TestCaseResult NestedStructDescriptor() {
+    TestCaseResult result;
+    result.passed = true;
+
+    const TypeDesc* param = FindNestedTypeDescByName("ReflectionTestParam");
+    if (!param) {
+        result.passed = false;
+        result.diagnosticLines.push_back("[FAIL] ReflectionTestParam: 入れ子構造体専用テーブルに見つからない");
+    } else {
+        bool sizeOk  = param->typeSize_ == static_cast<uint32_t>(sizeof(ReflectionTestParam));
+        bool countOk = param->fieldCount_ == 2; // width, color
+        result.passed &= sizeOk && countOk;
+        result.diagnosticLines.push_back(std::format(
+            "[{}] ReflectionTestParam fields={} (expected 2) sizeof={} (desc={})",
+            (sizeOk && countOk) ? "ok  " : "FAIL", param->fieldCount_, sizeof(ReflectionTestParam), param->typeSize_));
+
+        const FieldDesc* width = FindFieldByName(*param, "width");
+        const FieldDesc* color = FindFieldByName(*param, "color");
+        bool tagOk = width && color && width->typeTag_ == kFieldTagOf<float> && color->typeTag_ == kFieldTagOf<Vec4f>;
+        result.passed &= tagOk;
+        result.diagnosticLines.push_back(std::format("[{}] ReflectionTestParam のフィールド型タグが期待どおり", tagOk ? "ok  " : "FAIL"));
+    }
+
+    const TypeDesc* plain = FindNestedTypeDescByName("ReflectionTestPlain");
+    if (!plain) {
+        result.passed = false;
+        result.diagnosticLines.push_back("[FAIL] ReflectionTestPlain: 入れ子構造体専用テーブルに見つからない");
+    } else {
+        bool sizeOk  = plain->typeSize_ == static_cast<uint32_t>(sizeof(ReflectionTestPlain));
+        bool countOk = plain->fieldCount_ == 1; // size
+        result.passed &= sizeOk && countOk;
+        result.diagnosticLines.push_back(std::format(
+            "[{}] ReflectionTestPlain fields={} (expected 1) sizeof={} (desc={})",
+            (sizeOk && countOk) ? "ok  " : "FAIL", plain->fieldCount_, sizeof(ReflectionTestPlain), plain->typeSize_));
+
+        const FieldDesc* size = FindFieldByName(*plain, "size");
+        bool tagOk = size && size->typeTag_ == kFieldTagOf<Vec2f>;
+        result.passed &= tagOk;
+        result.diagnosticLines.push_back(std::format("[{}] ReflectionTestPlain::size の型タグが期待どおり", tagOk ? "ok  " : "FAIL"));
+    }
+
+    return result;
+}
+
+/// <summary>
+/// ケース5: 入れ子フィールドのオフセット計算の正解照合。ReflectionTestNestedComponent をスタックに1つ作り
+/// (IConstantBuffer の CreateBuffer は呼ばない。GPUデバイス不要)、ディスクリプタ(FieldDesc::offset_ を辿って
+/// 入れ子TypeDescへ入り、さらにそのFieldDesc::offset_ を辿る)経由で計算したアドレスが、実際のC++メンバの
+/// アドレスと一致することを確認する。paramData(IConstantBuffer 越し)は FieldUnwrap&lt;IConstantBuffer&lt;X&gt;&gt; の
+/// オフセット計算が正しいことの正解オラクル、plain(直接メンバ)は FieldUnwrap の既定(オフセット0)の確認になる。
+/// </summary>
+TestCaseResult NestedFieldOffsetOracle() {
+    TestCaseResult result;
+    result.passed = true;
+
+    ReflectionTestNestedComponent comp;
+
+    const TypeDesc* compDesc = GetTypeDescriptor(GetComponentTypeId<ReflectionTestNestedComponent>());
+    if (!compDesc) {
+        result.passed = false;
+        result.diagnosticLines.push_back("[FAIL] ReflectionTestNestedComponent の TypeDesc が見つからない");
+        return result;
+    }
+
+    // 入れ子フィールド1つ分の確認。_actualBase は「実データの先頭」の実アドレス(IConstantBuffer なら openData_)
+    auto checkNested = [&](const char* _fieldName, const void* _actualBase,
+                           const char* _innerName, const void* _actualInner) {
+        const FieldDesc* field = FindFieldByName(*compDesc, _fieldName);
+        if (!field) {
+            result.passed = false;
+            result.diagnosticLines.push_back(std::format("[FAIL] ReflectionTestNestedComponent::{} の FieldDesc が見つからない", _fieldName));
+            return;
+        }
+        const std::byte* base = reinterpret_cast<const std::byte*>(&comp);
+        const void* dataPtr   = base + field->offset_; // FieldUnwrap込みで実データの先頭を指すはず
+
+        bool baseOk = (dataPtr == _actualBase);
+        result.passed &= baseOk;
+        result.diagnosticLines.push_back(std::format(
+            "[{}] ReflectionTestNestedComponent::{} の offset_ が実データの先頭アドレスと一致", baseOk ? "ok  " : "FAIL", _fieldName));
+
+        const TypeDesc* nestedTable = GetNestedTypeTable();
+        uint32_t nestedCount         = GetNestedTypeTableCount();
+        if (field->nestedTypeIndex_ >= nestedCount) {
+            result.passed = false;
+            result.diagnosticLines.push_back(std::format("[FAIL] {} の nestedTypeIndex_ が範囲外", _fieldName));
+            return;
+        }
+        const TypeDesc& nestedDesc  = nestedTable[field->nestedTypeIndex_];
+        const std::byte* nestedBase = reinterpret_cast<const std::byte*>(dataPtr);
+
+        const FieldDesc* inner = FindFieldByName(nestedDesc, _innerName);
+        bool innerOk           = inner && (nestedBase + inner->offset_ == reinterpret_cast<const std::byte*>(_actualInner));
+        result.passed &= innerOk;
+        result.diagnosticLines.push_back(std::format("[{}] {}::{} のアドレスが一致", innerOk ? "ok  " : "FAIL", nestedDesc.typeName_, _innerName));
+    };
+
+    checkNested("paramData", &comp.paramData.openData_, "width", &comp.paramData.openData_.width);
+    checkNested("paramData", &comp.paramData.openData_, "color", &comp.paramData.openData_.color);
+    checkNested("plain", &comp.plain, "size", &comp.plain.size);
+
+    return result;
+}
+
+/// <summary>
+/// ケース6: 入れ子構造体用ストラテジー(FieldStrategy&lt;NestedStructTag&gt;)のSave/Load往復確認。
+/// ReflectionTestNestedComponent::paramData を対象に、Saveすると入れ子オブジェクト({"width":...,
+/// "color":[...]})になること、Loadで元の値がそのまま復元できることを見る。
+/// </summary>
+TestCaseResult NestedStrategyRoundTrip() {
+    TestCaseResult result;
+    result.passed = true;
+
+    const TypeDesc* compDesc        = GetTypeDescriptor(GetComponentTypeId<ReflectionTestNestedComponent>());
+    const FieldDesc* paramDataField = compDesc ? FindFieldByName(*compDesc, "paramData") : nullptr;
+    if (!paramDataField) {
+        result.passed = false;
+        result.diagnosticLines.push_back("[FAIL] ReflectionTestNestedComponent::paramData の FieldDesc が見つからない");
+        return result;
+    }
+
+    const IFieldStrategy* strategy = GetFieldStrategy(paramDataField->typeTag_);
+    if (!strategy) {
+        result.passed = false;
+        result.diagnosticLines.push_back(std::format("[FAIL] GetFieldStrategy(tag={}) が nullptr", paramDataField->typeTag_));
+        return result;
+    }
+
+    ReflectionTestNestedComponent src;
+    src.paramData.openData_.width = 1.25f;
+    src.paramData.openData_.color = Vec4f(0.1f, 0.2f, 0.3f, 0.4f);
+
+    nlohmann::json j;
+    strategy->Save(j, *paramDataField, &src.paramData.openData_);
+
+    bool isNestedObject = j.contains(paramDataField->jsonKey_) && j.at(paramDataField->jsonKey_).is_object();
+    result.passed &= isNestedObject;
+    result.diagnosticLines.push_back(std::format("[{}] Save結果がキー'{}'の入れ子オブジェクトになっている",
+        isNestedObject ? "ok  " : "FAIL", paramDataField->jsonKey_));
+
+    if (!isNestedObject) {
+        return result;
+    }
+
+    ReflectionTestNestedComponent dst; // 既定値(src とは異なる)から始める
+    strategy->Load(j.at(paramDataField->jsonKey_), *paramDataField, &dst.paramData.openData_);
+
+    bool widthOk = (dst.paramData.openData_.width == src.paramData.openData_.width);
+    bool colorOk = (dst.paramData.openData_.color == src.paramData.openData_.color);
+    result.passed &= widthOk && colorOk;
+    result.diagnosticLines.push_back(std::format("[{}] Load後にwidthが往復して一致", widthOk ? "ok  " : "FAIL"));
+    result.diagnosticLines.push_back(std::format("[{}] Load後にcolorが往復して一致", colorOk ? "ok  " : "FAIL"));
+
+    return result;
+}
+
 /// <summary>_desc から _fieldName を探し、no_save/read_only のビットが期待どおりかを見る。</summary>
 void CheckFieldFlags(const TypeDesc* _desc, const char* _typeLabel, const char* _fieldName,
     bool _expectNoSave, bool _expectReadOnly, TestCaseResult& _result) {
@@ -299,6 +476,9 @@ void CheckFieldFlags(const TypeDesc* _desc, const char* _typeLabel, const char* 
 TestCaseResult FieldFlagClassification() {
     TestCaseResult result;
     result.passed = true;
+
+    // no_saveのみ(read_onlyではない) = 保存しないが編集は可能。入れ子の中身を編集させるための核心。
+    CheckFieldFlags(GetTypeDescriptor(GetComponentTypeId<ReflectionTestNestedComponent>()), "ReflectionTestNestedComponent", "paramData", true, false, result);
 
     // no_save かつ read_only = システムが実行時に書き換えるランタイム状態。
     const TypeDesc* textDesc = GetTypeDescriptor(GetComponentTypeId<TextComponent>());
@@ -374,6 +554,9 @@ std::vector<TestCaseEntry> MakeDescriptorTestCases() {
         {"DescriptorTableShape", DescriptorTableShape},
         {"DescriptorPerTypeConsistency", DescriptorPerTypeConsistency},
         {"FieldStrategyRoundTrip", FieldStrategyRoundTrip},
+        {"NestedStructDescriptor", NestedStructDescriptor},
+        {"NestedFieldOffsetOracle", NestedFieldOffsetOracle},
+        {"NestedStrategyRoundTrip", NestedStrategyRoundTrip},
         {"FieldFlagClassification", FieldFlagClassification},
         {"EngineEditorComponentRegistration", EngineEditorComponentRegistration},
     };
