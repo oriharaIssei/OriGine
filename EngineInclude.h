@@ -52,33 +52,18 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #include "system/initialize/RegisterWindowResizeEvent.h"
 #include "system/initialize/ResolveEntityReferences.h"
 
-#include "system/transition/EffectAutoDestroySystem.h"
 
 #include "system/movement/MoveSystemByRigidBody.h"
-#include "system/movement/SubSceneUpdate.h"
 
 #include "system/collision/CollisionCheckSystem.h"
 #include "system/collision/CollisionPushBackSystem.h"
-#include "system/collision/CollisionTriggeredSceneTransition.h"
 
-#include "system/effect/CameraActionSystem.h"
-#include "system/effect/DissolveAnimationSystem.h"
-#include "system/effect/EntitySpawnerWorkSystem.h"
 #include "system/effect/GpuParticleEmitterWorkSystem.h"
 #include "system/effect/LightTransformSyncSystem.h"
-#include "system/effect/MaterialAnimationWorkSystem.h"
-#include "system/effect/MaterialEffect.h"
 #include "system/effect/ParticleSystemWorkSystem.h"
-#include "system/effect/PrimitiveNodeAnimationWorkSystem.h"
-#include "system/effect/ScaleDeformSystem.h"
 #include "system/effect/SkinningAnimationSystem.h"
-#include "system/effect/SpriteAnimationSystem.h"
-#include "system/effect/TransformAnimationWorkSystem.h"
-#include "system/effect/TransformRateAnimationWorkSystem.h"
 
-#include "system/render/BackGroundSpriteRenderSystem.h"
 #include "system/render/ColliderRenderingSystem.h"
-#include "system/render/EmitterShapeRenderingSystem.h"
 #include "system/render/GpuParticleRenderSystem.h"
 #include "system/render/LightDebugRenderingSystem.h"
 #include "system/render/LineRenderSystem.h"
@@ -88,25 +73,12 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #include "system/render/SkinningMeshRenderSystem.h"
 #include "system/render/SkyboxRender.h"
 #include "system/render/SpriteRenderSystem.h"
-#include "system/render/TextBoundsRenderSystem.h"
 #include "system/render/TexturedMeshRenderSystem.h"
 #include "system/render/VelocityRenderingSystem.h"
 
 #include "system/text/TextRenderSystem.h"
 #include "system/text/TextLayoutSystem.h"
-#include "system/text/TextStreamSystem.h"
 
-#include "system/postRender/DissolveEffect.h"
-#include "system/postRender/DistortionEffect.h"
-#include "system/postRender/GradationEffect.h"
-#include "system/postRender/GrayscaleEffect.h"
-#include "system/postRender/OutlineRenderSystem.h"
-#include "system/postRender/RadialBlurEffect.h"
-#include "system/postRender/RandomEffect.h"
-#include "system/postRender/SmoothingEffect.h"
-#include "system/postRender/SpeedlineEffect.h"
-#include "system/postRender/SubSceneRender.h"
-#include "system/postRender/VignetteEffect.h"
 #endif // ENGINE_SYSTEMS
 
 #ifdef ENGINE_COMPONENTS
