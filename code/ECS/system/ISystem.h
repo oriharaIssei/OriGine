@@ -60,21 +60,13 @@ namespace OriGine {
 		/// </summary>
 		virtual void Edit();
 
-		/// <summary>
-		/// 無効Entityの削除処理
-		/// </summary>
-		void EraseDeadEntity();
-
 	public:
 		/// <summary>
-		/// Run() から呼ばれる処理
+		/// Run() から呼ばれる処理。
+		/// 対象 Entity は登録(entities_)ではなく持っているコンポーネントで決まる(QuerySystem / QueryDetail::ForEachRow)ので、
+		/// 基底は何もしない
 		/// </summary>
-		virtual void Update();
-		/// <summary>
-		/// 更新処理 (Entity単位)
-		/// </summary>
-		/// <param name="_handle">対象のエンティティハンドル</param>
-		virtual void UpdateEntity([[maybe_unused]] const EntityHandle& _handle){}
+		virtual void Update(){}
 
 		//==========================================
 		// ECS Accessors (Handle based)
@@ -163,6 +155,11 @@ namespace OriGine {
 		bool AddComponentById(const EntityHandle& _entity,ComponentTypeId _typeId);
 
 	protected:
+		/// <summary>
+		/// 旧: システムへの明示登録の一覧。どのシステムももう読まない(対象はコンポーネントで決まる)。
+		/// エディタの「+ System」UI が AddEntity / RemoveEntity で書き込み、Edit() が表示するためだけに残っている。
+		/// エディタ側の整理とあわせて削除する
+		/// </summary>
 		std::vector<EntityHandle> entities_;
 
 	#ifndef _RELEASE

@@ -52,7 +52,6 @@ namespace OriGine {
 	/// 理由: Entity ごとに virtual UpdateEntity を呼ぶとホットループに間接呼び出しが入り、本体がインライン展開されない。
 	/// CRTP にすれば UpdateEntity は静的に解決され、Chunk 走査のループへインライン展開できる。
 	/// 対象 Entity は Ts を持つかどうかだけで決まり、entities_ / AddEntity の登録には依存しない。
-	/// 派生の UpdateEntity(EntityId, Ts&...) は ISystem::UpdateEntity(const EntityHandle&) を名前隠しする(オーバーロードにならない)。
 	///
 	/// Update 中に構造変更(Add/RemoveComponent, Create/DeleteEntity)をしてはいけない。Chunk が動き、走査中の参照が壊れる。
 	/// </summary>

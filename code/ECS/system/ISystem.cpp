@@ -21,16 +21,6 @@
 namespace OriGine {
 
 /// <summary>
-/// 無効なエンティティの除外
-/// </summary>
-void ISystem::EraseDeadEntity() {
-    ::std::erase_if(entities_, [&entityRepository = this->entityRepository_](const EntityHandle& _handle) {
-        Entity* entity = entityRepository->GetEntity(_handle);
-        return !_handle.IsValid() || !entity || !entity->IsAlive();
-    });
-}
-
-/// <summary>
 /// エンティティの取得
 /// </summary>
 /// <param name="_handle">対象のハンドル</param>
@@ -133,21 +123,6 @@ void ISystem::Run() {
     // 計測終了
     deltaTimer_.Update();
 #endif
-}
-
-/// <summary>
-/// システムの基本更新処理
-/// </summary>
-void ISystem::Update() {
-    if (entities_.empty()) {
-        return;
-    }
-
-    EraseDeadEntity();
-
-    for (auto& entityID : entities_) {
-        UpdateEntity(entityID);
-    }
 }
 
 /// <summary>

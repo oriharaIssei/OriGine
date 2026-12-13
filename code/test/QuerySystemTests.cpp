@@ -26,7 +26,7 @@ void Check(TestCaseResult& _r, bool _ok, const std::string& _what) {
 }
 
 /// <summary>
-/// 派生側の書き方の確認用(ORIGINE_API 付きの派生が C4275 などを出さないこと、UpdateEntity の名前隠しが通ることを
+/// 派生側の書き方の確認用(ORIGINE_API 付きの派生が C4275 などを出さないこと、UpdateEntity(EntityId, ...) の書き方が通ることを
 /// コンパイルで見る)。Scene なしでは Update を走らせられないので、ここでは構築するだけ
 /// </summary>
 class ORIGINE_API SampleQuerySystem : public QuerySystem<SampleQuerySystem, Transform, Rigidbody> {
