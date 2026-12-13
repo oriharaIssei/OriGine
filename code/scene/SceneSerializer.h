@@ -88,7 +88,6 @@ private:
 
     static void LoadSystems(Scene* _scene, const nlohmann::json& _systemsJson, const nlohmann::json& _catActivityJson);
     static void LoadEntities(Scene* _scene, const nlohmann::json& _entitiesJson, HandleAssignMode _handleMode);
-    static void LoadEntitySystems(Scene* _scene, const EntityHandle& _entity, const nlohmann::json& _systemsJson);
 
     /// <summary>
     /// 2段階で読む: 先に全型の mask を確定して Archetype へ1回で入れ(型ごとに逐次追加すると Archetype 間の移動が型の数だけ起きる)、

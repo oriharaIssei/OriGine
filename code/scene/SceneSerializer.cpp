@@ -83,20 +83,6 @@ nlohmann::json SceneSerializer::CreateEntityJsonFromEntity(const Scene* _scene, 
     entityData["Handle"]   = handle;
     entityData["isUnique"] = _entity->IsUnique();
 
-    // エンティティが所属している全システムを探索・記録
-    entityData["Systems"]    = nlohmann::json::array();
-    auto& systemsJson        = entityData["Systems"];
-    const auto& sceneSystems = _scene->systemRunner_->GetSystems();
-    for (const auto& [systemName, system] : sceneSystems) {
-        if (!system) {
-            LOG_WARN("System not found: {}", systemName);
-            continue;
-        }
-        if (system->HasEntity(handle)) {
-            systemsJson.push_back({{"SystemCategory", system->GetCategory()}, {"SystemName", systemName}});
-        }
-    }
-
     // Archetype の mask を型ID昇順に辿る(出力順を決定的にするため)。
     // JSON に載るのは型名であって実行時の型IDではない(採番は実行順で決まるのでファイルへ書かない)。
     // 保存形式は {型名: {...}}。旧形式の {型名: [{...}, ...]} は読み込み側(LoadEntityComponents)が受け付ける。
@@ -141,10 +127,7 @@ void SceneSerializer::BuildSceneFromJson(Scene* _scene, const nlohmann::json& _d
         return;
     }
 
-    // Systems を Entities より先にロードする必要がある。
-    // LoadEntitySystems は「そのエンティティがどのシステムに所属するか」を
-    // SystemRunner に既に登録済みのシステムから検索して紐付けるため、
-    // 先にシステム自体が登録されていないと紐付け先が見つからない
+    // 旧形式の Entity ごとの "Systems"(システムへの所属リスト)は読み捨てる。所属はコンポーネントで決まる
     if (_data.contains("Systems") && _data.contains("CategoryActivity")) {
         LoadSystems(_scene, _data["Systems"], _data["CategoryActivity"]);
     }
@@ -181,7 +164,6 @@ Entity* SceneSerializer::BuildEntity(Scene* _scene, const nlohmann::json& _rawEn
     handle         = _scene->entityRepository_->CreateEntity(handle, name, isUnique);
     Entity* entity = _scene->entityRepository_->GetEntity(handle);
 
-    LoadEntitySystems(_scene, handle, _entityJson["Systems"]);
     LoadEntityComponents(_scene, handle, _entityJson["Components"]);
     if (const auto childrenItr = _entityJson.find("Children"); childrenItr != _entityJson.end()) {
         LoadChildren(_scene, handle, *childrenItr, _handleMode);
@@ -252,7 +234,6 @@ nlohmann::json MakeLegacyMaterialChildJson(const std::string& _handleString, nlo
     child["Name"]       = "Material";
     child["Handle"]     = {{"uuid", _handleString}};
     child["isUnique"]   = false;
-    child["Systems"]    = nlohmann::json::array();
     child["Components"] = {{"Material", std::move(_materialJson)}};
     return child;
 }
@@ -352,14 +333,13 @@ nlohmann::json SceneSerializer::NormalizeLegacyEntityJson(const nlohmann::json& 
         }
     }
 
-    // --- SpriteRenderer の2個目以降 -> 同じ Systems を持つ子 Entity ---
+    // --- SpriteRenderer の2個目以降 -> 子 Entity ---
     if (auto itr = components.find("SpriteRenderer"); itr != components.end() && itr->is_array()) {
         nlohmann::json sprites = *itr;
         for (size_t i = 1; i < sprites.size(); ++i) {
             nlohmann::json child;
             child["Name"]       = result.value("Name", std::string("Sprite"));
             child["isUnique"]   = false;
-            child["Systems"]    = result.contains("Systems") ? result["Systems"] : nlohmann::json::array();
             child["Components"] = {{"SpriteRenderer", sprites[i]}};
             children.push_back(std::move(child));
         }
@@ -446,17 +426,6 @@ void SceneSerializer::LoadSystems(Scene* _scene, const nlohmann::json& _systemsJ
 void SceneSerializer::LoadEntities(Scene* _scene, const nlohmann::json& _entitiesJson, HandleAssignMode _handleMode) {
     for (auto& entityJson : _entitiesJson) {
         BuildEntity(_scene, entityJson, _handleMode);
-    }
-}
-
-void SceneSerializer::LoadEntitySystems(Scene* _scene, const EntityHandle& _entity, const nlohmann::json& _systemsJson) {
-    auto& systems = _scene->systemRunner_->GetSystemsRef();
-    for (auto& sys : _systemsJson) {
-        std::string systemName = sys["SystemName"];
-        auto* system           = systems[systemName].get();
-        if (system) {
-            system->AddEntity(_entity);
-        }
     }
 }
 

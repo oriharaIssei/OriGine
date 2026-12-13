@@ -290,18 +290,17 @@ TestCaseResult LegacyJson_ConvertsToArraysAndChildren() {
         nlohmann::json again = SceneSerializer::NormalizeLegacyEntityJson(converted);
         Check(r, again == converted, "[json] converting an already-current entity is a no-op");
     }
-    // SpriteRenderer の2個目以降は、同じ Systems を持つ子 Entity になる
+    // SpriteRenderer の2個目以降は子 Entity になる
     {
         nlohmann::json e;
         e["Name"]       = "LegacySprites";
         e["isUnique"]   = false;
-        e["Systems"]    = nlohmann::json::array({{{"SystemCategory", 0}, {"SystemName", "SpriteRenderSystem"}}});
+        e["Systems"]    = nlohmann::json::array({{{"SystemCategory", 0}, {"SystemName", "SpriteRenderSystem"}}}); // 旧形式。読み捨てられる
         e["Components"] = {{"SpriteRenderer", nlohmann::json::array({{{"tag", 0}}, {{"tag", 1}}, {{"tag", 2}}})}};
         nlohmann::json converted = SceneSerializer::NormalizeLegacyEntityJson(e);
         Check(r, converted["Components"]["SpriteRenderer"].is_object() && converted["Components"]["SpriteRenderer"]["tag"] == 0, "[json] first SpriteRenderer stays on the entity");
-        Check(r, converted["Children"].size() == 2 && converted["Children"][1]["Components"]["SpriteRenderer"]["tag"] == 2
-                     && converted["Children"][0]["Systems"] == e["Systems"],
-            "[json] extra SpriteRenderers become children with the same Systems");
+        Check(r, converted["Children"].size() == 2 && converted["Children"][1]["Components"]["SpriteRenderer"]["tag"] == 2,
+            "[json] extra SpriteRenderers become children");
     }
 
     // --- Scene に読み込む(ファイル名は空にして、モデルの読み込みを避ける) ---
