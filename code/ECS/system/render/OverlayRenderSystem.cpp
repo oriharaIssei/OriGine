@@ -1,5 +1,7 @@
 #include "OverlayRenderSystem.h"
 
+#include "logger/Logger.h"
+
 using namespace OriGine;
 
 /// <summary>
@@ -11,6 +13,17 @@ OverlayRenderSystem::OverlayRenderSystem() : TexturedMeshRenderSystemWithoutRayt
 /// デストラクタ
 /// </summary>
 OverlayRenderSystem::~OverlayRenderSystem() {}
+
+/// <summary>
+/// 何も登録しない(理由はヘッダ参照)。無効であることに気づけるよう、初回だけ警告を出す
+/// </summary>
+void OverlayRenderSystem::DispatchRenderers() {
+    static bool warned = false;
+    if (!warned) {
+        warned = true;
+        LOG_WARN("OverlayRenderSystem: no component distinguishes overlay targets since entities_ was removed. Nothing is drawn.");
+    }
+}
 
 /// <summary>
 /// パイプラインステートオブジェクト（PSO）を作成する

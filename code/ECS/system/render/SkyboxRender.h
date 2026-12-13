@@ -49,8 +49,7 @@ protected:
     /// <summary>
     /// 描画する物を登録
     /// </summary>
-    /// <param name="_entity">対象のエンティティハンドル</param>
-    void DispatchRenderer(const EntityHandle& _entity) override;
+    void DispatchRenderers() override;
 
     /// <summary>
     /// BlendModeごとに描画を行う

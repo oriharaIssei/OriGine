@@ -21,23 +21,13 @@ void BasePostRenderingSystem::Initialize() {
 /// 更新処理
 /// </summary>
 void BasePostRenderingSystem::Update() {
-    // 有効判定
-    if (entities_.empty()) {
-        return;
-    }
-
-    // 無効エンティティの削除
-    EraseDeadEntity();
-
     // renderTargetがnullなら sceneのsceneViewをセットする
     if (renderTarget_ == nullptr) {
         renderTarget_ = GetScene()->GetSceneView();
     }
 
     // コンポーネントの登録
-    for (auto entityID : entities_) {
-        DispatchComponent(entityID);
-    }
+    DispatchComponents();
 
     // ポストレンダリングスキップ判定
     if (ShouldSkipPostRender()) {

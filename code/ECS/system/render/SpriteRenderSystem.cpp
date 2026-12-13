@@ -116,22 +116,16 @@ void SpriteRenderSystem::Rendering() {
 }
 
 /// <summary>
-/// エンティティのスプライトレンダラーを登録する
+/// SpriteRenderer を持つ全 Entity のスプライトレンダラーを登録する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void SpriteRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto renderers = ToComponentSpan(GetComponent<SpriteRenderer>(_entity));
-
-    if (renderers.empty()) {
-        return;
-    }
-    for (auto& renderer : renderers) {
-        if (!renderer.IsRender()) {
-            continue;
+void SpriteRenderSystem::DispatchRenderers() {
+    QueryDetail::ForEachRow<SpriteRenderer>(*GetComponentRepository(), [this](EntityId _id, SpriteRenderer& _renderer) {
+        if (!_renderer.IsRender()) {
+            return;
         }
 
-        rendererHandles_.push_back({renderer.GetRenderPriority(), _entity}); // ComponentHandle 廃止: Entity で引く(1 Entity 1個)
-    }
+        rendererHandles_.push_back({_renderer.GetRenderPriority(), GetEntityHandle(_id)}); // ComponentHandle 廃止: Entity で引く(1 Entity 1個)
+    });
 }
 
 /// <summary>

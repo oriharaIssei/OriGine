@@ -57,26 +57,20 @@ void LineRenderSystem::StartRender() {
 }
 
 /// <summary>
-/// エンティティのラインレンダラーを登録し、トランスフォームを更新する
+/// LineRenderer を持つ全 Entity のラインレンダラーを登録し、トランスフォームを更新する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void LineRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto renderers = ToComponentSpan(GetComponent<LineRenderer>(_entity));
-    if (renderers.empty()) {
-        return;
-    }
-
-    for (auto& renderer : renderers) {
+void LineRenderSystem::DispatchRenderers() {
+    QueryDetail::ForEachRow<LineRenderer>(*GetComponentRepository(), [this](EntityId _id, LineRenderer& _renderer) {
         // 描画フラグが立っていないならスキップ
-        if (!renderer.IsRender()) {
-            continue;
+        if (!_renderer.IsRender()) {
+            return;
         }
         ///==============================
         /// Transformの更新
         ///==============================
-        Transform* entityTransform_ = GetComponent<Transform>(_entity);
-        for (int32_t i = 0; i < renderer.GetMeshGroupSize(); ++i) {
-            auto& transform = renderer.GetTransformBuff();
+        Transform* entityTransform_ = GetComponent<Transform>(GetEntityRef(_id));
+        for (int32_t i = 0; i < _renderer.GetMeshGroupSize(); ++i) {
+            auto& transform = _renderer.GetTransformBuff();
             if (transform->parent == nullptr) {
                 transform->parent = entityTransform_;
             }
@@ -84,10 +78,10 @@ void LineRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
             transform.ConvertToBuffer();
         }
         // BlendMode を 適応
-        BlendMode rendererBlend = renderer.GetCurrentBlend();
+        BlendMode rendererBlend = _renderer.GetCurrentBlend();
 
-        activeLineRenderersByBlendMode_[static_cast<size_t>(rendererBlend)].push_back(&renderer);
-    }
+        activeLineRenderersByBlendMode_[static_cast<size_t>(rendererBlend)].push_back(&_renderer);
+    });
 }
 
 /// <summary>

@@ -146,37 +146,24 @@ void ParticleRenderSystem::CreatePSO() {
 }
 
 /// <summary>
-/// エンティティのエミッターを登録する
+/// ParticleSystem を持つ全 Entity のエミッターを登録する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void ParticleRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    // 有効なEmitterなら登録する
-    // 無効ならreturn
-    if (!_entity.IsValid()) {
-        return;
-    }
-
-    Transform* transform           = GetComponent<Transform>(_entity);
-    auto emitters = ToComponentSpan(GetComponent<ParticleSystem>(_entity));
-
-    if (emitters.empty()) {
-        return;
-    }
-
-    for (auto& emitter : emitters) {
-        if (!emitter.IsActive() || emitter.ParticleIsEmpty()) {
+void ParticleRenderSystem::DispatchRenderers() {
+    QueryDetail::ForEachRow<ParticleSystem>(*GetComponentRepository(), [this](EntityId _id, ParticleSystem& _emitter) {
+        // 有効なEmitterなら登録する
+        if (!_emitter.IsActive() || _emitter.ParticleIsEmpty()) {
             return;
         }
 
-        // 親が設定されていなければ_entityがもつTransformを設定する
-        if (!emitter.GetParent()) {
-            emitter.SetParent(transform);
+        // 親が設定されていなければ Entity がもつTransformを設定する
+        if (!_emitter.GetParent()) {
+            _emitter.SetParent(GetComponent<Transform>(GetEntityRef(_id)));
         }
 
-        BlendMode blend    = emitter.GetBlendMode();
+        BlendMode blend    = _emitter.GetBlendMode();
         int32_t blendIndex = static_cast<int32_t>(blend);
-        activeEmittersByBlendMode_[blendIndex].push_back(&emitter);
-    }
+        activeEmittersByBlendMode_[blendIndex].push_back(&_emitter);
+    });
 }
 
 /// <summary>

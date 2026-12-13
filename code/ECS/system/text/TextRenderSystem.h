@@ -55,10 +55,9 @@ protected:
 	/// </summary>
 	void Rendering() override;
 	/// <summary>
-	/// 描画対象コンポーネントの割り当て
+	/// 描画対象コンポーネントの割り当て(TextComponent を持つ全 Entity)
 	/// </summary>
-	/// <param name="_entity">エンティティハンドル</param>
-	void DispatchRenderer(const EntityHandle& _entity) override;
+	void DispatchRenderers() override;
 	/// <summary>
 	/// レンダリングをスキップするかどうか
 	/// </summary>

@@ -43,31 +43,27 @@ void SkinningMeshRenderSystem::Initialize() {
 }
 
 /// <summary>
-/// エンティティのレンダラーを登録する
+/// SkinningAnimationComponent を持つ全 Entity のレンダラーを登録する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void SkinningMeshRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto skinningAnimationComponents = ToComponentSpan(GetComponent<SkinningAnimationComponent>(_entity));
-    if (skinningAnimationComponents.empty()) {
-        return;
-    }
-    auto* entityTransform = GetComponent<Transform>(_entity);
+void SkinningMeshRenderSystem::DispatchRenderers() {
+    QueryDetail::ForEachRow<SkinningAnimationComponent>(*GetComponentRepository(), [this](EntityId _id, SkinningAnimationComponent& _skinningAnimation) {
+        const EntityRef entityRef = GetEntityRef(_id);
+        auto* entityTransform     = GetComponent<Transform>(entityRef);
 
-    for (auto& skinningAnimation : skinningAnimationComponents) {
-        ModelMeshRenderer* renderer = GetComponent<ModelMeshRenderer>(_entity);
+        ModelMeshRenderer* renderer = GetComponent<ModelMeshRenderer>(entityRef);
         if (renderer == nullptr) {
-            continue;
+            return;
         }
         if (!renderer->IsRender()) {
-            continue;
+            return;
         }
 
-        RenderingData data{&skinningAnimation, renderer, entityTransform};
+        RenderingData data{&_skinningAnimation, renderer, entityTransform};
         // ブレンドモードごとにPSOが切り替わるため、描画時にPSOの張り替え回数を減らせるよう
         // 事前にブレンドモード別のリストへ振り分けておく
         int32_t blendIndex = static_cast<int32_t>(renderer->GetCurrentBlend());
         activeRenderersByBlendMode_[blendIndex].push_back(data);
-    }
+    });
 }
 
 /// <summary>

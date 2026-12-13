@@ -50,24 +50,17 @@ void SkyboxRender::StartRender() {
 }
 
 /// <summary>
-/// エンティティのスカイボックスレンダラーを登録する
+/// SkyboxRenderer を持つ全 Entity のスカイボックスレンダラーを登録する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void SkyboxRender::DispatchRenderer(const EntityHandle& _entity) {
-    auto renderers = ToComponentSpan(GetComponent<SkyboxRenderer>(_entity));
-    // nullptr なら これ以上存在しないとして終了
-    if (renderers.empty()) {
-        return;
-    }
-
-    for (auto& renderer : renderers) {
+void SkyboxRender::DispatchRenderers() {
+    QueryDetail::ForEachRow<SkyboxRenderer>(*GetComponentRepository(), [this](EntityId, SkyboxRenderer& _renderer) {
         // 描画フラグが立っていないならスキップ
-        if (!renderer.IsRender()) {
-            continue;
+        if (!_renderer.IsRender()) {
+            return;
         }
-        BlendMode rendererBlend = renderer.GetCurrentBlend();
-        rendererByBlendMode_[static_cast<int32_t>(rendererBlend)].push_back(&renderer);
-    }
+        BlendMode rendererBlend = _renderer.GetCurrentBlend();
+        rendererByBlendMode_[static_cast<int32_t>(rendererBlend)].push_back(&_renderer);
+    });
 }
 
 /// <summary>

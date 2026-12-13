@@ -313,25 +313,23 @@ namespace OriGine {
 	}
 
 	/// <summary>
-	/// 描画対象コンポーネントの割り当て。テキストのレイアウトを計算し、可視なクアッドがあれば描画エントリに登録する。
+	/// 描画対象コンポーネントの割り当て。TextComponent を持つ全 Entity について、
+	/// テキストのレイアウトを計算し、可視なクアッドがあれば描画エントリに登録する。
 	/// </summary>
-	/// <param name="_entity">エンティティハンドル</param>
-	void TextRenderSystem::DispatchRenderer(const EntityHandle& _entity){
-		auto texts = ToComponentSpan(GetComponent<TextComponent>(_entity));
+	void TextRenderSystem::DispatchRenderers(){
+		QueryDetail::ForEachRow<TextComponent>(*GetComponentRepository(),[this](EntityId _id,TextComponent& _text){
+			if(!_text.visible) return;
 
-		for(auto& text : texts){
-			if(!text.visible) continue;
+			BitmapFont* font = FontManager::GetInstance()->GetFont(_text.fontHandle);
+			if(!font) return;
 
-			BitmapFont* font = FontManager::GetInstance()->GetFont(text.fontHandle);
-			if(!font) continue;
-
-			auto& layout = layoutCache_[_entity.uuid];
-			layoutSystem_.UpdateLayout(*font,text,layout);
+			auto& layout = layoutCache_[GetEntityHandle(_id).uuid];
+			layoutSystem_.UpdateLayout(*font,_text,layout);
 
 			if(!layout.quads.empty()){
-				renderEntries_.push_back({text.renderPriority,font,&layout});
+				renderEntries_.push_back({_text.renderPriority,font,&layout});
 			}
-		}
+		});
 	}
 
 	/// <summary>

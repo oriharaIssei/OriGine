@@ -202,22 +202,16 @@ void GpuParticleRenderSystem::StartRender() {
 }
 
 /// <summary>
-/// エンティティのGPUパーティクルエミッターを収集する
+/// GpuParticleEmitter を持つ全 Entity のエミッターを収集する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void GpuParticleRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto components = ToComponentSpan(GetComponent<GpuParticleEmitter>(_entity));
-    if (components.empty()) {
-        return;
-    }
-
+void GpuParticleRenderSystem::DispatchRenderers() {
     // アクティブなエミッタをBlendModeごとに振り分ける
-    for (auto& comp : components) {
-        if (!comp.IsActive()) {
-            continue;
+    QueryDetail::ForEachRow<GpuParticleEmitter>(*GetComponentRepository(), [this](EntityId, GpuParticleEmitter& _emitter) {
+        if (!_emitter.IsActive()) {
+            return;
         }
-        activeEmitterByBlendMode_[static_cast<size_t>(comp.GetBlendMode())].emplace_back(&comp);
-    }
+        activeEmitterByBlendMode_[static_cast<size_t>(_emitter.GetBlendMode())].emplace_back(&_emitter);
+    });
 }
 
 /// <summary>

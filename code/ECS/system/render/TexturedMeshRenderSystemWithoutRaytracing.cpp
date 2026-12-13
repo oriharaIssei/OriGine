@@ -44,70 +44,40 @@ void TexturedMeshRenderSystemWithoutRaytracing::Initialize() {
 }
 
 /// <summary>
-/// エンティティが持つ各レンダラー(ModelMeshRenderer/PrimitiveMeshRenderer各種)を、
+/// レンダラー(ModelMeshRenderer / プリミティブ各種)を持つ全 Entity について、各レンダラーを
 /// カリング有無×ブレンドモードの2次元バケット(activeModelMeshRenderer_ / activePrimitiveMeshRenderer_)に
-/// 振り分けて溜める。同じPSO(パイプラインステート)で描けるものをまとめておくことで、
-/// 描画時(RenderingBy)のPSO切り替え回数を減らすことが狙い。
-/// また、Transformの親設定と行列更新もここで済ませておくことで、描画ループ内では
-/// 定数バッファをバインドするだけで済むようにしている
+/// 振り分けて溜める。同じPSOで描けるものをまとめておくことで、描画時(RenderingBy)のPSO切り替え回数を減らす。
+/// Transformの親設定と行列更新もここで済ませ、描画ループ内では定数バッファをバインドするだけで済むようにしている
 /// </summary>
-/// <param name="_entity">レンダラーの振り分け対象となるエンティティ</param>
-void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderer(const EntityHandle& _entity) {
-    auto entityTransform = GetComponent<Transform>(_entity);
+void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderers() {
+    ComponentRepository& repo = *GetComponentRepository();
 
-    if (entityTransform) {
-        entityTransform->UpdateMatrix();
-    }
-
-    auto modelMeshRenderers = ToComponentSpan(GetComponent<ModelMeshRenderer>(_entity));
-    if (!modelMeshRenderers.empty()) {
-
-        for (auto& renderer : modelMeshRenderers) {
-            if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
-                continue;
-            }
-
-            for (int32_t i = 0; i < static_cast<int32_t>(renderer.GetMeshGroup()->size()); ++i) {
-                ///==============================
-                /// Transformの更新 (meshごと)
-                ///==============================
-                // メッシュ単位のTransformを所有EntityのTransformにぶら下げ(親が未設定の場合のみ)、
-                // 描画時にはこの結果(ConvertToBuffer済みのバッファ)をバインドするだけで済むようにする
-                auto& transform = renderer.GetTransformBuff(i);
-
-                if (transform->parent == nullptr) {
-                    transform->parent = entityTransform;
-                }
-
-                transform->UpdateMatrix();
-                transform.ConvertToBuffer();
-            }
-
-            ///==============================
-            /// push_back
-            ///==============================
-            // カリング有無×ブレンドモードのバケットに積む。同じ組み合わせは同じPSOで描画できるため、
-            // RenderingBy側でバケットごとにまとめて描画することでPSO切り替えを最小限にできる
-            BlendMode blendMode = renderer.GetCurrentBlend();
-            int32_t blendIndex  = static_cast<int32_t>(blendMode);
-            int32_t isCulling   = renderer.IsCulling() ? 1 : 0;
-            activeModelMeshRenderer_[isCulling][blendIndex].push_back(&renderer);
+    // 所有 Entity の Transform を最新にして返す。従来は Entity ごとに1回だったが、
+    // レンダラー型ごとの走査になったので型ごとに呼ぶ(同じ値を書き直すだけで結果は変わらない)
+    auto prepareEntityTransform = [this](EntityId _id) -> Transform* {
+        Transform* entityTransform = GetComponent<Transform>(GetEntityRef(_id));
+        if (entityTransform) {
+            entityTransform->UpdateMatrix();
         }
-    }
+        return entityTransform;
+    };
 
-    // PlaneRenderer等のプリミティブ系レンダラーは種類ごとにコンポーネント型が異なるが、
-    // 振り分け方はModelMeshRendererと同じため、ここで共通のラムダにまとめている
-    auto dispatchPrimitive = [this, _entity, entityTransform](auto renderers) {
-        for (auto& renderer : renderers) {
-            if (!renderer.IsRender()) {
-                continue;
-            }
+    //==============================
+    // ModelMeshRenderer の振り分け
+    //==============================
+    QueryDetail::ForEachRow<ModelMeshRenderer>(repo, [&](EntityId _id, ModelMeshRenderer& renderer) {
+        Transform* entityTransform = prepareEntityTransform(_id);
+        if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
+            return;
+        }
 
+        for (int32_t i = 0; i < static_cast<int32_t>(renderer.GetMeshGroup()->size()); ++i) {
             ///==============================
-            /// Transformの更新
+            /// Transformの更新 (meshごと)
             ///==============================
-            // 親が未設定の場合のみ所有EntityのTransformにぶら下げ、描画ループ内での更新を避ける
-            auto& transform = renderer.GetTransformBuff();
+            // メッシュ単位のTransformを所有EntityのTransformにぶら下げ(親が未設定の場合のみ)、
+            // 描画時にはこの結果(ConvertToBuffer済みのバッファ)をバインドするだけで済むようにする
+            auto& transform = renderer.GetTransformBuff(i);
 
             if (transform->parent == nullptr) {
                 transform->parent = entityTransform;
@@ -115,20 +85,56 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderer(const EntityHan
 
             transform->UpdateMatrix();
             transform.ConvertToBuffer();
-
-            // カリング有無×ブレンドモードのバケットに積む(ModelMeshRendererと同じ狙い)
-            BlendMode blendMode = renderer.GetCurrentBlend();
-            int32_t blendIndex  = static_cast<int32_t>(blendMode);
-            int32_t isCulling   = renderer.IsCulling() ? 1 : 0;
-            activePrimitiveMeshRenderer_[isCulling][blendIndex].push_back(&renderer);
         }
+
+        ///==============================
+        /// push_back
+        ///==============================
+        // カリング有無×ブレンドモードのバケットに積む。同じ組み合わせは同じPSOで描画できるため、
+        // RenderingBy側でバケットごとにまとめて描画することでPSO切り替えを最小限にできる
+        BlendMode blendMode = renderer.GetCurrentBlend();
+        int32_t blendIndex  = static_cast<int32_t>(blendMode);
+        int32_t isCulling   = renderer.IsCulling() ? 1 : 0;
+        activeModelMeshRenderer_[isCulling][blendIndex].push_back(&renderer);
+    
+    });
+
+    //==============================
+    // Primitive の振り分け
+    //==============================
+    // 種類ごとにコンポーネント型が異なるが、振り分け方は共通のため1つの汎用ラムダにまとめている
+    auto dispatchPrimitive = [&](EntityId _id, auto& renderer) {
+        Transform* entityTransform = prepareEntityTransform(_id);
+        if (!renderer.IsRender()) {
+            return;
+        }
+
+        ///==============================
+        /// Transformの更新
+        ///==============================
+        // 親が未設定の場合のみ所有EntityのTransformにぶら下げ、描画ループ内での更新を避ける
+        auto& transform = renderer.GetTransformBuff();
+
+        if (transform->parent == nullptr) {
+            transform->parent = entityTransform;
+        }
+
+        transform->UpdateMatrix();
+        transform.ConvertToBuffer();
+
+        // カリング有無×ブレンドモードのバケットに積む(ModelMeshRendererと同じ狙い)
+        BlendMode blendMode = renderer.GetCurrentBlend();
+        int32_t blendIndex  = static_cast<int32_t>(blendMode);
+        int32_t isCulling   = renderer.IsCulling() ? 1 : 0;
+        activePrimitiveMeshRenderer_[isCulling][blendIndex].push_back(&renderer);
+    
     };
 
-    dispatchPrimitive(ToComponentSpan(GetComponent<PlaneRenderer>(_entity)));
-    dispatchPrimitive(ToComponentSpan(GetComponent<RingRenderer>(_entity)));
-    dispatchPrimitive(ToComponentSpan(GetComponent<BoxRenderer>(_entity)));
-    dispatchPrimitive(ToComponentSpan(GetComponent<SphereRenderer>(_entity)));
-    dispatchPrimitive(ToComponentSpan(GetComponent<CylinderRenderer>(_entity)));
+    QueryDetail::ForEachRow<PlaneRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRow<RingRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRow<BoxRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRow<SphereRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRow<CylinderRenderer>(repo, dispatchPrimitive);
 }
 
 /// <summary>

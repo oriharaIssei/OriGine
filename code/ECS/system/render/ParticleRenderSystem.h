@@ -58,20 +58,13 @@ protected:
     /// <summary>
     /// 描画する物を登録
     /// </summary>
-    /// <param name="_entity"></param>
-    void DispatchRenderer(const EntityHandle& /*_owner*/) override;
+    void DispatchRenderers() override;
 
     /// <summary>
     /// レンダリングをスキップするかどうか(描画オブジェクトが無いときは描画をスキップする)
     /// </summary>
     /// <returns>true ＝ 描画をスキップする / false = 描画スキップしない</returns>
     bool ShouldSkipRender() const;
-
-    /// <summary>
-    /// 使用していない
-    /// </summary>
-    /// <param name=""></param>
-    void UpdateEntity(const EntityHandle& /*_owner*/) override {}
 
 private:
     std::array<std::vector<ParticleSystem*>, kBlendNum> activeEmittersByBlendMode_{};
