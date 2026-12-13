@@ -17,6 +17,8 @@
 // component
 #include "component/material/light/LightManager.h"
 #include "component/renderer/ModelMeshRenderer.h"
+#include "component/renderer/NoRaytracingTag.h"
+#include "component/renderer/OverlayTag.h"
 #include "component/renderer/primitive/base/PrimitiveMeshRendererBase.h"
 #include "component/renderer/SkyboxRenderer.h"
 // primitives
@@ -27,6 +29,12 @@
 #include "component/renderer/primitive/SphereRenderer.h"
 
 using namespace OriGine;
+
+namespace {
+// レイトレ経路で描くのはタグ無しの Entity だけ。NoRaytracingTag は WithoutRaytracing 側、OverlayTag は Overlay 側が描くので、
+// ここで除かないと同じメッシュを複数のシステムが二重に描く
+using kExcluded = QueryDetail::Without<OverlayTag, NoRaytracingTag>;
+} // namespace
 
 namespace {
 static const std::string kVSName = "Object3dTextureColor.VS";
@@ -63,7 +71,7 @@ void OriGine::TexturedMeshRenderSystem::Update() {
     // DispatchRenderers側で「インスタンシングする価値があるか(kAutoInstanceThreshold以上か)」を
     // 判定するために、先に全レンダラーを1回走査してモデルごとの出現数を数えておく
     modelInstanceCounts_.clear();
-    QueryDetail::ForEachRow<ModelMeshRenderer>(*GetComponentRepository(), [this](EntityId, ModelMeshRenderer& _renderer) {
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, ModelMeshRenderer>(*GetComponentRepository(), [this](EntityId, ModelMeshRenderer& _renderer) {
         ModelMeshData* modelData = _renderer.GetModelData();
         if (modelData && !_renderer.IsForceNonInstanced()) {
             modelInstanceCounts_[modelData]++;
@@ -109,7 +117,7 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
     //==============================
     // ModelMeshRenderer の振り分け
     //==============================
-    QueryDetail::ForEachRow<ModelMeshRenderer>(repo, [&](EntityId _id, ModelMeshRenderer& renderer) {
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, ModelMeshRenderer>(repo, [&](EntityId _id, ModelMeshRenderer& renderer) {
         Transform* entityTransform = prepareEntityTransform(_id);
         if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
             return;
@@ -259,11 +267,11 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
     
     };
 
-    QueryDetail::ForEachRow<PlaneRenderer>(repo, dispatchPrimitive);
-    QueryDetail::ForEachRow<RingRenderer>(repo, dispatchPrimitive);
-    QueryDetail::ForEachRow<BoxRenderer>(repo, dispatchPrimitive);
-    QueryDetail::ForEachRow<SphereRenderer>(repo, dispatchPrimitive);
-    QueryDetail::ForEachRow<CylinderRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, PlaneRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, RingRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, BoxRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, SphereRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, CylinderRenderer>(repo, dispatchPrimitive);
 }
 
 /// <summary>

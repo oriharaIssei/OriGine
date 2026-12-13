@@ -10,6 +10,8 @@
 #include "component/ComponentRepository.h"
 #include "component/collision/collider/AABBCollider.h"
 #include "component/physics/Rigidbody.h"
+#include "component/renderer/NoRaytracingTag.h"
+#include "component/renderer/OverlayTag.h"
 #include "component/transform/Transform.h"
 #include "entity/EntityRepository.h"
 #include "system/QuerySystem.h"
@@ -117,8 +119,8 @@ TestCaseResult QuerySystem_SingleTypeAndEmpty() {
     ChunkAllocator alloc(8);
     ComponentRepository cr(&alloc);
 
-    SampleQuerySystem sample; // コンパイル確認のみ
-    Check(r, sample.GetEntityCount() == 0, "derived QuerySystem constructs; entities_ stays unused");
+    SampleQuerySystem sample; // コンパイル確認のみ(派生が構築できること)
+    (void)sample;
 
     int calls = 0;
     QueryDetail::ForEachRow<Rigidbody>(cr, [&](EntityId, Rigidbody&) { ++calls; });
@@ -133,12 +135,74 @@ TestCaseResult QuerySystem_SingleTypeAndEmpty() {
     return r;
 }
 
+/// <summary>
+/// With / Without は Archetype の mask で絞る。フィールド無しのタグ(sizeof 1)が Chunk の配置・移動に載ること、
+/// タグを持つ Entity と持たない Entity の値(Transform)が混ざらないことも一緒に見る
+/// </summary>
+TestCaseResult QuerySystem_FilteredWithAndWithout() {
+    TestCaseResult r;
+    EntityRepository er;
+    er.Initialize();
+    ChunkAllocator alloc(64);
+    ComponentRepository cr(&alloc);
+
+    // 構成: 0=Transform のみ / 1=+OverlayTag / 2=+NoRaytracingTag / 3=+両方
+    std::map<EntityId, int> kindOf;
+    constexpr int kCount = 1200; // 1 Archetype が複数 Chunk にまたがる量
+    for (int i = 0; i < kCount; ++i) {
+        const int kind = i % 4;
+        EntityId id    = Make(er, cr, 0);
+        if (kind == 1 || kind == 3) {
+            cr.AddComponentToEntity(er, id, OverlayTag());
+        }
+        if (kind == 2 || kind == 3) {
+            cr.AddComponentToEntity(er, id, NoRaytracingTag());
+        }
+        kindOf[id] = kind;
+    }
+    Check(r, cr.GetArchetypes().size() >= 4, std::format("tag combinations make separate archetypes (got {})", cr.GetArchetypes().size()));
+
+    auto run = [&](auto&& _query) {
+        std::map<EntityId, int> visits;
+        bool valuesOk = true;
+        _query(cr, [&](EntityId _id, Transform& _t) {
+            ++visits[_id];
+            valuesOk &= _t.translate[0] == static_cast<float>(_id);
+        });
+        return std::pair{visits, valuesOk};
+    };
+    auto verify = [&](const char* _name, auto&& _query, auto&& _expectKind) {
+        auto [visits, valuesOk] = run(_query);
+        size_t expected = 0;
+        bool exact      = true;
+        for (const auto& [id, kind] : kindOf) {
+            const bool want = _expectKind(kind);
+            expected += want ? 1 : 0;
+            const auto it = visits.find(id);
+            exact &= want ? (it != visits.end() && it->second == 1) : (it == visits.end());
+        }
+        Check(r, exact && visits.size() == expected, std::format("{}: visits exactly the {} expected entities once", _name, expected));
+        Check(r, valuesOk, std::format("{}: Transform values stay with their entity", _name));
+    };
+
+    using namespace QueryDetail;
+    verify("Without<OverlayTag,NoRaytracingTag>", [](ComponentRepository& _cr, auto&& _fn) { ForEachRowFiltered<With<>, Without<OverlayTag, NoRaytracingTag>, Transform>(_cr, _fn); },
+        [](int _k) { return _k == 0; });
+    verify("With<NoRaytracingTag>,Without<OverlayTag>", [](ComponentRepository& _cr, auto&& _fn) { ForEachRowFiltered<With<NoRaytracingTag>, Without<OverlayTag>, Transform>(_cr, _fn); },
+        [](int _k) { return _k == 2; });
+    verify("With<OverlayTag>", [](ComponentRepository& _cr, auto&& _fn) { ForEachRowFiltered<With<OverlayTag>, Without<>, Transform>(_cr, _fn); },
+        [](int _k) { return _k == 1 || _k == 3; });
+    // 3つで全員を過不足なく分け合う = 1つのメッシュはちょうど1つのシステムに描かれる
+    return r;
+}
+
 } // namespace
 
 std::vector<TestCaseEntry> MakeQuerySystemTestCases() {
     return {
         {"QuerySystem_VisitsEachMatchingEntityOnce", QuerySystem_VisitsEachMatchingEntityOnce},
         {"QuerySystem_SingleTypeAndEmpty", QuerySystem_SingleTypeAndEmpty},
+        {"QuerySystem_FilteredWithAndWithout", QuerySystem_FilteredWithAndWithout},
     };
 }
 

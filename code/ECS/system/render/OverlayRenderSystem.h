@@ -6,7 +6,7 @@ namespace OriGine {
 /// <summary>
 /// オーバーレイ描画を行うシステム
 /// 3d Objectを深度テスト無しで描画する
-/// Model やPrimitiveのRendererを持つEntityを対象とする
+/// Model や Primitive の Renderer と OverlayTag を持つ Entity を対象とする
 /// </summary>
 class OverlayRenderSystem
     : public TexturedMeshRenderSystemWithoutRaytracing {
@@ -20,10 +20,9 @@ public:
     void CreatePSO() override;
 
     /// <summary>
-    /// 何も登録しない(Overlay は未移行)。
-    /// 基底は「Model / Primitive レンダラーを持つ全 Entity」を描画対象にするが、従来の Overlay は
-    /// entities_ への明示登録で「Overlay で描く Entity」だけを選んでいた。コンポーネントにはその区別が無く、
-    /// 継承したままだと全 Entity を深度テスト無しで二重に描いてしまうため、区別の方法が決まるまで無効にしている
+    /// OverlayTag を持つ Entity のレンダラーだけを登録する。
+    /// 基底は NoRaytracingTag 付きを描くが、Overlay は深度テスト無しの別 PSO で描く別経路なので、
+    /// NoRaytracingTag の有無にかかわらず OverlayTag 付きを対象にする(他の2システムは OverlayTag 付きを除く)
     /// </summary>
     void DispatchRenderers() override;
 };

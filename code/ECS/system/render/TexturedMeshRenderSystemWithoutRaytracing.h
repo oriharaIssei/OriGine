@@ -53,6 +53,17 @@ public:
     /// </summary>
     void DispatchRenderers() override;
 
+protected:
+    /// <summary>
+    /// DispatchRenderers の本体。_WithList を全て持ち _WithoutList を1つも持たない Entity のレンダラーを登録する
+    /// (QueryDetail::With / Without)。OverlayRenderSystem が条件だけ変えて再利用する。
+    /// 定義は .cpp にあり、使う組み合わせはそこで明示的に実体化してある
+    /// </summary>
+    template <typename WithList, typename WithoutList>
+    void DispatchRenderersFiltered();
+
+public:
+
     /// <summary>
     /// レンダリング開始処理
     /// </summary>

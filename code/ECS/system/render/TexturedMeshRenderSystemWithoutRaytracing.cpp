@@ -12,6 +12,8 @@
 // component
 #include "component/material/light/LightManager.h"
 #include "component/renderer/ModelMeshRenderer.h"
+#include "component/renderer/NoRaytracingTag.h"
+#include "component/renderer/OverlayTag.h"
 #include "component/renderer/primitive/base/PrimitiveMeshRendererBase.h"
 #include "component/renderer/SkyboxRenderer.h"
 // primitives
@@ -50,6 +52,16 @@ void TexturedMeshRenderSystemWithoutRaytracing::Initialize() {
 /// Transformの親設定と行列更新もここで済ませ、描画ループ内では定数バッファをバインドするだけで済むようにしている
 /// </summary>
 void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderers() {
+    // レイトレに載せない(NoRaytracingTag)メッシュだけを描く。OverlayTag 付きは Overlay 側が描くので除く
+    DispatchRenderersFiltered<QueryDetail::With<NoRaytracingTag>, QueryDetail::Without<OverlayTag>>();
+}
+
+/// <summary>
+/// DispatchRenderers の本体。描く Entity の条件(タグ)だけを差し替えられるように、条件を型引数で受ける。
+/// 条件を実行時の引数にしないのは、Archetype の判定マスクを型から static に1度だけ作る ForEachRowFiltered の形を保つため
+/// </summary>
+template <typename WithList, typename WithoutList>
+void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
     ComponentRepository& repo = *GetComponentRepository();
 
     // 所有 Entity の Transform を最新にして返す。従来は Entity ごとに1回だったが、
@@ -65,7 +77,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderers() {
     //==============================
     // ModelMeshRenderer の振り分け
     //==============================
-    QueryDetail::ForEachRow<ModelMeshRenderer>(repo, [&](EntityId _id, ModelMeshRenderer& renderer) {
+    QueryDetail::ForEachRowFiltered<WithList, WithoutList, ModelMeshRenderer>(repo, [&](EntityId _id, ModelMeshRenderer& renderer) {
         Transform* entityTransform = prepareEntityTransform(_id);
         if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
             return;
@@ -130,12 +142,16 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderers() {
     
     };
 
-    QueryDetail::ForEachRow<PlaneRenderer>(repo, dispatchPrimitive);
-    QueryDetail::ForEachRow<RingRenderer>(repo, dispatchPrimitive);
-    QueryDetail::ForEachRow<BoxRenderer>(repo, dispatchPrimitive);
-    QueryDetail::ForEachRow<SphereRenderer>(repo, dispatchPrimitive);
-    QueryDetail::ForEachRow<CylinderRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<WithList, WithoutList, PlaneRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<WithList, WithoutList, RingRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<WithList, WithoutList, BoxRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<WithList, WithoutList, SphereRenderer>(repo, dispatchPrimitive);
+    QueryDetail::ForEachRowFiltered<WithList, WithoutList, CylinderRenderer>(repo, dispatchPrimitive);
 }
+
+// Overlay(OverlayRenderSystem.cpp)からも呼ぶため、使う組み合わせをここで実体化する
+template void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered<QueryDetail::With<NoRaytracingTag>, QueryDetail::Without<OverlayTag>>();
+template void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered<QueryDetail::With<OverlayTag>, QueryDetail::Without<>>();
 
 /// <summary>
 /// 指定されたブレンドモード×カリング設定のバケットに溜められたレンダラーだけを描画する。

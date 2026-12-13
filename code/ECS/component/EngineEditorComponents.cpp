@@ -4,6 +4,8 @@
 
 #include "component/material/Material.h"
 #include "component/renderer/ModelMeshRenderer.h"
+#include "component/renderer/NoRaytracingTag.h"
+#include "component/renderer/OverlayTag.h"
 #include "component/transform/Transform2d.h"
 
 namespace OriGine {
@@ -19,6 +21,9 @@ void RegisterEngineEditorComponents() {
     // 登録だけではベンチ用シーンの処理は変わらない
     componentRegistry->RegisterComponent<Material>();
     componentRegistry->RegisterComponent<ModelMeshRenderer>();
+    // 描画システムの対象を振り分けるタグ(フィールド無し)。エディタで付け外しできるように登録する
+    componentRegistry->RegisterComponent<OverlayTag>();
+    componentRegistry->RegisterComponent<NoRaytracingTag>();
 }
 
 } // namespace OriGine
