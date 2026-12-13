@@ -181,8 +181,6 @@ void Scene::ExecuteDeleteEntities() {
         if (const EntityRecord* record = entityRepository_->GetRecord(entityId); record && record->archetype_) {
             componentRepository_->RemoveEntityFromArchetype(*entityRepository_, entityId);
         }
-        // システムからエンティティを削除
-        systemRunner_->RemoveEntityFromAllSystems(entityID);
         // エンティティを削除
         entityRepository_->RemoveEntity(entityID);
     }

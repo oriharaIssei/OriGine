@@ -103,37 +103,4 @@ private:
     ::std::string componentTypeName_; // 削除するコンポーネントのタイプ名
 };
 
-/// <summary>
-/// システムを追加するコマンド
-/// </summary>
-class AddSystemCommand
-    : public IEditCommand {
-public:
-    AddSystemCommand(const ::std::list<OriGine::EntityHandle>& _entityHandles, const ::std::string& _systemTypeName, OriGine::SystemCategory _category);
-    ~AddSystemCommand() override = default;
-    void Execute() override;
-    void Undo() override;
-
-private:
-    ::std::list<OriGine::EntityHandle> entityHandles_; // 対象のエンティティIDリスト
-    ::std::string systemTypeName_; // 追加するシステムのタイプ名
-    OriGine::SystemCategory systemCategory_; // システムのカテゴリ
-};
-/// <summary>
-/// システムを削除するコマンド
-/// </summary>
-class RemoveSystemCommand
-    : public IEditCommand {
-public:
-    RemoveSystemCommand(const ::std::list<OriGine::EntityHandle>& _entityHandles, const ::std::string& _systemTypeName, OriGine::SystemCategory _category);
-    ~RemoveSystemCommand() override = default;
-    void Execute() override;
-    void Undo() override;
-
-private:
-    ::std::list<OriGine::EntityHandle> entityHandles_; // 対象のエンティティIDリスト
-    ::std::string systemTypeName_; // 削除するシステムのタイプ名
-    OriGine::SystemCategory systemCategory_; // システムのカテゴリ
-};
-
 #endif // _DEBUG

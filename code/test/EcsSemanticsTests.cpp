@@ -14,7 +14,6 @@
 #include "component/physics/Rigidbody.h"
 #include "component/transform/Transform.h"
 #include "entity/EntityRepository.h"
-#include "system/ISystem.h"
 
 /// externals
 #include <nlohmann/json.hpp>
@@ -22,22 +21,6 @@
 using namespace OriGine;
 
 namespace OriGine::Test {
-
-namespace {
-
-/// <summary>
-/// ケース8(SystemEntityRegistration)専用の、何もしないISystem実装。
-/// AddEntity/RemoveEntity/HasEntity/ClearEntitiesはISystem基底のインラインメンバであり
-/// scene_/entityRepository_に一切触れないため、Sceneを持たないこの空実装だけで検証できる。
-/// </summary>
-class NullTestSystem final : public ISystem {
-public:
-    NullTestSystem() : ISystem(SystemCategory::Movement) {}
-    void Initialize() override {}
-    void Finalize() override {}
-};
-
-} // namespace
 
 /// <summary>
 /// ケース1: エンティティを作ったら有効で、壊したら無効になる。
@@ -489,53 +472,6 @@ TestCaseResult EntityAndComponentLifecycle_Combined() {
     return result;
 }
 
-/// <summary>
-/// ケース9: エンティティをシステムに登録・解除したときの挙動(重複登録の無視、解除、全解除)。
-/// なぜ固定するか: ISystem::AddEntity/RemoveEntity/HasEntityはPhase 5のロードマップにある
-/// 「ISystem::AddEntityの線形探索O(N^2)を解消する」の対象そのもの。中身がstd::vectorの
-/// 線形探索からハッシュ集合やビットセットに変わっても、「同じエンティティを二重登録しない」
-/// 「解除したら見えなくなる」という利用者から見た契約は変わってはならない。
-/// </summary>
-TestCaseResult SystemEntityRegistration_AddRemoveClear() {
-    TestCaseResult result;
-    result.passed = true;
-
-    EntityRepository entityRepo;
-    entityRepo.Initialize();
-    EntityHandle handleA = entityRepo.CreateEntity("SysA");
-    EntityHandle handleB = entityRepo.CreateEntity("SysB");
-
-    NullTestSystem system;
-
-    system.AddEntity(handleA);
-    bool afterFirstAdd = system.HasEntity(handleA) && (system.GetEntityCount() == 1);
-    result.passed &= afterFirstAdd;
-
-    // 同じハンドルの重複登録は無視される
-    system.AddEntity(handleA);
-    bool afterDuplicateAdd = (system.GetEntityCount() == 1);
-    result.passed &= afterDuplicateAdd;
-
-    system.AddEntity(handleB);
-    bool afterSecondAdd = system.HasEntity(handleA) && system.HasEntity(handleB) && (system.GetEntityCount() == 2);
-    result.passed &= afterSecondAdd;
-
-    system.RemoveEntity(handleA);
-    bool afterRemoveA = !system.HasEntity(handleA) && system.HasEntity(handleB) && (system.GetEntityCount() == 1);
-    result.passed &= afterRemoveA;
-
-    system.ClearEntities();
-    bool afterClear = !system.HasEntity(handleA) && !system.HasEntity(handleB) && (system.GetEntityCount() == 0);
-    result.passed &= afterClear;
-
-    bool ok = afterFirstAdd && afterDuplicateAdd && afterSecondAdd && afterRemoveA && afterClear;
-    result.diagnosticLines.push_back(std::format(
-        "[{}] add/duplicate-add/add/remove/clear: firstAdd={} duplicateIgnored={} secondAdd={} removeA={} clear={}",
-        ok ? "ok  " : "FAIL", afterFirstAdd, afterDuplicateAdd, afterSecondAdd, afterRemoveA, afterClear));
-
-    return result;
-}
-
 std::vector<TestCaseEntry> MakeEcsSemanticsTestCases() {
     return {
         {"EntityLifecycle_CreateAndDestroy", EntityLifecycle_CreateAndDestroy},
@@ -546,7 +482,6 @@ std::vector<TestCaseEntry> MakeEcsSemanticsTestCases() {
         {"MultipleComponentTypes_Independent", MultipleComponentTypes_Independent},
         {"DuplicateComponentOwnership_CurrentBehavior", DuplicateComponentOwnership_CurrentBehavior},
         {"EntityAndComponentLifecycle_Combined", EntityAndComponentLifecycle_Combined},
-        {"SystemEntityRegistration_AddRemoveClear", SystemEntityRegistration_AddRemoveClear},
     };
 }
 

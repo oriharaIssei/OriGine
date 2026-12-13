@@ -63,7 +63,7 @@ namespace OriGine {
 	public:
 		/// <summary>
 		/// Run() から呼ばれる処理。
-		/// 対象 Entity は登録(entities_)ではなく持っているコンポーネントで決まる(QuerySystem / QueryDetail::ForEachRow)ので、
+		/// 対象 Entity は持っているコンポーネントで決まる(QuerySystem / QueryDetail::ForEachRow)ので、
 		/// 基底は何もしない
 		/// </summary>
 		virtual void Update(){}
@@ -155,13 +155,6 @@ namespace OriGine {
 		bool AddComponentById(const EntityHandle& _entity,ComponentTypeId _typeId);
 
 	protected:
-		/// <summary>
-		/// 旧: システムへの明示登録の一覧。どのシステムももう読まない(対象はコンポーネントで決まる)。
-		/// エディタの「+ System」UI が AddEntity / RemoveEntity で書き込み、Edit() が表示するためだけに残っている。
-		/// エディタ側の整理とあわせて削除する
-		/// </summary>
-		std::vector<EntityHandle> entities_;
-
 	#ifndef _RELEASE
 		DeltaTimer deltaTimer_;
 	#endif
@@ -202,60 +195,6 @@ namespace OriGine {
 		/// </summary>
 		/// <returns>SystemCategoryの値</returns>
 		SystemCategory GetCategory() const{ return category_; }
-
-		/// <summary>
-		/// 登録されているEntityHandleリストを取得する
-		/// </summary>
-		/// <returns>EntityHandleのリストへの参照</returns>
-		const std::vector<EntityHandle>& GetEntities() const{ return entities_; }
-		/// <summary>
-		/// 登録されているEntity数を取得する
-		/// </summary>
-		/// <returns>Entity数</returns>
-		int32_t GetEntityCount() const{ return static_cast<int32_t>(entities_.size()); }
-
-		/// <summary>
-		/// 特定のEntityがシステムに登録されているか
-		/// </summary>
-		/// <param name="_entity">対象のエンティティハンドル</param>
-		/// <returns>登録されていればtrue</returns>
-		bool HasEntity(const EntityHandle& _entity) const{
-			return std::find_if(
-				entities_.begin(),
-				entities_.end(),
-				[&](const EntityHandle& e){ return e.uuid == _entity.uuid; })
-				!= entities_.end();
-		}
-
-		/// <summary>
-		/// Entityをシステムに登録する
-		/// </summary>
-		/// <param name="_entity">登録するエンティティハンドル</param>
-		void AddEntity(const EntityHandle& _entity){
-			if(!HasEntity(_entity)){
-				entities_.push_back(_entity);
-			}
-		}
-
-		/// <summary>
-		/// Entityをシステムから除外する
-		/// </summary>
-		/// <param name="_entity">除外するエンティティハンドル</param>
-		void RemoveEntity(const EntityHandle& _entity){
-			entities_.erase(
-				std::remove_if(
-				entities_.begin(),
-				entities_.end(),
-				[&](const EntityHandle& e){ return e.uuid == _entity.uuid; }),
-				entities_.end());
-		}
-
-		/// <summary>
-		/// 全てのEntityをシステムから除外する
-		/// </summary>
-		void ClearEntities(){
-			entities_.clear();
-		}
 
 		/// <summary>
 		/// 更新優先度を設定する

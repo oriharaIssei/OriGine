@@ -36,12 +36,6 @@ class RemoveComponentTypeNamesCommand;
 class ClearComponentTypeNamesCommand;
 class SetComponentTargetEntitiesCommand;
 class ClearComponentTargetEntitiesCommand;
-class AddSystemNamesCommand;
-class RemoveSystemNamesCommand;
-class ClearSystemNamesCommand;
-class SetSystemTargetEntitiesCommand;
-class ClearSystemTargetEntitiesCommand;
-class AddSystemsForTargetEntitiesCommand;
 
 /// <summary>
 /// Entity の Inspectorエリア
@@ -69,7 +63,6 @@ protected:
     // 編集中のエンティティデータ
     OriGine::EntityHandle editEntityHandle_ = OriGine::EntityHandle(); // 編集中のエンティティID
     ::std::string editEntityName_           = ""; // 編集中のエンティティ名
-    ::std::array<::std::unordered_map<::std::string, std::shared_ptr<OriGine::ISystem>>, size_t(OriGine::SystemCategory::Count)> systemMap_; // システムのマップ
 
 public:
     SceneEditorWindow* GetParentWindow() const {
@@ -90,13 +83,6 @@ public:
     }
     void SetEditEntityName(const ::std::string& _name) {
         editEntityName_ = _name;
-    }
-
-    ::std::array<::std::unordered_map<::std::string, std::shared_ptr<OriGine::ISystem>>, size_t(OriGine::SystemCategory::Count)>& GetSystemMap() {
-        return systemMap_;
-    }
-    void ClearSystemMap() {
-        systemMap_.fill({});
     }
 };
 
@@ -129,23 +115,6 @@ public:
     void DrawGui() override;
     void Finalize() override;
 
-private:
-    EntityInspectorArea* parentArea_ = nullptr; // 親エリアへのポインタ
-};
-
-/// <summary>
-/// EntityのSystemを表示・編集するエリア
-/// </summary>
-class EntitySystemRegion
-    : public Editor::Region {
-public:
-    EntitySystemRegion(EntityInspectorArea* _parent);
-    ~EntitySystemRegion() override;
-    void Initialize() override;
-    void DrawGui() override;
-    void Finalize() override;
-
-public:
 private:
     EntityInspectorArea* parentArea_ = nullptr; // 親エリアへのポインタ
 };
@@ -210,70 +179,6 @@ public:
     void AddComponentTypeName(const ::std::string& _name) { componentTypeNames_.push_back(_name); }
     void RemoveComponentTypeName(const ::std::string& _name);
     void ClearComponentTypeNames() { componentTypeNames_.clear(); }
-};
-
-/// <summary>
-/// Entityに追加する Systemを 選択するエリア
-/// </summary>
-class SelectAddSystemArea
-    : public Editor::Area {
-    // コマンドクラスへのfriend宣言
-    friend class ::AddSystemNamesCommand;
-    friend class ::RemoveSystemNamesCommand;
-    friend class ::ClearSystemNamesCommand;
-    friend class ::SetSystemTargetEntitiesCommand;
-    friend class ::ClearSystemTargetEntitiesCommand;
-    friend class ::AddSystemsForTargetEntitiesCommand;
-
-public:
-    SelectAddSystemArea(SceneEditorWindow* _parentWindow);
-    ~SelectAddSystemArea();
-
-    void Initialize();
-    void DrawGui();
-    void Finalize();
-
-public:
-    /// ==========================================
-    /// Region
-    /// ==========================================
-
-    /// <summary>
-    /// Entityに追加するSystemのリストを表示するRegion
-    /// </summary>
-    class SystemListRegion
-        : public Editor::Region {
-    public:
-        SystemListRegion(SelectAddSystemArea* _parentArea);
-        ~SystemListRegion();
-
-        void Initialize();
-        void DrawGui();
-        void Finalize();
-
-    private:
-        SelectAddSystemArea* parentArea_ = nullptr;
-        ::std::string searchBuff_        = "";
-    };
-
-private:
-    SceneEditorWindow* parentWindow_ = nullptr;
-    ::std::list<OriGine::EntityHandle> targetEntityHandles_;
-    ::std::vector<::std::string> systemTypeNames_;
-
-public:
-    void ClearTarget() { targetEntityHandles_.clear(); }
-    void SetTargets(const ::std::list<OriGine::EntityHandle>& _targets);
-
-    // アクセサメソッド
-    SceneEditorWindow* GetParentWindow() const { return parentWindow_; }
-    const ::std::list<OriGine::EntityHandle>& GetTargetEntityHandles() const { return targetEntityHandles_; }
-    void SetTargetEntityHandles(const ::std::list<OriGine::EntityHandle>& _handles) { targetEntityHandles_ = _handles; }
-    const ::std::vector<::std::string>& GetSystemTypeNames() const { return systemTypeNames_; }
-    void SetSystemTypeNames(const ::std::vector<::std::string>& _names) { systemTypeNames_ = _names; }
-    void AddSystemTypeName(const ::std::string& _name) { systemTypeNames_.push_back(_name); }
-    void RemoveSystemTypeName(const ::std::string& _name);
-    void ClearSystemTypeNames() { systemTypeNames_.clear(); }
 };
 
 #endif // _DEBUG

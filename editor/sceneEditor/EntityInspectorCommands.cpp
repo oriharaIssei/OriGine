@@ -27,26 +27,10 @@ using namespace OriGine;
 // ==========================================
 
 ChangeEditEntityCommand::ChangeEditEntityCommand(EntityInspectorArea* _inspectorArea,const OriGine::EntityHandle& _toHandle,const OriGine::EntityHandle& _fromHandle)
-	: inspectorArea_(_inspectorArea),toHandle_(_toHandle),fromHandle_(_fromHandle){
-	Scene* currentScene = inspectorArea_->GetParentWindow()->GetCurrentScene();
-
-	if(!currentScene){
-		return;
-	}
-
-	if(toHandle_.IsValid()){
-		Entity* toEntity = currentScene->GetEntityRepositoryRef()->GetEntity(toHandle_);
-		toEntityData_    = SceneSerializer::CreateEntityJsonFromEntity(currentScene,toEntity);
-	}
-	if(fromHandle_.IsValid()){
-		Entity* fromEntity = currentScene->GetEntityRepositoryRef()->GetEntity(fromHandle_);
-		fromEntityData_    = SceneSerializer::CreateEntityJsonFromEntity(currentScene,fromEntity);
-	}
-}
+	: inspectorArea_(_inspectorArea),toHandle_(_toHandle),fromHandle_(_fromHandle){}
 
 void ChangeEditEntityCommand::Execute(){
 	inspectorArea_->SetEditEntityHandle(toHandle_);
-	inspectorArea_->ClearSystemMap();
 
 	if(!toHandle_.IsValid()){
 		return;
@@ -54,35 +38,10 @@ void ChangeEditEntityCommand::Execute(){
 	Scene* currentScene = inspectorArea_->GetParentWindow()->GetCurrentScene();
 	Entity* toEntity    = currentScene->GetEntityRepositoryRef()->GetEntity(toHandle_);
 	inspectorArea_->SetEditEntityName(toEntity->GetDataType());
-
-	if(toEntityData_.empty()){
-		LOG_DEBUG("ChangeEditEntityCommand::Execute: toEntityData is empty, skipping entity change.");
-		return;
-	}
-
-	/// Systems の読み込み
-	auto& entitySystemData = toEntityData_.at("Systems");
-	auto& systemMap        = currentScene->GetSystemRunnerRef()->GetSystems();
-	for(auto& systemData : entitySystemData.items()){
-		const ::std::string& systemName = systemData.value().at("SystemName");
-		auto systemItr                  = systemMap.find(systemName);
-		if(systemItr == systemMap.end()){
-			LOG_ERROR("System '{}' not found .",systemName);
-			continue;
-		}
-		std::shared_ptr<OriGine::ISystem> system = systemItr->second;
-		if(!system){
-			LOG_ERROR("System '{}' not found for entity ID '{}'.",systemName,uuids::to_string(toHandle_.uuid));
-			continue;
-		}
-
-		inspectorArea_->GetSystemMap()[int32_t(system->GetCategory())][systemName] = system;
-	}
 }
 
 void ChangeEditEntityCommand::Undo(){
 	inspectorArea_->SetEditEntityHandle(fromHandle_);
-	inspectorArea_->ClearSystemMap();
 
 	Scene* currentScene = inspectorArea_->GetParentWindow()->GetCurrentScene();
 	Entity* fromEntity  = currentScene->GetEntityRepositoryRef()->GetEntity(fromHandle_);
@@ -91,29 +50,6 @@ void ChangeEditEntityCommand::Undo(){
 		return;
 	}
 	inspectorArea_->SetEditEntityName(fromEntity->GetDataType());
-
-	if(fromEntityData_.empty()){
-		LOG_DEBUG("fromEntityData is empty, skipping entity change.");
-		return;
-	}
-
-	/// Systems の読み込み
-	auto& entitySystemData = fromEntityData_.at("Systems");
-	auto& systemMap        = currentScene->GetSystemRunnerRef()->GetSystems();
-	for(auto& systemData : entitySystemData.items()){
-		const ::std::string& systemName = systemData.value().at("SystemName");
-		auto systemItr                  = systemMap.find(systemName);
-		if(systemItr == systemMap.end()){
-			LOG_ERROR("System '{}' not found .",systemName);
-			continue;
-		}
-		std::shared_ptr<OriGine::ISystem> system = systemItr->second;
-		if(!system){
-			LOG_ERROR("System '{}' not found for entity ID '{}'.",systemName,uuids::to_string(toHandle_.uuid));
-			continue;
-		}
-		inspectorArea_->GetSystemMap()[int32_t(system->GetCategory())][systemName] = system;
-	}
 }
 
 // ==========================================
@@ -402,170 +338,6 @@ void ClearComponentTargetEntitiesCommand::Execute(){
 
 void ClearComponentTargetEntitiesCommand::Undo(){
 	parentArea_->SetTargetEntityHandles(previousTargetEntityHandles_);
-}
-
-// ==========================================
-// AddSystemNamesCommand
-// ==========================================
-
-void AddSystemNamesCommand::Execute(){
-	parentArea_->AddSystemTypeName(systemTypeName_);
-	LOG_DEBUG("AddSystemNamesCommand::Execute: Added system type name '{}'.",systemTypeName_);
-}
-
-void AddSystemNamesCommand::Undo(){
-	parentArea_->RemoveSystemTypeName(systemTypeName_);
-	LOG_DEBUG("AddSystemNamesCommand::Undo: Removed system type name '{}'.",systemTypeName_);
-}
-
-// ==========================================
-// RemoveSystemNamesCommand
-// ==========================================
-
-void RemoveSystemNamesCommand::Execute(){
-	parentArea_->RemoveSystemTypeName(systemTypeName_);
-	LOG_DEBUG("RemoveSystemNamesCommand::Execute: Removed system type name '{}'.",systemTypeName_);
-}
-
-void RemoveSystemNamesCommand::Undo(){
-	parentArea_->AddSystemTypeName(systemTypeName_);
-	LOG_DEBUG("RemoveSystemNamesCommand::Undo: Added system type name '{}' back.",systemTypeName_);
-}
-
-// ==========================================
-// ClearSystemNamesCommand
-// ==========================================
-
-void ClearSystemNamesCommand::Execute(){
-	systemTypeNames_ = parentArea_->GetSystemTypeNames();
-	parentArea_->ClearSystemTypeNames();
-	LOG_DEBUG("ClearSystemNamesCommand::Execute: Cleared system type names.");
-}
-
-void ClearSystemNamesCommand::Undo(){
-	parentArea_->SetSystemTypeNames(systemTypeNames_);
-	LOG_DEBUG("ClearSystemNamesCommand::Undo: Restored system type names.");
-}
-
-// ==========================================
-// SetSystemTargetEntitiesCommand
-// ==========================================
-
-SetSystemTargetEntitiesCommand::SetSystemTargetEntitiesCommand(SelectAddSystemArea* _parentArea,const ::std::list<OriGine::EntityHandle>& _targets)
-	: parentArea_(_parentArea),targetEntityHandles_(_targets){
-	previousTargetEntityHandles_ = parentArea_->GetTargetEntityHandles();
-}
-
-void SetSystemTargetEntitiesCommand::Execute(){
-	parentArea_->SetTargetEntityHandles(targetEntityHandles_);
-}
-
-void SetSystemTargetEntitiesCommand::Undo(){
-	parentArea_->SetTargetEntityHandles(previousTargetEntityHandles_);
-}
-
-// ==========================================
-// ClearSystemTargetEntitiesCommand
-// ==========================================
-
-ClearSystemTargetEntitiesCommand::ClearSystemTargetEntitiesCommand(SelectAddSystemArea* _parentArea)
-	: parentArea_(_parentArea){
-	previousTargetEntityHandles_ = parentArea_->GetTargetEntityHandles();
-}
-
-void ClearSystemTargetEntitiesCommand::Execute(){
-	parentArea_->ClearTarget();
-}
-
-void ClearSystemTargetEntitiesCommand::Undo(){
-	parentArea_->SetTargetEntityHandles(previousTargetEntityHandles_);
-}
-
-// ==========================================
-// AddSystemsForTargetEntitiesCommand
-// ==========================================
-
-void AddSystemsForTargetEntitiesCommand::Execute(){
-	auto window = parentArea_->GetParentWindow();
-	if(!window){
-		LOG_ERROR("AddSystemsForTargetEntitiesCommand::Execute: No SceneEditorWindow found.");
-		return;
-	}
-	auto currentScene = window->GetCurrentScene();
-	if(!currentScene){
-		LOG_ERROR("AddSystemsForTargetEntitiesCommand::Execute: No current scene found.");
-		return;
-	}
-	auto* entityInspectorArea = dynamic_cast<EntityInspectorArea*>(window->GetArea(nameof<EntityInspectorArea>()).get());
-	if(!entityInspectorArea){
-		LOG_ERROR("entityInspectorArea not found in SceneEditorWindow.");
-		return;
-	}
-	EntityHandle editEntityHandle = entityInspectorArea->GetEditEntityHandle();
-	for(const auto& entityId : targetEntityHandles_){
-		Entity* entity = currentScene->GetEntity(entityId);
-		if(!entity){
-			LOG_ERROR("Entity with ID '{}' not found.",uuids::to_string(entityId.uuid));
-			continue;
-		}
-
-		if(editEntityHandle == entityId){
-			for(const auto& systemTypeName : systemTypeNames_){
-				currentScene->GetSystemRunnerRef()->RegisterEntity(systemTypeName,entityId);
-
-				std::shared_ptr<OriGine::ISystem> system                                            = currentScene->GetSystemRunnerRef()->GetSystem(systemTypeName);
-				entityInspectorArea->GetSystemMap()[int32_t(system->GetCategory())][systemTypeName] = system;
-			}
-		} else{
-			for(const auto& systemTypeName : systemTypeNames_){
-				currentScene->GetSystemRunnerRef()->RegisterEntity(systemTypeName,entityId);
-			}
-		}
-	}
-}
-
-void AddSystemsForTargetEntitiesCommand::Undo(){
-	auto window = parentArea_->GetParentWindow();
-	if(!window){
-		LOG_ERROR("AddSystemsForTargetEntitiesCommand::Undo: No SceneEditorWindow found.");
-		return;
-	}
-	auto currentScene = window->GetCurrentScene();
-	if(!currentScene){
-		LOG_ERROR("AddSystemsForTargetEntitiesCommand::Undo: No current scene found.");
-		return;
-	}
-	auto* entityInspectorArea = dynamic_cast<EntityInspectorArea*>(window->GetArea(nameof<EntityInspectorArea>()).get());
-	if(!entityInspectorArea){
-		LOG_ERROR("entityInspectorArea not found in SceneEditorWindow.");
-		return;
-	}
-	EntityHandle editEntityHandle = entityInspectorArea->GetEditEntityHandle();
-	for(const auto& entityId : targetEntityHandles_){
-		Entity* entity = currentScene->GetEntity(entityId);
-		if(!entity){
-			LOG_ERROR("Entity with ID '{}' not found.",uuids::to_string(entityId.uuid));
-			continue;
-		}
-
-		if(editEntityHandle == entityId){
-			for(const auto& systemTypeName : systemTypeNames_){
-				currentScene->GetSystemRunnerRef()->RemoveEntity(systemTypeName,entityId);
-				std::shared_ptr<OriGine::ISystem> system = currentScene->GetSystemRunnerRef()->GetSystem(systemTypeName);
-				auto& systems                            = entityInspectorArea->GetSystemMap()[int32_t(system->GetCategory())];
-				auto itr                                 = systems.find(systemTypeName);
-				if(itr != systems.end()){
-					systems.erase(itr);
-				} else{
-					LOG_ERROR("System '{}' not found in EntityInspectorArea's system map.",systemTypeName);
-				}
-			}
-		} else{
-			for(const auto& systemTypeName : systemTypeNames_){
-				currentScene->GetSystemRunnerRef()->RemoveEntity(systemTypeName,entityId);
-			}
-		}
-	}
 }
 
 // ==========================================

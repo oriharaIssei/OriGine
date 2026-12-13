@@ -137,34 +137,7 @@ void ISystem::Edit() {
     ::ImGui::SetNextItemWidth(78);
     InputGuiCommand("Priority", priority_, "%d");
 
-    ::ImGui::Text("EntityCount: %d", static_cast<int>(entities_.size()));
-
     ::ImGui::Separator();
-
-    ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg;
-
-    if (::ImGui::TreeNode("Entities")) {
-        if (::ImGui::BeginTable("Entities", 2, tableFlags)) {
-            ::ImGui::TableSetupColumn("ID");
-            ::ImGui::TableSetupColumn("Type");
-            ::ImGui::TableHeadersRow();
-
-            for (auto& entityID : entities_) {
-                Entity* entity = scene_->GetEntityRepositoryRef()->GetEntity(entityID);
-                if (!entity) {
-                    continue;
-                }
-                ::ImGui::TableNextRow();
-                ::ImGui::TableSetColumnIndex(0);
-                ::ImGui::Text("%s", uuids::to_string(entity->GetHandle().uuid).c_str());
-                ::ImGui::TableSetColumnIndex(1);
-                ::ImGui::Text("%s", entity->GetDataType().c_str());
-            }
-
-            ::ImGui::EndTable();
-        }
-        ::ImGui::TreePop();
-    }
 #endif
 }
 

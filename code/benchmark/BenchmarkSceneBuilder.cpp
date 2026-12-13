@@ -76,10 +76,6 @@ void BuildBenchmarkScene(Scene* _scene, const BenchmarkConfig& _config) {
         if (sphere) {
             sphere->SetLocalRadius(_config.radius);
         }
-
-        // CollisionCheckSystem / MoveSystemByRigidBody の走査対象として登録する
-        moveSystem->AddEntity(handle);
-        collisionSystem->AddEntity(handle);
     }
 
     LOG_INFO("BuildBenchmarkScene: generated {} entities (extent={}, radius={}, seed={}).",
