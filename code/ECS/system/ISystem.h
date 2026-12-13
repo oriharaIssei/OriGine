@@ -176,6 +176,10 @@ namespace OriGine {
 		/// <returns>Sceneへのポインタ</returns>
 		Scene* GetScene() const{ return scene_; }
 		/// <summary>
+		/// 所属Sceneの ComponentRepository を取得する(QuerySystem が Archetype を走査するため)
+		/// </summary>
+		ComponentRepository* GetComponentRepository() const{ return componentRepository_; }
+		/// <summary>
 		/// 所属するSceneを設定する
 		/// </summary>
 		/// <param name="_scene">所属させるScene</param>
