@@ -17,7 +17,7 @@
 // ecs
 #include "component/IComponent.h"
 #include "EngineConfig.h"
-#include "system/ISystem.h"
+#include "system/QuerySystem.h"
 
 namespace OriGine {
 
@@ -150,7 +150,7 @@ public:
 /// 初期化時に Audio コンポーネントの再生を開始するためのシステム.
 /// </summary>
 class AudioInitializeSystem
-    : public ISystem {
+    : public QuerySystem<AudioInitializeSystem, Audio> {
 public:
     AudioInitializeSystem();
     ~AudioInitializeSystem() override;
@@ -166,11 +166,10 @@ public:
     void Finalize() override;
 
     /// <summary>
-    /// エンティティごとの更新処理.
-    /// エンティティに紐付くすべての Audio コンポーネントを再生する.
+    /// 1行分(Audio)の更新処理. Audio コンポーネントを再生する.
+    /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual.
     /// </summary>
-    /// <param name="_entity">更新対象のエンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& _entity) override;
+    void UpdateEntity(EntityId _id, Audio& _audio);
 };
 
 } // namespace OriGine

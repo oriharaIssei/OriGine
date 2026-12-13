@@ -42,7 +42,7 @@ namespace OriGine {
 
 	/// <summary>
 	/// 「対象 = Ts を全て持つ Entity」で決まるシステムの基底(CRTP)。
-	/// entities_ への登録には頼らない。派生側は次のように書くだけ:
+	/// 派生側は次のように書くだけ:
 	///   class MySystem : public QuerySystem&lt;MySystem, Transform, Rigidbody&gt; {
 	///   public:
 	///       void UpdateEntity(EntityId _id, Transform& _t, Rigidbody& _rb);   // public であること
@@ -51,8 +51,8 @@ namespace OriGine {
 	///
 	/// 理由: Entity ごとに virtual UpdateEntity を呼ぶとホットループに間接呼び出しが入り、本体がインライン展開されない。
 	/// CRTP にすれば UpdateEntity は静的に解決され、Chunk 走査のループへインライン展開できる。
-	/// 派生の UpdateEntity(EntityId, Ts&...) は ISystem::UpdateEntity(const EntityHandle&) を名前隠しする
-	/// (オーバーロードにならない)。この基底は ISystem::UpdateEntity も entities_ / EraseDeadEntity も使わない。
+	/// 対象 Entity は Ts を持つかどうかだけで決まり、entities_ / AddEntity の登録には依存しない。
+	/// 派生の UpdateEntity(EntityId, Ts&...) は ISystem::UpdateEntity(const EntityHandle&) を名前隠しする(オーバーロードにならない)。
 	///
 	/// Update 中に構造変更(Add/RemoveComponent, Create/DeleteEntity)をしてはいけない。Chunk が動き、走査中の参照が壊れる。
 	/// </summary>

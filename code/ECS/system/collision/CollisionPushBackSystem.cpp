@@ -22,19 +22,14 @@ void CollisionPushBackSystem::Finalize() {}
 /// <summary>
 /// エンティティの押し戻し処理を行う
 /// </summary>
-/// <param name="_handle">対象のエンティティハンドル</param>
-void CollisionPushBackSystem::UpdateEntity(const EntityHandle& _handle) {
-    CollisionPushBackInfo* collPushbackInfo = GetComponent<CollisionPushBackInfo>(_handle);
-
-    if (collPushbackInfo == nullptr) {
-        LOG_ERROR("EntityHandle {} has no CollisionPushBackInfo component.", uuids::to_string(_handle.uuid));
-        return;
-    }
-
+/// <param name="_id">対象のEntityId</param>
+/// <param name="_pushBackInfo">対象のCollisionPushBackInfo</param>
+/// <param name="_transform">対象のTransform</param>
+void CollisionPushBackSystem::UpdateEntity(EntityId _id, CollisionPushBackInfo& _pushBackInfo, Transform& _transform) {
     Vec3f pushBackSum = Vec3f(0.f, 0.f, 0.f);
 
     // PushBack処理
-    for (auto& [entityID, info] : collPushbackInfo->GetCollisionInfoMap()) {
+    for (auto& [entityID, info] : _pushBackInfo.GetCollisionInfoMap()) {
 
         switch (info.pushBackType) {
         case CollisionPushBackType::PushBack: {
@@ -46,7 +41,7 @@ void CollisionPushBackSystem::UpdateEntity(const EntityHandle& _handle) {
         case CollisionPushBackType::Reflect: {
             pushBackSum += info.collVec;
 
-            Rigidbody* rigidbody      = GetComponent<Rigidbody>(_handle);
+            Rigidbody* rigidbody      = GetComponent<Rigidbody>(GetEntityRef(_id));
             Rigidbody* otherRigidbody = GetComponent<Rigidbody>(EntityHandle(entityID));
 
             if (rigidbody) {
@@ -69,6 +64,5 @@ void CollisionPushBackSystem::UpdateEntity(const EntityHandle& _handle) {
         }
     }
 
-    Transform* transform = GetComponent<Transform>(_handle);
-    transform->translate += pushBackSum;
+    _transform.translate += pushBackSum;
 }

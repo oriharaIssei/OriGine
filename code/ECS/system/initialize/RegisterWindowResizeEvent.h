@@ -28,13 +28,6 @@ public:
     void Finalize() override;
 
 private:
-    /// <summary>
-    /// エンティティごとの更新処理（使用しない）
-    /// </summary>
-    /// <param name="_handle">エンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& _handle) override;
-
-private:
     int32_t spriteResizeEventIndex_    = -1; // スプライトのリサイズイベントのインデックス
     int32_t sceneViewResizeEventIndex_ = -1; // シーンビューのリサイズイベントのインデックス
 };

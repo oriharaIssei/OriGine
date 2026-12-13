@@ -75,8 +75,3 @@ void RegisterWindowResizeEvent::Finalize() {
 #endif // _DEBUG
 }
 
-/// <summary>
-/// エンティティごとの更新処理（このシステムはイベント登録専用のため使用しない）
-/// </summary>
-void RegisterWindowResizeEvent::UpdateEntity(const EntityHandle& /*_owner*/) {
-}

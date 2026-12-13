@@ -1,6 +1,7 @@
 #pragma once
 
-#include "system/ISystem.h"
+#include "system/QuerySystem.h"
+#include "component/transform/CameraTransform.h"
 
 namespace OriGine {
 
@@ -8,7 +9,7 @@ namespace OriGine {
 /// シーン初期化時にカメラを指定したCameraTransformで初期化するシステム
 /// </summary>
 class CameraInitialize
-    : public ISystem {
+    : public QuerySystem<CameraInitialize, CameraTransform> {
 public:
     CameraInitialize();
     ~CameraInitialize() override;
@@ -23,12 +24,11 @@ public:
     /// </summary>
     void Finalize() override;
 
-private:
     /// <summary>
-    /// エンティティの更新（カメラの初期化）
+    /// 1行分(CameraTransform)のカメラ初期化。
+    /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。Transform は持っていれば同期する(任意)。
     /// </summary>
-    /// <param name="_handle">エンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& _handle) override;
+    void UpdateEntity(EntityId _id, CameraTransform& _cameraTransform);
 };
 
 } // namespace OriGine

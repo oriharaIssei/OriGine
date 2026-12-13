@@ -39,11 +39,6 @@ void GpuParticleEmitterWorkSystem::Initialize() {
 /// 全体の更新処理
 /// </summary>
 void GpuParticleEmitterWorkSystem::Update() {
-    if (entities_.empty()) {
-        return;
-    }
-    ISystem::EraseDeadEntity();
-
     /// Update する必要があるかどうか調べる
     {
         if (!workEmitters_.empty()) {

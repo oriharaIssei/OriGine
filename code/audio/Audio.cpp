@@ -365,7 +365,7 @@ void OriGine::from_json(const nlohmann::json& _j, Audio& _comp) {
 #pragma endregion "Audio"
 
 /// <summary> コンストラクタ. Initialize カテゴリのシステムとして登録される. </summary>
-AudioInitializeSystem::AudioInitializeSystem() : ISystem(SystemCategory::Initialize) {};
+AudioInitializeSystem::AudioInitializeSystem() : QuerySystem(SystemCategory::Initialize) {};
 
 /// <summary> デストラクタ. </summary>
 AudioInitializeSystem::~AudioInitializeSystem() {}
@@ -376,19 +376,10 @@ void AudioInitializeSystem::Initialize() {}
 void AudioInitializeSystem::Finalize() {}
 
 /// <summary>
-/// エンティティごとの更新処理.
-/// エンティティに紐付くすべての Audio コンポーネントを再生する.
+/// 1行分(Audio)の更新処理. Audio コンポーネントを再生する.
 /// </summary>
-/// <param name="_entity">更新対象のエンティティハンドル</param>
-void AudioInitializeSystem::UpdateEntity(const EntityHandle& _entity) {
-    // entityの持つ AuidoComponentをすべて取得.
-    // 存在していればすべて再生
-    auto components = ToComponentSpan(GetComponent<Audio>(_entity));
-
-    if (components.empty()) {
-        return;
-    }
-    for (auto& audio : components) {
-        audio.Play();
-    }
+/// <param name="_id">対象のEntityId(未使用)</param>
+/// <param name="_audio">対象のAudio</param>
+void AudioInitializeSystem::UpdateEntity(EntityId, Audio& _audio) {
+    _audio.Play();
 }

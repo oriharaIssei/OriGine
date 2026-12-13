@@ -116,6 +116,21 @@ namespace OriGine {
 		ComponentType* GetComponent(EntityRef _ref);
 
 		/// <summary>
+		/// EntityId から世代付き参照を作る。QuerySystem の UpdateEntity(EntityId, ...) の中で、
+		/// 同じ Entity の他のコンポーネントを GetComponent(EntityRef) で引くときに使う(uuid のハッシュ引きを挟まない)
+		/// </summary>
+		EntityRef GetEntityRef(EntityId _id) const{ return entityRepository_->GetRef(_id); }
+
+		/// <summary>
+		/// EntityId から EntityHandle を引く。ログ出力や、Handle しか受け取らない API(他システムへの受け渡し等)用。
+		/// 生きていない Id なら無効なハンドルを返す
+		/// </summary>
+		EntityHandle GetEntityHandle(EntityId _id) const{
+			const Entity* entity = entityRepository_->GetEntity(entityRepository_->GetRef(_id));
+			return entity ? entity->GetHandle() : EntityHandle{};
+		}
+
+		/// <summary>
 		/// 型 ComponentType を持つ全 Entity を走査する。
 		/// _fn(const EntityHandle&, ComponentType&)。_fn の中で Component の追加・削除をしてはいけない。
 		/// </summary>

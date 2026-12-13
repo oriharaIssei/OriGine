@@ -221,9 +221,7 @@ void CollisionCheckSystem::Update() {
 /// <summary>
 /// 終了処理
 /// </summary>
-void CollisionCheckSystem::Finalize() {
-    entities_.clear();
-}
+void CollisionCheckSystem::Finalize() {}
 
 /// <summary>
 /// エンティティペア間の衝突判定を行う

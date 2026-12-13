@@ -89,7 +89,7 @@ static void ApplyBlendedAnimation(
 }
 
 SkinningAnimationSystem::SkinningAnimationSystem()
-    : ISystem(SystemCategory::Effect) {}
+    : QuerySystem(SystemCategory::Effect) {}
 
 /// <summary>
 /// デストラクタ
@@ -119,196 +119,193 @@ void SkinningAnimationSystem::Finalize() {
 /// <summary>
 /// 各エンティティのスキニングアニメーションを更新する
 /// </summary>
-/// <param name="_handle">対象のエンティティハンドル</param>
-void SkinningAnimationSystem::UpdateEntity(const EntityHandle& _handle) {
-    auto skinningAnimationComps = ToComponentSpan(GetComponent<SkinningAnimationComponent>(_handle));
-
+/// <param name="_id">対象のEntityId</param>
+/// <param name="_animationComponent">対象のSkinningAnimationComponent</param>
+void SkinningAnimationSystem::UpdateEntity(EntityId _id, SkinningAnimationComponent& _animationComponent) {
     const float deltaTime = Engine::GetInstance()->GetDeltaTimer()->GetScaledDeltaTime("Effect");
-    for (auto& animationComponent : skinningAnimationComps) {
-        int32_t currentAnimationIndex = animationComponent.GetCurrentAnimationIndex();
-        if (!animationComponent.IsPrePlay() && animationComponent.IsPlay()) {
-            animationComponent.CreateSkinnedVertex(this->GetScene());
-        }
-
-        animationComponent.SetIsPrePlay(currentAnimationIndex, animationComponent.IsPlay());
-        if (!animationComponent.IsPlay(currentAnimationIndex)) {
-            continue;
-        }
-        if (!animationComponent.GetAnimationData()) {
-            continue;
-        }
-
-        animationComponent.SetIsEnd(currentAnimationIndex, false);
-
-        // アニメーションの更新
-        float currentTime = animationComponent.GetAnimationCurrentTime(currentAnimationIndex);
-        currentTime += deltaTime * animationComponent.GetPlaybackSpeed(currentAnimationIndex);
-        float duration = animationComponent.GetAnimationDuration(currentAnimationIndex);
-        if (currentTime >= duration) {
-            if (animationComponent.IsLoop(currentAnimationIndex)) {
-                currentTime = std::fmod(currentTime, duration);
-            } else {
-                currentTime = duration;
-                animationComponent.SetIsEnd(currentAnimationIndex, true);
-            }
-        }
-
-        animationComponent.SetAnimationCurrentTime(currentAnimationIndex, currentTime);
-
-        // アニメーションの状態を更新
-        auto* modelRenderer = GetComponent<ModelMeshRenderer>(_handle);
-        if (!modelRenderer) {
-            LOG_ERROR("ModelMeshRenderer not found for entity: {}", uuids::to_string(_handle.uuid));
-            return;
-        }
-
-        // スキニングするのは ModelMeshRenderer の型内配列のうち、束縛したモデルのメッシュだけ
-        const ModelMeshRenderer::ModelSlot* modelSlot = modelRenderer->GetModelSlot(animationComponent.GetBindModelIndex());
-        if (!modelSlot) {
-            LOG_ERROR("ModelMeshRenderer has no model for entity: {}", uuids::to_string(_handle.uuid));
-            return;
-        }
-        ModelMeshData* modelMeshData = ModelManager::GetInstance()->GetModelMeshData(modelSlot->directory, modelSlot->fileName);
-        if (!modelMeshData) {
-            LOG_ERROR("ModelMeshData not found for entity: {}", uuids::to_string(_handle.uuid));
-            return;
-        }
-
-        auto& clusterDataMap = modelMeshData->skinClusterDataMap;
-        auto& skeleton       = animationComponent.GetSkeletonRef();
-
-        // アニメーションが遷移しているかどうか
-        if (animationComponent.IsTransitioning()) {
-            // 遷移時間の 更新
-            int32_t nextAnimationIndex = animationComponent.GetNextAnimationIndex();
-            if (nextAnimationIndex < 0 || nextAnimationIndex >= static_cast<int32_t>(animationComponent.GetAnimationTable().size())) {
-                LOG_ERROR("Invalid next animation index: {}", nextAnimationIndex);
-                continue;
-            }
-
-            float transitionCurrentTime = animationComponent.GetBlendCurrentTime();
-            transitionCurrentTime += deltaTime;
-
-            if (transitionCurrentTime >= animationComponent.GetBlendTime()) {
-                transitionCurrentTime = animationComponent.GetBlendTime();
-                animationComponent.EndTransition(); // トランジションを終了
-            }
-            animationComponent.SetBlendCurrentTime(transitionCurrentTime);
-
-            // 次のアニメーションの更新
-            float nextAnimationCurrentTime = animationComponent.GetAnimationCurrentTime(nextAnimationIndex);
-            nextAnimationCurrentTime += deltaTime * animationComponent.GetPlaybackSpeed(nextAnimationIndex);
-            float nextDuration = animationComponent.GetAnimationDuration(nextAnimationIndex);
-            if (nextAnimationCurrentTime >= nextDuration) {
-                if (animationComponent.IsLoop(currentAnimationIndex)) {
-                    nextAnimationCurrentTime = std::fmod(nextAnimationCurrentTime, nextDuration);
-                } else {
-                    nextAnimationCurrentTime = nextDuration;
-                    animationComponent.SetIsEnd(nextAnimationIndex, true);
-                }
-            }
-            animationComponent.SetAnimationCurrentTime(nextAnimationIndex, nextAnimationCurrentTime);
-
-            ApplyBlendedAnimation(
-                skeleton,
-                animationComponent.GetAnimationData(currentAnimationIndex),
-                currentTime,
-                animationComponent.GetAnimationData(nextAnimationIndex),
-                nextAnimationCurrentTime,
-                transitionCurrentTime / animationComponent.GetBlendTime());
-        } else {
-            ApplyAnimation(
-                skeleton,
-                animationComponent.GetAnimationData(currentAnimationIndex),
-                currentTime);
-        }
-        // Skeleton::Update()（model/Model.cpp）は、上で書き込んだ各Jointのローカル変換(scale/rotate/translate)から
-        // localMatrixを組み立て、親JointのskeletonSpaceMatrixに掛け合わせて子から根へ連鎖させることで、
-        // 各Jointの「スケルトン空間(モデルのルートを基準にした空間)」での現在の姿勢行列を求める
-        skeleton.Update();
-
-        auto& commandList = dxCommand_->GetCommandList();
-        auto& meshGroup   = modelRenderer->GetMeshGroup();
-
-        StartCS();
-
-        const auto [boundMeshBegin, boundMeshCount] = modelRenderer->GetModelMeshRange(animationComponent.GetBindModelIndex());
-        const int32_t meshEnd                       = (std::min)(static_cast<int32_t>(boundMeshBegin + boundMeshCount), static_cast<int32_t>(meshGroup->size()));
-        for (int32_t meshIdx = static_cast<int32_t>(boundMeshBegin); meshIdx < meshEnd; ++meshIdx) {
-            auto& mesh = meshGroup->at(meshIdx);
-            // スキニングされた頂点バッファを更新
-            auto& skinnedVertexBuffer = animationComponent.GetSkinnedVertexBuffer(meshIdx);
-
-            if (!skinnedVertexBuffer.buffer.IsValid()) {
-                continue; // スキニングされた頂点バッファが無効な場合はスキップ
-            }
-
-            auto clusterItr = clusterDataMap.find(mesh.GetName());
-            if (clusterItr == clusterDataMap.end()) {
-                LOG_ERROR("SkinClusterData not found for mesh at index {}", meshIdx);
-                continue;
-            }
-            auto& clusterData = clusterItr->second;
-            // SkinCluster::UpdateMatrixPalette()（model/Model.cpp）が、このメッシュに対応する
-            // 「行列パレット」(Joint毎のスキニング行列の配列)を作り直す。
-            // 各Jointについて inverseBindPoseMatrix * skeletonSpaceMatrix を計算しているが、
-            // これは「バインドポーズ(モデリング時の初期姿勢)からJointのローカル空間へ戻す(inverseBindPoseMatrix)→
-            // 現在のアニメーション後の姿勢へ変換する(skeletonSpaceMatrix)」という2段の変換を1本の行列に合成したもの。
-            // 頂点はバインドポーズの座標のまま保持されているため、この行列を掛けることで
-            // 「バインドポーズを打ち消してから現在のポーズを適用する」ことになり、初めて正しく動く。
-            // 加えて、法線は位置と違い平行移動の影響を受けず、非一様スケールや剪断があると
-            // 単純に同じ行列を掛けると面に対して垂直でなくなってしまうため、
-            // 逆転置行列(Transpose(Inverse(...)))を別途用意し、法線専用にGPU側へ渡している。
-            clusterData.UpdateMatrixPalette(skeleton);
-
-            // Compute Shaderの各ルートパラメータに、スキニングに必要なバッファを紐付ける。
-            // 出力先の頂点バッファ(UAV)・入力元の元頂点バッファ(SRV)・行列パレット(SRV)・
-            // 頂点ごとのJoint影響度(SRV)をシェーダから参照できるようにする
-            commandList->SetComputeRootDescriptorTable(
-                kOutputVertexBufferIndex_,
-                skinnedVertexBuffer.descriptor.GetGpuHandle());
-            commandList->SetComputeRootShaderResourceView(
-                kInputVertexBufferIndex_,
-                mesh.GetVBView().BufferLocation);
-            commandList->SetComputeRootDescriptorTable(
-                kMatrixPaletteBufferIndex_,
-                clusterData.skeletonMatrixPaletteBuffer_.GetSrv().GetGpuHandle());
-            commandList->SetComputeRootDescriptorTable(
-                kVertexInfluenceBufferIndex_,
-                clusterData.vertexInfluencesBuffer_.GetSrv().GetGpuHandle());
-
-            clusterData.skinningInfoBuffer_->vertexSize =
-                mesh.GetVBView().SizeInBytes / mesh.GetVBView().StrideInBytes;
-            clusterData.skinningInfoBuffer_.ConvertToBuffer();
-
-            commandList->SetComputeRootConstantBufferView(
-                kSkinningInformationBufferIndex_,
-                clusterData.skinningInfoBuffer_.GetResource().GetResource()->GetGPUVirtualAddress());
-
-            // 出力頂点バッファは直前まで頂点/定数バッファとして読まれていたので、
-            // Compute ShaderがUAVとして書き込めるようUNORDERED_ACCESS状態へ遷移させる
-            dxCommand_->ResourceBarrier(
-                skinnedVertexBuffer.buffer.GetResource(),
-                D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-
-            // 頂点数をシェーダ側のスレッドグループサイズ(1024)で割って必要なグループ数を求める。
-            // 端数がある場合も1グループ分余分に確保するため+1023してから割る(切り上げ)
-            UINT dispatchCount = (clusterData.skinningInfoBuffer_->vertexSize + 1023) / 1024;
-
-            commandList->Dispatch(
-                dispatchCount, // 1ワークグループあたり1024頂点を処理
-                1,
-                1); // X方向に分割、YとZは1
-
-            // Compute Shaderでの書き込みが終わったので、以降レンダリングパスで
-            // 頂点バッファ/定数バッファとして読めるよう状態を戻す
-            dxCommand_->ResourceBarrier(
-                skinnedVertexBuffer.buffer.GetResource(),
-                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
-        }
-
-        ExecuteCS();
+    int32_t currentAnimationIndex = _animationComponent.GetCurrentAnimationIndex();
+    if (!_animationComponent.IsPrePlay() && _animationComponent.IsPlay()) {
+        _animationComponent.CreateSkinnedVertex(this->GetScene());
     }
+
+    _animationComponent.SetIsPrePlay(currentAnimationIndex, _animationComponent.IsPlay());
+    if (!_animationComponent.IsPlay(currentAnimationIndex)) {
+        return;
+    }
+    if (!_animationComponent.GetAnimationData()) {
+        return;
+    }
+
+    _animationComponent.SetIsEnd(currentAnimationIndex, false);
+
+    // アニメーションの更新
+    float currentTime = _animationComponent.GetAnimationCurrentTime(currentAnimationIndex);
+    currentTime += deltaTime * _animationComponent.GetPlaybackSpeed(currentAnimationIndex);
+    float duration = _animationComponent.GetAnimationDuration(currentAnimationIndex);
+    if (currentTime >= duration) {
+        if (_animationComponent.IsLoop(currentAnimationIndex)) {
+            currentTime = std::fmod(currentTime, duration);
+        } else {
+            currentTime = duration;
+            _animationComponent.SetIsEnd(currentAnimationIndex, true);
+        }
+    }
+
+    _animationComponent.SetAnimationCurrentTime(currentAnimationIndex, currentTime);
+
+    // アニメーションの状態を更新
+    auto* modelRenderer = GetComponent<ModelMeshRenderer>(GetEntityRef(_id));
+    if (!modelRenderer) {
+        LOG_ERROR("ModelMeshRenderer not found for entity: {}", uuids::to_string(GetEntityHandle(_id).uuid));
+        return;
+    }
+
+    // スキニングするのは ModelMeshRenderer の型内配列のうち、束縛したモデルのメッシュだけ
+    const ModelMeshRenderer::ModelSlot* modelSlot = modelRenderer->GetModelSlot(_animationComponent.GetBindModelIndex());
+    if (!modelSlot) {
+        LOG_ERROR("ModelMeshRenderer has no model for entity: {}", uuids::to_string(GetEntityHandle(_id).uuid));
+        return;
+    }
+    ModelMeshData* modelMeshData = ModelManager::GetInstance()->GetModelMeshData(modelSlot->directory, modelSlot->fileName);
+    if (!modelMeshData) {
+        LOG_ERROR("ModelMeshData not found for entity: {}", uuids::to_string(GetEntityHandle(_id).uuid));
+        return;
+    }
+
+    auto& clusterDataMap = modelMeshData->skinClusterDataMap;
+    auto& skeleton       = _animationComponent.GetSkeletonRef();
+
+    // アニメーションが遷移しているかどうか
+    if (_animationComponent.IsTransitioning()) {
+        // 遷移時間の 更新
+        int32_t nextAnimationIndex = _animationComponent.GetNextAnimationIndex();
+        if (nextAnimationIndex < 0 || nextAnimationIndex >= static_cast<int32_t>(_animationComponent.GetAnimationTable().size())) {
+            LOG_ERROR("Invalid next animation index: {}", nextAnimationIndex);
+            return;
+        }
+
+        float transitionCurrentTime = _animationComponent.GetBlendCurrentTime();
+        transitionCurrentTime += deltaTime;
+
+        if (transitionCurrentTime >= _animationComponent.GetBlendTime()) {
+            transitionCurrentTime = _animationComponent.GetBlendTime();
+            _animationComponent.EndTransition(); // トランジションを終了
+        }
+        _animationComponent.SetBlendCurrentTime(transitionCurrentTime);
+
+        // 次のアニメーションの更新
+        float nextAnimationCurrentTime = _animationComponent.GetAnimationCurrentTime(nextAnimationIndex);
+        nextAnimationCurrentTime += deltaTime * _animationComponent.GetPlaybackSpeed(nextAnimationIndex);
+        float nextDuration = _animationComponent.GetAnimationDuration(nextAnimationIndex);
+        if (nextAnimationCurrentTime >= nextDuration) {
+            if (_animationComponent.IsLoop(currentAnimationIndex)) {
+                nextAnimationCurrentTime = std::fmod(nextAnimationCurrentTime, nextDuration);
+            } else {
+                nextAnimationCurrentTime = nextDuration;
+                _animationComponent.SetIsEnd(nextAnimationIndex, true);
+            }
+        }
+        _animationComponent.SetAnimationCurrentTime(nextAnimationIndex, nextAnimationCurrentTime);
+
+        ApplyBlendedAnimation(
+            skeleton,
+            _animationComponent.GetAnimationData(currentAnimationIndex),
+            currentTime,
+            _animationComponent.GetAnimationData(nextAnimationIndex),
+            nextAnimationCurrentTime,
+            transitionCurrentTime / _animationComponent.GetBlendTime());
+    } else {
+        ApplyAnimation(
+            skeleton,
+            _animationComponent.GetAnimationData(currentAnimationIndex),
+            currentTime);
+    }
+    // Skeleton::Update()（model/Model.cpp）は、上で書き込んだ各Jointのローカル変換(scale/rotate/translate)から
+    // localMatrixを組み立て、親JointのskeletonSpaceMatrixに掛け合わせて子から根へ連鎖させることで、
+    // 各Jointの「スケルトン空間(モデルのルートを基準にした空間)」での現在の姿勢行列を求める
+    skeleton.Update();
+
+    auto& commandList = dxCommand_->GetCommandList();
+    auto& meshGroup   = modelRenderer->GetMeshGroup();
+
+    StartCS();
+
+    const auto [boundMeshBegin, boundMeshCount] = modelRenderer->GetModelMeshRange(_animationComponent.GetBindModelIndex());
+    const int32_t meshEnd                       = (std::min)(static_cast<int32_t>(boundMeshBegin + boundMeshCount), static_cast<int32_t>(meshGroup->size()));
+    for (int32_t meshIdx = static_cast<int32_t>(boundMeshBegin); meshIdx < meshEnd; ++meshIdx) {
+        auto& mesh = meshGroup->at(meshIdx);
+        // スキニングされた頂点バッファを更新
+        auto& skinnedVertexBuffer = _animationComponent.GetSkinnedVertexBuffer(meshIdx);
+
+        if (!skinnedVertexBuffer.buffer.IsValid()) {
+            return; // スキニングされた頂点バッファが無効な場合はスキップ
+        }
+
+        auto clusterItr = clusterDataMap.find(mesh.GetName());
+        if (clusterItr == clusterDataMap.end()) {
+            LOG_ERROR("SkinClusterData not found for mesh at index {}", meshIdx);
+            return;
+        }
+        auto& clusterData = clusterItr->second;
+        // SkinCluster::UpdateMatrixPalette()（model/Model.cpp）が、このメッシュに対応する
+        // 「行列パレット」(Joint毎のスキニング行列の配列)を作り直す。
+        // 各Jointについて inverseBindPoseMatrix * skeletonSpaceMatrix を計算しているが、
+        // これは「バインドポーズ(モデリング時の初期姿勢)からJointのローカル空間へ戻す(inverseBindPoseMatrix)→
+        // 現在のアニメーション後の姿勢へ変換する(skeletonSpaceMatrix)」という2段の変換を1本の行列に合成したもの。
+        // 頂点はバインドポーズの座標のまま保持されているため、この行列を掛けることで
+        // 「バインドポーズを打ち消してから現在のポーズを適用する」ことになり、初めて正しく動く。
+        // 加えて、法線は位置と違い平行移動の影響を受けず、非一様スケールや剪断があると
+        // 単純に同じ行列を掛けると面に対して垂直でなくなってしまうため、
+        // 逆転置行列(Transpose(Inverse(...)))を別途用意し、法線専用にGPU側へ渡している。
+        clusterData.UpdateMatrixPalette(skeleton);
+
+        // Compute Shaderの各ルートパラメータに、スキニングに必要なバッファを紐付ける。
+        // 出力先の頂点バッファ(UAV)・入力元の元頂点バッファ(SRV)・行列パレット(SRV)・
+        // 頂点ごとのJoint影響度(SRV)をシェーダから参照できるようにする
+        commandList->SetComputeRootDescriptorTable(
+            kOutputVertexBufferIndex_,
+            skinnedVertexBuffer.descriptor.GetGpuHandle());
+        commandList->SetComputeRootShaderResourceView(
+            kInputVertexBufferIndex_,
+            mesh.GetVBView().BufferLocation);
+        commandList->SetComputeRootDescriptorTable(
+            kMatrixPaletteBufferIndex_,
+            clusterData.skeletonMatrixPaletteBuffer_.GetSrv().GetGpuHandle());
+        commandList->SetComputeRootDescriptorTable(
+            kVertexInfluenceBufferIndex_,
+            clusterData.vertexInfluencesBuffer_.GetSrv().GetGpuHandle());
+
+        clusterData.skinningInfoBuffer_->vertexSize =
+            mesh.GetVBView().SizeInBytes / mesh.GetVBView().StrideInBytes;
+        clusterData.skinningInfoBuffer_.ConvertToBuffer();
+
+        commandList->SetComputeRootConstantBufferView(
+            kSkinningInformationBufferIndex_,
+            clusterData.skinningInfoBuffer_.GetResource().GetResource()->GetGPUVirtualAddress());
+
+        // 出力頂点バッファは直前まで頂点/定数バッファとして読まれていたので、
+        // Compute ShaderがUAVとして書き込めるようUNORDERED_ACCESS状態へ遷移させる
+        dxCommand_->ResourceBarrier(
+            skinnedVertexBuffer.buffer.GetResource(),
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+
+        // 頂点数をシェーダ側のスレッドグループサイズ(1024)で割って必要なグループ数を求める。
+        // 端数がある場合も1グループ分余分に確保するため+1023してから割る(切り上げ)
+        UINT dispatchCount = (clusterData.skinningInfoBuffer_->vertexSize + 1023) / 1024;
+
+        commandList->Dispatch(
+            dispatchCount, // 1ワークグループあたり1024頂点を処理
+            1,
+            1); // X方向に分割、YとZは1
+
+        // Compute Shaderでの書き込みが終わったので、以降レンダリングパスで
+        // 頂点バッファ/定数バッファとして読めるよう状態を戻す
+        dxCommand_->ResourceBarrier(
+            skinnedVertexBuffer.buffer.GetResource(),
+            D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+    }
+
+    ExecuteCS();
 }
 
 /// <summary>

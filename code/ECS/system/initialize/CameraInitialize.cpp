@@ -10,7 +10,7 @@
 
 using namespace OriGine;
 
-CameraInitialize::CameraInitialize() : ISystem(SystemCategory::Initialize) {}
+CameraInitialize::CameraInitialize() : QuerySystem(SystemCategory::Initialize) {}
 CameraInitialize::~CameraInitialize() {}
 
 /// <summary>
@@ -26,23 +26,19 @@ void CameraInitialize::Finalize() {}
 /// <summary>
 /// エンティティの更新（カメラの初期化）
 /// </summary>
-/// <param name="_handle">エンティティハンドル</param>
-void CameraInitialize::UpdateEntity(const EntityHandle& _handle) {
-    CameraTransform* cameraTransform = GetComponent<CameraTransform>(_handle);
-    if (!cameraTransform) {
-        return;
-    }
-
+/// <param name="_id">対象のEntityId</param>
+/// <param name="_cameraTransform">対象のCameraTransform</param>
+void CameraInitialize::UpdateEntity(EntityId _id, CameraTransform& _cameraTransform) {
     // transformがあれば、同期
-    Transform* transform = GetComponent<Transform>(_handle);
+    Transform* transform = GetComponent<Transform>(GetEntityRef(_id));
     if (transform) {
-        transform->rotate    = cameraTransform->rotate;
-        transform->translate = cameraTransform->translate;
+        transform->rotate    = _cameraTransform.rotate;
+        transform->translate = _cameraTransform.translate;
         transform->UpdateMatrix();
     }
 
-    cameraTransform->UpdateMatrix();
-    CameraManager::GetInstance()->SetTransform(GetScene(), *cameraTransform);
+    _cameraTransform.UpdateMatrix();
+    CameraManager::GetInstance()->SetTransform(GetScene(), _cameraTransform);
     CameraManager::GetInstance()->DataConvertToBuffer(GetScene());
 
     // cameraAnimation

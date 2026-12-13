@@ -1,6 +1,7 @@
 #pragma once
 
-#include "system/ISystem.h"
+#include "system/QuerySystem.h"
+#include "component/effect/particle/emitter/ParticleSystem.h"
 
 namespace OriGine {
 
@@ -8,12 +9,12 @@ namespace OriGine {
 /// ParticleSystem の動作を管理するシステム
 /// </summary>
 class ParticleSystemWorkSystem
-    : public ISystem {
+    : public QuerySystem<ParticleSystemWorkSystem, ParticleSystem> {
 public:
     /// <summary>
     /// コンストラクタ
     /// </summary>
-    ParticleSystemWorkSystem() : ISystem(SystemCategory::Effect) {}
+    ParticleSystemWorkSystem() : QuerySystem(SystemCategory::Effect) {}
 
     /// <summary>
     /// デストラクタ
@@ -30,12 +31,11 @@ public:
     /// </summary>
     void Finalize() override;
 
-protected:
     /// <summary>
-    /// 各エンティティのエミッターを更新する
+    /// 1行分(ParticleSystem)のエミッターを更新する。
+    /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。
     /// </summary>
-    /// <param name="_handle">対象のエンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& _handle) override;
+    void UpdateEntity(EntityId _id, ParticleSystem& _emitter);
 };
 
 } // namespace OriGine

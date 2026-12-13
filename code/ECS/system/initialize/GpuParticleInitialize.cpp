@@ -8,6 +8,7 @@
 #include "directX12/ShaderManager.h"
 
 /// ECS
+#include "system/QuerySystem.h"
 #include "component/effect/particle/gpuParticle/GpuParticle.h"
 
 using namespace OriGine;
@@ -33,20 +34,20 @@ void GpuParticleInitialize::Initialize() {
 }
 
 /// <summary>
-/// 登録エンティティ全てについて、GPUパーティクルバッファの初期化ディスパッチをまとめて発行する
+/// GpuParticleEmitter を持つ全エンティティについて、GPUパーティクルバッファの初期化ディスパッチをまとめて発行する
 /// </summary>
 void GpuParticleInitialize::Update() {
-    if (entities_.empty()) {
+    // 対象が無いのに StartCS だけ発行するとコマンドリストが Close されないまま残るので、先に弾く
+    if (!HasAnyComponent<GpuParticleEmitter>()) {
         return;
     }
-    ISystem::EraseDeadEntity();
 
     usingCS_ = false;
 
     StartCS();
-    for (auto& id : entities_) {
-        UpdateEntity(id);
-    }
+    QueryDetail::ForEachRow<GpuParticleEmitter>(*GetComponentRepository(), [this](EntityId _id, GpuParticleEmitter& _emitter) {
+        UpdateEntity(_id, _emitter);
+    });
     // 1件もDispatchしていない場合はコマンドリストが空のままなので、
     // わざわざExecuteCS(GPU実行~完了待ち)を行わずコストを避ける
     if (usingCS_) {
@@ -69,52 +70,45 @@ void GpuParticleInitialize::Finalize() {
 /// エンティティが持つ各GpuParticleEmitterについて、初期化用Compute Shaderをディスパッチし、
 /// パーティクルバッファとフリーリスト(空きスロット管理用バッファ)を初期状態へ書き込む
 /// </summary>
-/// <param name="_handle">対象のエンティティハンドル</param>
-void GpuParticleInitialize::UpdateEntity(const EntityHandle& _handle) {
+/// <param name="_id">対象のEntityId(未使用)</param>
+/// <param name="_gpuParticleEmitter">対象のGpuParticleEmitter</param>
+void GpuParticleInitialize::UpdateEntity(EntityId, GpuParticleEmitter& _gpuParticleEmitter) {
     auto& commandList = dxCommand_->GetCommandList();
 
-    auto gpuParticleVec = ToComponentSpan(GetComponent<GpuParticleEmitter>(_handle));
-
-    for (auto itr = gpuParticleVec.begin();
-        itr != gpuParticleVec.end();
-        ++itr) {
-
-        GpuParticleEmitter& gpuParticleEmitter = *itr;
-        if (!gpuParticleEmitter.IsActive()) {
-            continue; // 非アクティブなパーティクルはスキップ
-        }
-
-        // u0: パーティクル本体のデータ配列
-        commandList->SetComputeRootDescriptorTable(
-            kParticleBufferIndex_,
-            gpuParticleEmitter.GetParticleUavDescriptor().GetGpuHandle());
-
-        // u1: フリーリストのスタックポインタ(先頭インデックス)。
-        // 発生時にここをデクリメントして空きスロットを1つ取り出し、消滅時にインクリメントして返却する
-        commandList->SetComputeRootDescriptorTable(
-            kFreeIndexBufferIndex_,
-            gpuParticleEmitter.GetFreeIndexUavDescriptor().GetGpuHandle());
-
-        // u2: 未使用パーティクルのインデックスを積んだフリーリスト本体
-        commandList->SetComputeRootDescriptorTable(
-            kFreeListBufferIndex_,
-            gpuParticleEmitter.GetFreeListUavDescriptor().GetGpuHandle());
-
-        gpuParticleEmitter.GetShapeBuffer().ConvertToBuffer();
-        gpuParticleEmitter.GetShapeBuffer().SetForComputeRootParameter(
-            commandList.Get(),
-            kEmitterShapeIndex);
-
-        // 最大パーティクル数をスレッドグループサイズ(1024)で割り切り上げ、
-        // 全パーティクル分を1回のディスパッチで初期化できるグループ数を求める
-        UINT dispatchCount = (gpuParticleEmitter.GetParticleSize() + 1023) / 1024;
-        commandList->Dispatch(
-            dispatchCount, // 1ワークグループあたり1024頂点を処理
-            1,
-            1); // X方向に分割、YとZは1
-
-        usingCS_ = true;
+    if (!_gpuParticleEmitter.IsActive()) {
+        return; // 非アクティブなパーティクルはスキップ
     }
+
+    // u0: パーティクル本体のデータ配列
+    commandList->SetComputeRootDescriptorTable(
+        kParticleBufferIndex_,
+        _gpuParticleEmitter.GetParticleUavDescriptor().GetGpuHandle());
+
+    // u1: フリーリストのスタックポインタ(先頭インデックス)。
+    // 発生時にここをデクリメントして空きスロットを1つ取り出し、消滅時にインクリメントして返却する
+    commandList->SetComputeRootDescriptorTable(
+        kFreeIndexBufferIndex_,
+        _gpuParticleEmitter.GetFreeIndexUavDescriptor().GetGpuHandle());
+
+    // u2: 未使用パーティクルのインデックスを積んだフリーリスト本体
+    commandList->SetComputeRootDescriptorTable(
+        kFreeListBufferIndex_,
+        _gpuParticleEmitter.GetFreeListUavDescriptor().GetGpuHandle());
+
+    _gpuParticleEmitter.GetShapeBuffer().ConvertToBuffer();
+    _gpuParticleEmitter.GetShapeBuffer().SetForComputeRootParameter(
+        commandList.Get(),
+        kEmitterShapeIndex);
+
+    // 最大パーティクル数をスレッドグループサイズ(1024)で割り切り上げ、
+    // 全パーティクル分を1回のディスパッチで初期化できるグループ数を求める
+    UINT dispatchCount = (_gpuParticleEmitter.GetParticleSize() + 1023) / 1024;
+    commandList->Dispatch(
+        dispatchCount, // 1ワークグループあたり1024頂点を処理
+        1,
+        1); // X方向に分割、YとZは1
+
+    usingCS_ = true;
 }
 
 /// <summary>

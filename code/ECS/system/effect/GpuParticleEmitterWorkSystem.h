@@ -67,12 +67,6 @@ public:
     void Finalize() override;
 
     /// <summary>
-    /// エンティティの更新 (GpuParticleでは特別に使用しない)
-    /// </summary>
-    /// <param name="entity">対象のエンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& /*entity*/) override {}
-
-    /// <summary>
     /// パーティクルの更新を行う (GPUコンピュート実行)
     /// </summary>
     /// <param name="_emitter">対象のエミッター</param>

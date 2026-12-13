@@ -20,65 +20,56 @@ void ParticleSystemWorkSystem::Initialize() {}
 /// <summary>
 /// 終了処理
 /// </summary>
-void ParticleSystemWorkSystem::Finalize() {
-    entities_.clear();
-}
+void ParticleSystemWorkSystem::Finalize() {}
 
 /// <summary>
-/// 各エンティティのエミッターを更新する
+/// 1行分のエミッターを更新する
 /// </summary>
-/// <param name="_handle">対象のエンティティハンドル</param>
-void ParticleSystemWorkSystem::UpdateEntity(const EntityHandle& _handle) {
+/// <param name="_id">対象のEntityId(未使用)</param>
+/// <param name="_emitter">対象のParticleSystem</param>
+void ParticleSystemWorkSystem::UpdateEntity(EntityId, ParticleSystem& _emitter) {
     const float deltaTime = Engine::GetInstance()->GetDeltaTime();
 
-    auto emitters = ToComponentSpan(GetComponent<ParticleSystem>(_handle));
+    // 遅延リサイズ要求を処理（GPU完了を待ってからリソースを再作成）
+    if (_emitter.pendingResize_) {
+        _emitter.pendingResize_ = false;
+        if (_emitter.structuredTransform_.Capacity() <= _emitter.particleMaxSize_) {
+            auto* engine = Engine::GetInstance();
+            auto* fence  = engine->GetDxFence();
+            auto* cmd    = engine->GetDxCommand();
+            UINT64 fenceVal = fence->Signal(cmd->GetCommandQueue());
+            fence->WaitForFence(fenceVal);
+            _emitter.structuredTransform_.Resize(engine->GetDxDevice()->device_, _emitter.particleMaxSize_ * 2);
+        }
+    }
 
-    if (emitters.empty()) {
+    if (!_emitter.IsActive()) {
         return;
     }
 
-    for (auto& emitter : emitters) {
-        // 遅延リサイズ要求を処理（GPU完了を待ってからリソースを再作成）
-        if (emitter.pendingResize_) {
-            emitter.pendingResize_ = false;
-            if (emitter.structuredTransform_.Capacity() <= emitter.particleMaxSize_) {
-                auto* engine = Engine::GetInstance();
-                auto* fence  = engine->GetDxFence();
-                auto* cmd    = engine->GetDxCommand();
-                UINT64 fenceVal = fence->Signal(cmd->GetCommandQueue());
-                fence->WaitForFence(fenceVal);
-                emitter.structuredTransform_.Resize(engine->GetDxDevice()->device_, emitter.particleMaxSize_ * 2);
-            }
-        }
+    // パーティクル更新
+    for (auto& particle : _emitter.particles_) {
+        particle->Update(deltaTime);
+    }
+    std::erase_if(_emitter.particles_, [](const std::shared_ptr<Particle>& particle) {
+        return !particle->GetIsAlive();
+    });
 
-        if (!emitter.IsActive()) {
-            continue;
-        }
+    // スポーン（タイミングは Emitter に委譲）
+    int32_t spawnCount = _emitter.emitter_.Update(deltaTime);
+    if (spawnCount > 0) {
+        _emitter.SpawnParticle(spawnCount);
+    }
 
-        // パーティクル更新
-        for (auto& particle : emitter.particles_) {
-            particle->Update(deltaTime);
-        }
-        std::erase_if(emitter.particles_, [](const std::shared_ptr<Particle>& particle) {
-            return !particle->GetIsAlive();
-        });
+    // パーティクル固有: 時間切れかつ全滅したら非アクティブ化
+    if (_emitter.emitter_.IsExpired() && _emitter.particles_.empty()) {
+        _emitter.emitter_.Deactivate();
+        return;
+    }
 
-        // スポーン（タイミングは Emitter に委譲）
-        int32_t spawnCount = emitter.emitter_.Update(deltaTime);
-        if (spawnCount > 0) {
-            emitter.SpawnParticle(spawnCount);
-        }
-
-        // パーティクル固有: 時間切れかつ全滅したら非アクティブ化
-        if (emitter.emitter_.IsExpired() && emitter.particles_.empty()) {
-            emitter.emitter_.Deactivate();
-            continue;
-        }
-
-        // 描画用インスタンスデータを更新
-        emitter.structuredTransform_.openData_.clear();
-        for (auto& particle : emitter.particles_) {
-            emitter.structuredTransform_.openData_.push_back(particle->GetTransform());
-        }
+    // 描画用インスタンスデータを更新
+    _emitter.structuredTransform_.openData_.clear();
+    for (auto& particle : _emitter.particles_) {
+        _emitter.structuredTransform_.openData_.push_back(particle->GetTransform());
     }
 }
