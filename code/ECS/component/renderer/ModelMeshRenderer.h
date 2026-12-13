@@ -246,7 +246,7 @@ void InitializeMaterialFromModelFile(
     const EntityHandle& _hostEntity);
 
 /// <summary>
-/// _host の「メッシュ _meshIndex の Material」を返す(MaterialAnimation / MaterialEffectPipeLine が持つ添字の解決用)。
+/// _host の「メッシュ _meshIndex の Material」を返す(メッシュ添字から Material を引く用)。
 /// _host が ModelMeshRenderer を持てば、そのメッシュの子 Entity の Material(無ければ nullptr)。
 /// 持たなければ _host 自身の Material(プリミティブなどメッシュ1つの描画系は自分の Material を使う)
 /// </summary>

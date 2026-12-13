@@ -14,7 +14,6 @@
 #include "ECS/component/ComponentRepository.h"
 #include "system/ISystem.h"
 #include "system/SystemRunner.h"
-#include "component/effect/post/OutlineComponent.h"
 #include "component/renderer/ModelMeshRenderer.h"
 
 #include "logger/Logger.h"
@@ -197,11 +196,6 @@ void SceneSerializer::LoadChildren(Scene* _scene, const EntityHandle& _parent, c
             if (auto itr = savedToCreated.find(modelRenderer->GetMaterialHandle(i)); itr != savedToCreated.end()) {
                 modelRenderer->SetMaterialHandle(i, itr->second);
             }
-        }
-    }
-    if (auto* outline = _scene->GetComponent<OutlineComponent>(_parent)) {
-        if (auto itr = savedToCreated.find(outline->usingMaterialHandle); itr != savedToCreated.end()) {
-            outline->usingMaterialHandle = itr->second;
         }
     }
 }

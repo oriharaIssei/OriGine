@@ -37,7 +37,6 @@ private:
 private:
     int32_t spriteResizeEventIndex_    = -1; // スプライトのリサイズイベントのインデックス
     int32_t sceneViewResizeEventIndex_ = -1; // シーンビューのリサイズイベントのインデックス
-    int32_t subSceneResizeEventIndex_  = -1; // サブシーンのリサイズイベントのインデックス
 };
 
 } // namespace OriGine

@@ -93,8 +93,6 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #include "audio/Audio.h"
 
 #include "component/EntityReferenceList.h"
-#include "component/scene/SceneChanger.h"
-#include "component/scene/SubScene.h"
 
 #include "component/transform/CameraTransform.h"
 #include "component/transform/Transform.h"
@@ -104,15 +102,7 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #include "component/material/light/SpotLight.h"
 #include "component/material/Material.h"
 
-#include "component/animation/DissolveAnimation.h"
-#include "component/animation/MaterialAnimation.h"
-#include "component/animation/ModelNodeAnimation.h"
-#include "component/animation/PrimitiveNodeAnimation.h"
 #include "component/animation/SkinningAnimationComponent.h"
-#include "component/animation/SpriteAnimation.h"
-#include "component/animation/TransformAnimation.h"
-#include "component/animation/TransformRateAnimation.h"
-#include "component/effect/CameraAction.h"
 
 #include "component/collision/collider/AABBCollider.h"
 #include "component/collision/collider/base/Collider.h"
@@ -125,22 +115,10 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #include "component/collision/CollisionPushBackInfo.h"
 #include "component/physics/Rigidbody.h"
 
-#include "component/effect/MaterialEffectPipeLine.h"
 #include "component/effect/particle/emitter/ParticleSystem.h"
 #include "component/effect/particle/gpuParticle/GpuParticle.h"
-#include "component/effect/post/DissolveEffectParam.h"
-#include "component/effect/post/DistortionEffectParam.h"
-#include "component/effect/post/GradationComponent.h"
-#include "component/effect/post/GrayscaleComponent.h"
-#include "component/effect/post/OutlineComponent.h"
-#include "component/effect/post/RadialBlurParam.h"
-#include "component/effect/post/RandomEffectParam.h"
-#include "component/effect/post/SpeedlineEffectParam.h"
-#include "component/effect/post/VignetteParam.h"
-#include "component/effect/SquashStretchComponent.h"
 
 #include "component/text/TextComponent.h"
-#include "component/text/TextStreamComponent.h"
 
 #include "component/renderer/MeshRenderer.h"
 #include "component/renderer/primitive/base/PrimitiveMeshRendererBase.h"

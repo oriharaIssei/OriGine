@@ -15,10 +15,7 @@
 #include "component/material/light/DirectionalLight.h"
 #include "component/material/light/PointLight.h"
 #include "component/material/light/SpotLight.h"
-#include "component/effect/post/OutlineComponent.h"
-#include "component/effect/post/SmoothingEffectParam.h"
 #include "component/text/TextComponent.h"
-#include "component/text/TextStreamComponent.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -84,18 +81,6 @@ const FieldDesc kFields[] = {
     { "cosFalloffStart", "cosFalloffStart", static_cast<uint32_t>(offsetof(OriGine::SpotLight, cosFalloffStart)), static_cast<uint32_t>(sizeof(OriGine::SpotLight::cosFalloffStart)), OriGine::kFieldTagOf<decltype(OriGine::SpotLight::cosFalloffStart)>, 0, kInvalidEnumIndex, 0u },
     { "angularRadius", "angularRadius", static_cast<uint32_t>(offsetof(OriGine::SpotLight, angularRadius)), static_cast<uint32_t>(sizeof(OriGine::SpotLight::angularRadius)), OriGine::kFieldTagOf<decltype(OriGine::SpotLight::angularRadius)>, 0, kInvalidEnumIndex, 0u },
     { "targetTransformIndex", "targetTransformIndex", static_cast<uint32_t>(offsetof(OriGine::SpotLight, targetTransformIndex)), static_cast<uint32_t>(sizeof(OriGine::SpotLight::targetTransformIndex)), OriGine::kFieldTagOf<decltype(OriGine::SpotLight::targetTransformIndex)>, 0, kInvalidEnumIndex, 0u },
-    // OutlineParamData (入れ子構造体)
-    { "outlineWidth", "outlineWidth", static_cast<uint32_t>(offsetof(OriGine::OutlineParamData, outlineWidth)), static_cast<uint32_t>(sizeof(OriGine::OutlineParamData::outlineWidth)), OriGine::kFieldTagOf<decltype(OriGine::OutlineParamData::outlineWidth)>, 0, kInvalidEnumIndex, 0u },
-    { "outlineColor", "outlineColor", static_cast<uint32_t>(offsetof(OriGine::OutlineParamData, outlineColor)), static_cast<uint32_t>(sizeof(OriGine::OutlineParamData::outlineColor)), OriGine::kFieldTagOf<decltype(OriGine::OutlineParamData::outlineColor)>, 0, kInvalidEnumIndex, 0u },
-    // OutlineComponent
-    { "isActive", "isActive", static_cast<uint32_t>(offsetof(OriGine::OutlineComponent, isActive)), static_cast<uint32_t>(sizeof(OriGine::OutlineComponent::isActive)), OriGine::kFieldTagOf<decltype(OriGine::OutlineComponent::isActive)>, 0, kInvalidEnumIndex, 0u },
-    { "usingMaterialHandle", "usingMaterialHandle", static_cast<uint32_t>(offsetof(OriGine::OutlineComponent, usingMaterialHandle)), static_cast<uint32_t>(sizeof(OriGine::OutlineComponent::usingMaterialHandle)), OriGine::kFieldTagOf<decltype(OriGine::OutlineComponent::usingMaterialHandle)>, 0, kInvalidEnumIndex, 0u },
-    { "paramData", "paramData", static_cast<uint32_t>(offsetof(OriGine::OutlineComponent, paramData) + OriGine::FieldUnwrap<decltype(OriGine::OutlineComponent::paramData)>::kOffset), static_cast<uint32_t>(sizeof(OriGine::FieldUnwrap<decltype(OriGine::OutlineComponent::paramData)>::Type)), OriGine::kFieldTagNestedStruct, kFieldFlagNoSave, kInvalidEnumIndex, 0u },
-    // BoxFilterSize (入れ子構造体)
-    { "size", "size", static_cast<uint32_t>(offsetof(OriGine::BoxFilterSize, size)), static_cast<uint32_t>(sizeof(OriGine::BoxFilterSize::size)), OriGine::kFieldTagOf<decltype(OriGine::BoxFilterSize::size)>, 0, kInvalidEnumIndex, 0u },
-    // SmoothingEffectParam
-    { "isActive_", "isActive", static_cast<uint32_t>(offsetof(OriGine::SmoothingEffectParam, isActive_)), static_cast<uint32_t>(sizeof(OriGine::SmoothingEffectParam::isActive_)), OriGine::kFieldTagOf<decltype(OriGine::SmoothingEffectParam::isActive_)>, 0, kInvalidEnumIndex, 0u },
-    { "boxFilterSize_", "boxFilterSize", static_cast<uint32_t>(offsetof(OriGine::SmoothingEffectParam, boxFilterSize_) + OriGine::FieldUnwrap<decltype(OriGine::SmoothingEffectParam::boxFilterSize_)>::kOffset), static_cast<uint32_t>(sizeof(OriGine::FieldUnwrap<decltype(OriGine::SmoothingEffectParam::boxFilterSize_)>::Type)), OriGine::kFieldTagNestedStruct, kFieldFlagNoSave, kInvalidEnumIndex, 1u },
     // TextComponent
     { "text", "text", static_cast<uint32_t>(offsetof(OriGine::TextComponent, text)), static_cast<uint32_t>(sizeof(OriGine::TextComponent::text)), OriGine::kFieldTagOf<decltype(OriGine::TextComponent::text)>, 0, kInvalidEnumIndex, 0u },
     { "position", "position", static_cast<uint32_t>(offsetof(OriGine::TextComponent, position)), static_cast<uint32_t>(sizeof(OriGine::TextComponent::position)), OriGine::kFieldTagOf<decltype(OriGine::TextComponent::position)>, 0, kInvalidEnumIndex, 0u },
@@ -111,16 +96,6 @@ const FieldDesc kFields[] = {
     { "dirty", "dirty", static_cast<uint32_t>(offsetof(OriGine::TextComponent, dirty)), static_cast<uint32_t>(sizeof(OriGine::TextComponent::dirty)), OriGine::kFieldTagOf<decltype(OriGine::TextComponent::dirty)>, kFieldFlagNoSave | kFieldFlagReadOnly, kInvalidEnumIndex, 0u },
     { "visible", "visible", static_cast<uint32_t>(offsetof(OriGine::TextComponent, visible)), static_cast<uint32_t>(sizeof(OriGine::TextComponent::visible)), OriGine::kFieldTagOf<decltype(OriGine::TextComponent::visible)>, 0, kInvalidEnumIndex, 0u },
     { "showBounds", "showBounds", static_cast<uint32_t>(offsetof(OriGine::TextComponent, showBounds)), static_cast<uint32_t>(sizeof(OriGine::TextComponent::showBounds)), OriGine::kFieldTagOf<decltype(OriGine::TextComponent::showBounds)>, 0, kInvalidEnumIndex, 0u },
-    // TextStreamComponent
-    { "charsPerSecond", "charsPerSecond", static_cast<uint32_t>(offsetof(OriGine::TextStreamComponent, charsPerSecond)), static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent::charsPerSecond)), OriGine::kFieldTagOf<decltype(OriGine::TextStreamComponent::charsPerSecond)>, 0, kInvalidEnumIndex, 0u },
-    { "startDelay", "startDelay", static_cast<uint32_t>(offsetof(OriGine::TextStreamComponent, startDelay)), static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent::startDelay)), OriGine::kFieldTagOf<decltype(OriGine::TextStreamComponent::startDelay)>, 0, kInvalidEnumIndex, 0u },
-    { "loop", "loop", static_cast<uint32_t>(offsetof(OriGine::TextStreamComponent, loop)), static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent::loop)), OriGine::kFieldTagOf<decltype(OriGine::TextStreamComponent::loop)>, 0, kInvalidEnumIndex, 0u },
-    { "playing", "playing", static_cast<uint32_t>(offsetof(OriGine::TextStreamComponent, playing)), static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent::playing)), OriGine::kFieldTagOf<decltype(OriGine::TextStreamComponent::playing)>, 0, kInvalidEnumIndex, 0u },
-    { "revealed", "revealed", static_cast<uint32_t>(offsetof(OriGine::TextStreamComponent, revealed)), static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent::revealed)), OriGine::kFieldTagOf<decltype(OriGine::TextStreamComponent::revealed)>, kFieldFlagNoSave | kFieldFlagReadOnly, kInvalidEnumIndex, 0u },
-    { "elapsedDelay", "elapsedDelay", static_cast<uint32_t>(offsetof(OriGine::TextStreamComponent, elapsedDelay)), static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent::elapsedDelay)), OriGine::kFieldTagOf<decltype(OriGine::TextStreamComponent::elapsedDelay)>, kFieldFlagNoSave | kFieldFlagReadOnly, kInvalidEnumIndex, 0u },
-    { "finished", "finished", static_cast<uint32_t>(offsetof(OriGine::TextStreamComponent, finished)), static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent::finished)), OriGine::kFieldTagOf<decltype(OriGine::TextStreamComponent::finished)>, kFieldFlagNoSave | kFieldFlagReadOnly, kInvalidEnumIndex, 0u },
-    { "lastApplied", "lastApplied", static_cast<uint32_t>(offsetof(OriGine::TextStreamComponent, lastApplied)), static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent::lastApplied)), OriGine::kFieldTagOf<decltype(OriGine::TextStreamComponent::lastApplied)>, kFieldFlagNoSave | kFieldFlagReadOnly, kInvalidEnumIndex, 0u },
-    { "textHash", "textHash", static_cast<uint32_t>(offsetof(OriGine::TextStreamComponent, textHash)), static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent::textHash)), OriGine::kFieldTagOf<decltype(OriGine::TextStreamComponent::textHash)>, kFieldFlagNoSave | kFieldFlagReadOnly, kInvalidEnumIndex, 0u },
 };
 
 static_assert(sizeof(FieldDesc) == 32, "FieldDesc drifted from the 32-byte row layout");
@@ -176,14 +151,6 @@ static_assert(offsetof(OriGine::SpotLight, cosAngle) == offsetof(OriGine::SpotLi
 static_assert(offsetof(OriGine::SpotLight, cosFalloffStart) == offsetof(OriGine::SpotLight, cosFalloffStart), "SpotLight::cosFalloffStart offset self-check");
 static_assert(offsetof(OriGine::SpotLight, angularRadius) == offsetof(OriGine::SpotLight, angularRadius), "SpotLight::angularRadius offset self-check");
 static_assert(offsetof(OriGine::SpotLight, targetTransformIndex) == offsetof(OriGine::SpotLight, targetTransformIndex), "SpotLight::targetTransformIndex offset self-check");
-static_assert(offsetof(OriGine::OutlineParamData, outlineWidth) == offsetof(OriGine::OutlineParamData, outlineWidth), "OutlineParamData::outlineWidth offset self-check");
-static_assert(offsetof(OriGine::OutlineParamData, outlineColor) == offsetof(OriGine::OutlineParamData, outlineColor), "OutlineParamData::outlineColor offset self-check");
-static_assert(offsetof(OriGine::OutlineComponent, isActive) == offsetof(OriGine::OutlineComponent, isActive), "OutlineComponent::isActive offset self-check");
-static_assert(offsetof(OriGine::OutlineComponent, usingMaterialHandle) == offsetof(OriGine::OutlineComponent, usingMaterialHandle), "OutlineComponent::usingMaterialHandle offset self-check");
-static_assert(offsetof(OriGine::OutlineComponent, paramData) == offsetof(OriGine::OutlineComponent, paramData), "OutlineComponent::paramData offset self-check");
-static_assert(offsetof(OriGine::BoxFilterSize, size) == offsetof(OriGine::BoxFilterSize, size), "BoxFilterSize::size offset self-check");
-static_assert(offsetof(OriGine::SmoothingEffectParam, isActive_) == offsetof(OriGine::SmoothingEffectParam, isActive_), "SmoothingEffectParam::isActive_ offset self-check");
-static_assert(offsetof(OriGine::SmoothingEffectParam, boxFilterSize_) == offsetof(OriGine::SmoothingEffectParam, boxFilterSize_), "SmoothingEffectParam::boxFilterSize_ offset self-check");
 static_assert(offsetof(OriGine::TextComponent, text) == offsetof(OriGine::TextComponent, text), "TextComponent::text offset self-check");
 static_assert(offsetof(OriGine::TextComponent, position) == offsetof(OriGine::TextComponent, position), "TextComponent::position offset self-check");
 static_assert(offsetof(OriGine::TextComponent, color) == offsetof(OriGine::TextComponent, color), "TextComponent::color offset self-check");
@@ -198,15 +165,6 @@ static_assert(offsetof(OriGine::TextComponent, visibleCharCount) == offsetof(Ori
 static_assert(offsetof(OriGine::TextComponent, dirty) == offsetof(OriGine::TextComponent, dirty), "TextComponent::dirty offset self-check");
 static_assert(offsetof(OriGine::TextComponent, visible) == offsetof(OriGine::TextComponent, visible), "TextComponent::visible offset self-check");
 static_assert(offsetof(OriGine::TextComponent, showBounds) == offsetof(OriGine::TextComponent, showBounds), "TextComponent::showBounds offset self-check");
-static_assert(offsetof(OriGine::TextStreamComponent, charsPerSecond) == offsetof(OriGine::TextStreamComponent, charsPerSecond), "TextStreamComponent::charsPerSecond offset self-check");
-static_assert(offsetof(OriGine::TextStreamComponent, startDelay) == offsetof(OriGine::TextStreamComponent, startDelay), "TextStreamComponent::startDelay offset self-check");
-static_assert(offsetof(OriGine::TextStreamComponent, loop) == offsetof(OriGine::TextStreamComponent, loop), "TextStreamComponent::loop offset self-check");
-static_assert(offsetof(OriGine::TextStreamComponent, playing) == offsetof(OriGine::TextStreamComponent, playing), "TextStreamComponent::playing offset self-check");
-static_assert(offsetof(OriGine::TextStreamComponent, revealed) == offsetof(OriGine::TextStreamComponent, revealed), "TextStreamComponent::revealed offset self-check");
-static_assert(offsetof(OriGine::TextStreamComponent, elapsedDelay) == offsetof(OriGine::TextStreamComponent, elapsedDelay), "TextStreamComponent::elapsedDelay offset self-check");
-static_assert(offsetof(OriGine::TextStreamComponent, finished) == offsetof(OriGine::TextStreamComponent, finished), "TextStreamComponent::finished offset self-check");
-static_assert(offsetof(OriGine::TextStreamComponent, lastApplied) == offsetof(OriGine::TextStreamComponent, lastApplied), "TextStreamComponent::lastApplied offset self-check");
-static_assert(offsetof(OriGine::TextStreamComponent, textHash) == offsetof(OriGine::TextStreamComponent, textHash), "TextStreamComponent::textHash offset self-check");
 
 static_assert(sizeof(OriGine::Transform) == sizeof(OriGine::Transform), "Transform size self-check");
 static_assert(sizeof(OriGine::Transform2d) == sizeof(OriGine::Transform2d), "Transform2d size self-check");
@@ -214,16 +172,7 @@ static_assert(sizeof(OriGine::CameraTransform) == sizeof(OriGine::CameraTransfor
 static_assert(sizeof(OriGine::DirectionalLight) == sizeof(OriGine::DirectionalLight), "DirectionalLight size self-check");
 static_assert(sizeof(OriGine::PointLight) == sizeof(OriGine::PointLight), "PointLight size self-check");
 static_assert(sizeof(OriGine::SpotLight) == sizeof(OriGine::SpotLight), "SpotLight size self-check");
-static_assert(sizeof(OriGine::OutlineParamData) == sizeof(OriGine::OutlineParamData), "OutlineParamData size self-check");
-static_assert(sizeof(OriGine::OutlineComponent) == sizeof(OriGine::OutlineComponent), "OutlineComponent size self-check");
-static_assert(sizeof(OriGine::BoxFilterSize) == sizeof(OriGine::BoxFilterSize), "BoxFilterSize size self-check");
-static_assert(sizeof(OriGine::SmoothingEffectParam) == sizeof(OriGine::SmoothingEffectParam), "SmoothingEffectParam size self-check");
 static_assert(sizeof(OriGine::TextComponent) == sizeof(OriGine::TextComponent), "TextComponent size self-check");
-static_assert(sizeof(OriGine::TextStreamComponent) == sizeof(OriGine::TextStreamComponent), "TextStreamComponent size self-check");
-
-// 入れ子フィールドの型整合性チェック(トークン一致 vs 実際のFieldUnwrap<...>::Type)。
-static_assert(std::is_same_v<OriGine::FieldUnwrap<decltype(OriGine::OutlineComponent::paramData)>::Type, OriGine::OutlineParamData>, "OutlineComponent::paramData は入れ子構造体として判定されたが、実際の中身の型が一致しない");
-static_assert(std::is_same_v<OriGine::FieldUnwrap<decltype(OriGine::SmoothingEffectParam::boxFilterSize_)>::Type, OriGine::BoxFilterSize>, "SmoothingEffectParam::boxFilterSize_ は入れ子構造体として判定されたが、実際の中身の型が一致しない");
 
 // コンポーネント用の TypeDesc 表(型IDを添字にしたコンポーネント表へ登録する対象)。
 TypeDesc g_componentTypes[] = {
@@ -233,25 +182,21 @@ TypeDesc g_componentTypes[] = {
     { "DirectionalLight", 19u, 5u, static_cast<uint32_t>(sizeof(OriGine::DirectionalLight)), kInvalidComponentTypeId },
     { "PointLight", 24u, 8u, static_cast<uint32_t>(sizeof(OriGine::PointLight)), kInvalidComponentTypeId },
     { "SpotLight", 32u, 11u, static_cast<uint32_t>(sizeof(OriGine::SpotLight)), kInvalidComponentTypeId },
-    { "OutlineComponent", 45u, 3u, static_cast<uint32_t>(sizeof(OriGine::OutlineComponent)), kInvalidComponentTypeId },
-    { "SmoothingEffectParam", 49u, 2u, static_cast<uint32_t>(sizeof(OriGine::SmoothingEffectParam)), kInvalidComponentTypeId },
-    { "TextComponent", 51u, 14u, static_cast<uint32_t>(sizeof(OriGine::TextComponent)), kInvalidComponentTypeId },
-    { "TextStreamComponent", 65u, 9u, static_cast<uint32_t>(sizeof(OriGine::TextStreamComponent)), kInvalidComponentTypeId },
+    { "TextComponent", 43u, 14u, static_cast<uint32_t>(sizeof(OriGine::TextComponent)), kInvalidComponentTypeId },
 };
 
 // 入れ子構造体(ORIGINE_STRUCT())専用の TypeDesc 表。typeId_は常にkInvalidComponentTypeId
 // (コンポーネントではないため型IDを持たない)。ここでの並び順が
 // FieldDesc::nestedTypeIndex_(GetNestedTypeTable()への添字)の意味を決める。
 const TypeDesc g_structTypes[] = {
-    { "OutlineParamData", 43u, 2u, static_cast<uint32_t>(sizeof(OriGine::OutlineParamData)), kInvalidComponentTypeId },
-    { "BoxFilterSize", 48u, 1u, static_cast<uint32_t>(sizeof(OriGine::BoxFilterSize)), kInvalidComponentTypeId },
+    { "", 0u, 0u, 0u, kInvalidComponentTypeId }, // 対象に入れ子構造体が無いための空要素(サイズ0配列を避ける)
 };
 
 } // namespace
 
 void RegisterGeneratedComponentDescriptors() {
     RegisterFieldTable(kFields, static_cast<uint32_t>(sizeof(kFields) / sizeof(kFields[0])));
-    RegisterNestedTypeTable(g_structTypes, 2u);
+    RegisterNestedTypeTable(g_structTypes, 0u);
     g_componentTypes[0].typeId_ = GetComponentTypeId<OriGine::Transform>();
     RegisterTypeDescriptor(g_componentTypes[0].typeId_, &g_componentTypes[0]);
     g_componentTypes[1].typeId_ = GetComponentTypeId<OriGine::Transform2d>();
@@ -264,14 +209,8 @@ void RegisterGeneratedComponentDescriptors() {
     RegisterTypeDescriptor(g_componentTypes[4].typeId_, &g_componentTypes[4]);
     g_componentTypes[5].typeId_ = GetComponentTypeId<OriGine::SpotLight>();
     RegisterTypeDescriptor(g_componentTypes[5].typeId_, &g_componentTypes[5]);
-    g_componentTypes[6].typeId_ = GetComponentTypeId<OriGine::OutlineComponent>();
+    g_componentTypes[6].typeId_ = GetComponentTypeId<OriGine::TextComponent>();
     RegisterTypeDescriptor(g_componentTypes[6].typeId_, &g_componentTypes[6]);
-    g_componentTypes[7].typeId_ = GetComponentTypeId<OriGine::SmoothingEffectParam>();
-    RegisterTypeDescriptor(g_componentTypes[7].typeId_, &g_componentTypes[7]);
-    g_componentTypes[8].typeId_ = GetComponentTypeId<OriGine::TextComponent>();
-    RegisterTypeDescriptor(g_componentTypes[8].typeId_, &g_componentTypes[8]);
-    g_componentTypes[9].typeId_ = GetComponentTypeId<OriGine::TextStreamComponent>();
-    RegisterTypeDescriptor(g_componentTypes[9].typeId_, &g_componentTypes[9]);
 }
 
 } // namespace OriGine

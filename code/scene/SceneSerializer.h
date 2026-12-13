@@ -81,7 +81,7 @@ public:
 
 private:
     /// <summary>
-    /// 子 Entity(JSON の "Children")を構築して _parent の子にし、親の ModelMeshRenderer / OutlineComponent が持つ
+    /// 子 Entity(JSON の "Children")を構築して _parent の子にし、親の ModelMeshRenderer が持つ
     /// 「子 Entity のハンドル」を、実際に作られたハンドルへ付け替える(HandleAssignMode::GenerateNew では保存時のハンドルと変わるため)。
     /// </summary>
     static void LoadChildren(Scene* _scene, const EntityHandle& _parent, const nlohmann::json& _childrenJson, HandleAssignMode _handleMode);

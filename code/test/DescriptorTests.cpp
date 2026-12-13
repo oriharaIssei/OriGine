@@ -17,10 +17,7 @@
 #include "component/material/light/DirectionalLight.h"
 #include "component/material/light/PointLight.h"
 #include "component/material/light/SpotLight.h"
-#include "component/effect/post/OutlineComponent.h"
-#include "component/effect/post/SmoothingEffectParam.h"
 #include "component/text/TextComponent.h"
-#include "component/text/TextStreamComponent.h"
 
 /// math
 #include "math/Matrix3x3.h"
@@ -36,7 +33,7 @@ namespace OriGine::Test {
 namespace {
 
 /// <summary>
-/// 対象10型のうち1つについて、型IDからディスクリプタを引き直せること・
+/// 対象7型のうち1つについて、型IDからディスクリプタを引き直せること・
 /// 型名/サイズ/フィールド数がヘッダの実体と一致することを確認する。
 /// _expectedFieldCount は本ファイルの著者(このコード生成タスクを実装した際)が
 /// ヘッダを1つずつ数えた値。ヘッダ側でフィールドを増減して生成をし忘れると
@@ -92,8 +89,8 @@ TestCaseResult DescriptorTableShape() {
 
     uint32_t fieldRowCount = GetFieldTableCount();
 
-    // 型の数は、対象10型それぞれの型IDを引いて GetTypeDescriptor が非nullを返す数を数える
-    // (64要素の表を先頭から舐めるより、意図が明確なので対象10型のIDを直接使う)。
+    // 型の数は、対象7型それぞれの型IDを引いて GetTypeDescriptor が非nullを返す数を数える
+    // (64要素の表を先頭から舐めるより、意図が明確なので対象7型のIDを直接使う)。
     uint32_t typeRowCount = 0;
     if (GetTypeDescriptor(GetComponentTypeId<Transform>())) ++typeRowCount;
     if (GetTypeDescriptor(GetComponentTypeId<Transform2d>())) ++typeRowCount;
@@ -101,10 +98,7 @@ TestCaseResult DescriptorTableShape() {
     if (GetTypeDescriptor(GetComponentTypeId<DirectionalLight>())) ++typeRowCount;
     if (GetTypeDescriptor(GetComponentTypeId<PointLight>())) ++typeRowCount;
     if (GetTypeDescriptor(GetComponentTypeId<SpotLight>())) ++typeRowCount;
-    if (GetTypeDescriptor(GetComponentTypeId<OutlineComponent>())) ++typeRowCount;
-    if (GetTypeDescriptor(GetComponentTypeId<SmoothingEffectParam>())) ++typeRowCount;
     if (GetTypeDescriptor(GetComponentTypeId<TextComponent>())) ++typeRowCount;
-    if (GetTypeDescriptor(GetComponentTypeId<TextStreamComponent>())) ++typeRowCount;
 
     uint64_t totalBytes = static_cast<uint64_t>(fieldRowCount) * sizeof(FieldDesc)
                            + static_cast<uint64_t>(typeRowCount) * sizeof(TypeDesc);
@@ -120,7 +114,7 @@ TestCaseResult DescriptorTableShape() {
 }
 
 /// <summary>
-/// ケース2: 対象10型それぞれについて、型ID経由でディスクリプタが正しく引けることを確認する。
+/// ケース2: 対象7型それぞれについて、型ID経由でディスクリプタが正しく引けることを確認する。
 /// </summary>
 TestCaseResult DescriptorPerTypeConsistency() {
     TestCaseResult result;
@@ -132,16 +126,13 @@ TestCaseResult DescriptorPerTypeConsistency() {
     CheckType<DirectionalLight>("DirectionalLight", 5, result);
     CheckType<PointLight>("PointLight", 8, result);
     CheckType<SpotLight>("SpotLight", 11, result);
-    CheckType<OutlineComponent>("OutlineComponent", 3, result);
-    CheckType<SmoothingEffectParam>("SmoothingEffectParam", 2, result);
     CheckType<TextComponent>("TextComponent", 14, result);
-    CheckType<TextStreamComponent>("TextStreamComponent", 9, result);
 
     return result;
 }
 
 /// <summary>
-/// enum の往復確認専用のテスト用型。対象10型に実在する TextAlign(下地1バイト)に加え、
+/// enum の往復確認専用のテスト用型。対象7型に実在する TextAlign(下地1バイト)に加え、
 /// 「enum class の既定の下地(int、符号付き4バイト)」を確かめるためだけのローカル型を1つ足す
 /// (下地が符号付きでも make_unsigned で同じ幅の符号無し整数として読む、という規則が
 /// 負の列挙子でも壊れないことを見るのが目的)。
@@ -261,21 +252,6 @@ TestCaseResult FieldStrategyRoundTrip() {
     return result;
 }
 
-/// <summary>
-/// 入れ子構造体(ORIGINE_STRUCT())専用テーブルは ComponentTypeId を持たないため、
-/// GetTypeDescriptor(typeId) では引けない。名前で舐めて探す(登録数は数個なので線形探索で十分)。
-/// </summary>
-const TypeDesc* FindNestedTypeDescByName(const char* _name) {
-    const TypeDesc* table = GetNestedTypeTable();
-    uint32_t count         = GetNestedTypeTableCount();
-    for (uint32_t i = 0; i < count; ++i) {
-        if (std::string(table[i].typeName_) == _name) {
-            return &table[i];
-        }
-    }
-    return nullptr;
-}
-
 /// <summary>_desc の中から名前が一致する FieldDesc を探す。無ければ nullptr。</summary>
 const FieldDesc* FindFieldByName(const TypeDesc& _desc, const char* _name) {
     const FieldDesc* fields = GetFieldTable();
@@ -286,195 +262,6 @@ const FieldDesc* FindFieldByName(const TypeDesc& _desc, const char* _name) {
         }
     }
     return nullptr;
-}
-
-/// <summary>
-/// ケース4: 入れ子構造体(OutlineParamData/BoxFilterSize)専用の TypeDesc が正しく登録されて
-/// いること・フィールド数と型タグが期待どおりであることを確認する(型ディスクリプタに
-/// 入れ子構造体を追加したタスクの検証手順3番)。
-/// </summary>
-TestCaseResult NestedStructDescriptor() {
-    TestCaseResult result;
-    result.passed = true;
-
-    const TypeDesc* outlineParam = FindNestedTypeDescByName("OutlineParamData");
-    if (!outlineParam) {
-        result.passed = false;
-        result.diagnosticLines.push_back("[FAIL] OutlineParamData: 入れ子構造体専用テーブルに見つからない");
-    } else {
-        bool sizeOk  = outlineParam->typeSize_ == static_cast<uint32_t>(sizeof(OutlineParamData));
-        bool countOk = outlineParam->fieldCount_ == 2; // outlineWidth, outlineColor
-        result.passed &= sizeOk && countOk;
-        result.diagnosticLines.push_back(std::format(
-            "[{}] OutlineParamData fields={} (expected 2) sizeof={} (desc={})",
-            (sizeOk && countOk) ? "ok  " : "FAIL", outlineParam->fieldCount_, sizeof(OutlineParamData), outlineParam->typeSize_));
-
-        const FieldDesc* width = FindFieldByName(*outlineParam, "outlineWidth");
-        const FieldDesc* color = FindFieldByName(*outlineParam, "outlineColor");
-        bool tagOk = width && color && width->typeTag_ == kFieldTagOf<float> && color->typeTag_ == kFieldTagOf<Vec4f>;
-        result.passed &= tagOk;
-        result.diagnosticLines.push_back(std::format("[{}] OutlineParamData のフィールド型タグが期待どおり", tagOk ? "ok  " : "FAIL"));
-    }
-
-    const TypeDesc* boxFilterSize = FindNestedTypeDescByName("BoxFilterSize");
-    if (!boxFilterSize) {
-        result.passed = false;
-        result.diagnosticLines.push_back("[FAIL] BoxFilterSize: 入れ子構造体専用テーブルに見つからない");
-    } else {
-        bool sizeOk  = boxFilterSize->typeSize_ == static_cast<uint32_t>(sizeof(BoxFilterSize));
-        bool countOk = boxFilterSize->fieldCount_ == 1; // size
-        result.passed &= sizeOk && countOk;
-        result.diagnosticLines.push_back(std::format(
-            "[{}] BoxFilterSize fields={} (expected 1) sizeof={} (desc={})",
-            (sizeOk && countOk) ? "ok  " : "FAIL", boxFilterSize->fieldCount_, sizeof(BoxFilterSize), boxFilterSize->typeSize_));
-
-        const FieldDesc* size = FindFieldByName(*boxFilterSize, "size");
-        bool tagOk = size && size->typeTag_ == kFieldTagOf<Vec2f>;
-        result.passed &= tagOk;
-        result.diagnosticLines.push_back(std::format("[{}] BoxFilterSize::size の型タグが期待どおり", tagOk ? "ok  " : "FAIL"));
-    }
-
-    return result;
-}
-
-/// <summary>
-/// ケース5: 入れ子フィールドのオフセット計算の正解照合。OutlineComponent/SmoothingEffectParam を
-/// スタックに1つ作り(Initialize()は呼ばない。GPUバッファを作らないためGPUデバイス不要)、
-/// ディスクリプタ(FieldDesc::offset_ を辿って入れ子TypeDescへ入り、さらにそのFieldDesc::offset_
-/// を辿る)経由で計算したアドレスが、実際のC++メンバのアドレス(&comp.paramData.openData_.
-/// outlineWidth 等)と一致することを確認する。これが「FieldUnwrap&lt;IConstantBuffer&lt;X&gt;&gt;の
-/// オフセット計算が正しいこと」の正解オラクルになる。
-/// </summary>
-TestCaseResult NestedFieldOffsetOracle() {
-    TestCaseResult result;
-    result.passed = true;
-
-    // --- OutlineComponent::paramData -> OutlineParamData::outlineWidth/outlineColor ---
-    {
-        OutlineComponent outline; // Initialize()は呼ばない(paramData.CreateBufferがGPUを要求するため)
-
-        const TypeDesc* outlineDesc = GetTypeDescriptor(GetComponentTypeId<OutlineComponent>());
-        const FieldDesc* paramDataField = outlineDesc ? FindFieldByName(*outlineDesc, "paramData") : nullptr;
-        if (!paramDataField) {
-            result.passed = false;
-            result.diagnosticLines.push_back("[FAIL] OutlineComponent::paramData の FieldDesc が見つからない");
-        } else {
-            const std::byte* base    = reinterpret_cast<const std::byte*>(&outline);
-            const void* paramDataPtr = base + paramDataField->offset_; // FieldUnwrap込みで openData_ の先頭を指すはず
-
-            bool baseOk = (paramDataPtr == static_cast<const void*>(&outline.paramData.openData_));
-            result.passed &= baseOk;
-            result.diagnosticLines.push_back(std::format(
-                "[{}] OutlineComponent::paramData の offset_ が &paramData.openData_ と一致", baseOk ? "ok  " : "FAIL"));
-
-            const TypeDesc* nestedTable = GetNestedTypeTable();
-            uint32_t nestedCount         = GetNestedTypeTableCount();
-            if (paramDataField->nestedTypeIndex_ >= nestedCount) {
-                result.passed = false;
-                result.diagnosticLines.push_back("[FAIL] OutlineComponent::paramData の nestedTypeIndex_ が範囲外");
-            } else {
-                const TypeDesc& nestedDesc  = nestedTable[paramDataField->nestedTypeIndex_];
-                const std::byte* nestedBase = reinterpret_cast<const std::byte*>(paramDataPtr);
-
-                const FieldDesc* width = FindFieldByName(nestedDesc, "outlineWidth");
-                const FieldDesc* color = FindFieldByName(nestedDesc, "outlineColor");
-                bool widthOk = width && (nestedBase + width->offset_ == reinterpret_cast<const std::byte*>(&outline.paramData.openData_.outlineWidth));
-                bool colorOk = color && (nestedBase + color->offset_ == reinterpret_cast<const std::byte*>(&outline.paramData.openData_.outlineColor));
-                result.passed &= widthOk && colorOk;
-                result.diagnosticLines.push_back(std::format("[{}] OutlineParamData::outlineWidth のアドレスが一致", widthOk ? "ok  " : "FAIL"));
-                result.diagnosticLines.push_back(std::format("[{}] OutlineParamData::outlineColor のアドレスが一致", colorOk ? "ok  " : "FAIL"));
-            }
-        }
-    }
-
-    // --- SmoothingEffectParam::boxFilterSize_ -> BoxFilterSize::size ---
-    {
-        SmoothingEffectParam smoothing; // Initialize()は呼ばない(boxFilterSize_.CreateBufferがGPUを要求するため)
-
-        const TypeDesc* smoothingDesc = GetTypeDescriptor(GetComponentTypeId<SmoothingEffectParam>());
-        const FieldDesc* boxFilterSizeField = smoothingDesc ? FindFieldByName(*smoothingDesc, "boxFilterSize_") : nullptr;
-        if (!boxFilterSizeField) {
-            result.passed = false;
-            result.diagnosticLines.push_back("[FAIL] SmoothingEffectParam::boxFilterSize_ の FieldDesc が見つからない");
-        } else {
-            const std::byte* base   = reinterpret_cast<const std::byte*>(&smoothing);
-            const void* boxSizePtr = base + boxFilterSizeField->offset_;
-
-            bool baseOk = (boxSizePtr == static_cast<const void*>(&smoothing.boxFilterSize_.openData_));
-            result.passed &= baseOk;
-            result.diagnosticLines.push_back(std::format(
-                "[{}] SmoothingEffectParam::boxFilterSize_ の offset_ が &boxFilterSize_.openData_ と一致", baseOk ? "ok  " : "FAIL"));
-
-            const TypeDesc* nestedTable = GetNestedTypeTable();
-            uint32_t nestedCount         = GetNestedTypeTableCount();
-            if (boxFilterSizeField->nestedTypeIndex_ >= nestedCount) {
-                result.passed = false;
-                result.diagnosticLines.push_back("[FAIL] SmoothingEffectParam::boxFilterSize_ の nestedTypeIndex_ が範囲外");
-            } else {
-                const TypeDesc& nestedDesc  = nestedTable[boxFilterSizeField->nestedTypeIndex_];
-                const std::byte* nestedBase = reinterpret_cast<const std::byte*>(boxSizePtr);
-
-                const FieldDesc* size = FindFieldByName(nestedDesc, "size");
-                bool sizeOk = size && (nestedBase + size->offset_ == reinterpret_cast<const std::byte*>(&smoothing.boxFilterSize_.openData_.size));
-                result.passed &= sizeOk;
-                result.diagnosticLines.push_back(std::format("[{}] BoxFilterSize::size のアドレスが一致", sizeOk ? "ok  " : "FAIL"));
-            }
-        }
-    }
-
-    return result;
-}
-
-/// <summary>
-/// ケース6: 入れ子構造体用ストラテジー(FieldStrategy&lt;NestedStructTag&gt;)のSave/Load往復確認。
-/// OutlineComponent::paramData を対象に、Saveすると入れ子オブジェクト({"outlineWidth":...,
-/// "outlineColor":[...]})になること、Loadで元の値がそのまま復元できることを見る。
-/// </summary>
-TestCaseResult NestedStrategyRoundTrip() {
-    TestCaseResult result;
-    result.passed = true;
-
-    const TypeDesc* outlineDesc = GetTypeDescriptor(GetComponentTypeId<OutlineComponent>());
-    const FieldDesc* paramDataField = outlineDesc ? FindFieldByName(*outlineDesc, "paramData") : nullptr;
-    if (!paramDataField) {
-        result.passed = false;
-        result.diagnosticLines.push_back("[FAIL] OutlineComponent::paramData の FieldDesc が見つからない");
-        return result;
-    }
-
-    const IFieldStrategy* strategy = GetFieldStrategy(paramDataField->typeTag_);
-    if (!strategy) {
-        result.passed = false;
-        result.diagnosticLines.push_back(std::format("[FAIL] GetFieldStrategy(tag={}) が nullptr", paramDataField->typeTag_));
-        return result;
-    }
-
-    OutlineComponent src;
-    src.paramData.openData_.outlineWidth = 1.25f;
-    src.paramData.openData_.outlineColor = Vec4f(0.1f, 0.2f, 0.3f, 0.4f);
-
-    nlohmann::json j;
-    strategy->Save(j, *paramDataField, &src.paramData.openData_);
-
-    bool isNestedObject = j.contains(paramDataField->jsonKey_) && j.at(paramDataField->jsonKey_).is_object();
-    result.passed &= isNestedObject;
-    result.diagnosticLines.push_back(std::format("[{}] Save結果がキー'{}'の入れ子オブジェクトになっている",
-        isNestedObject ? "ok  " : "FAIL", paramDataField->jsonKey_));
-
-    if (!isNestedObject) {
-        return result;
-    }
-
-    OutlineComponent dst; // 既定値(src とは異なる)から始める
-    strategy->Load(j.at(paramDataField->jsonKey_), *paramDataField, &dst.paramData.openData_);
-
-    bool widthOk = (dst.paramData.openData_.outlineWidth == src.paramData.openData_.outlineWidth);
-    bool colorOk = (dst.paramData.openData_.outlineColor == src.paramData.openData_.outlineColor);
-    result.passed &= widthOk && colorOk;
-    result.diagnosticLines.push_back(std::format("[{}] Load後にoutlineWidthが往復して一致", widthOk ? "ok  " : "FAIL"));
-    result.diagnosticLines.push_back(std::format("[{}] Load後にoutlineColorが往復して一致", colorOk ? "ok  " : "FAIL"));
-
-    return result;
 }
 
 /// <summary>_desc から _fieldName を探し、no_save/read_only のビットが期待どおりかを見る。</summary>
@@ -513,21 +300,11 @@ TestCaseResult FieldFlagClassification() {
     TestCaseResult result;
     result.passed = true;
 
-    // no_saveのみ(read_onlyではない) = 保存しないが編集は可能。入れ子の中身を編集させるための核心。
-    CheckFieldFlags(GetTypeDescriptor(GetComponentTypeId<OutlineComponent>()), "OutlineComponent", "paramData", true, false, result);
-    CheckFieldFlags(GetTypeDescriptor(GetComponentTypeId<SmoothingEffectParam>()), "SmoothingEffectParam", "boxFilterSize_", true, false, result);
-
     // no_save かつ read_only = システムが実行時に書き換えるランタイム状態。
     const TypeDesc* textDesc = GetTypeDescriptor(GetComponentTypeId<TextComponent>());
     CheckFieldFlags(textDesc, "TextComponent", "visibleCharCount", true, true, result);
     CheckFieldFlags(textDesc, "TextComponent", "dirty", true, true, result);
 
-    const TypeDesc* streamDesc = GetTypeDescriptor(GetComponentTypeId<TextStreamComponent>());
-    CheckFieldFlags(streamDesc, "TextStreamComponent", "revealed", true, true, result);
-    CheckFieldFlags(streamDesc, "TextStreamComponent", "elapsedDelay", true, true, result);
-    CheckFieldFlags(streamDesc, "TextStreamComponent", "finished", true, true, result);
-    CheckFieldFlags(streamDesc, "TextStreamComponent", "lastApplied", true, true, result);
-    CheckFieldFlags(streamDesc, "TextStreamComponent", "textHash", true, true, result);
 
     // no_saveのみ(read_onlyではない) = ユーザーが設定する値だが保存対象外(理由は各フィールドの
     // コメント参照)。canUseMainCamera はどのシステムからも書き込まれていない(grep で確認済み)。
@@ -550,18 +327,15 @@ TestCaseResult FieldFlagClassification() {
 }
 
 /// <summary>
-/// ケース8: A(DLLの中でのコンポーネント登録)の検証。Transform2d/OutlineComponent が
+/// ケース8: A(DLLの中でのコンポーネント登録)の検証。Transform2d が
 /// ComponentRegistry へ実際に登録され(Archetype に載せられる状態)、名前引きの経路
 /// (ComponentRegistry::FindTypeId)とテンプレートキャッシュの経路(GetComponentTypeId&lt;T&gt;())が
 /// 同じ型IDに収束することを見る(docs/plans/phase-04.md: 関数ローカル static がモジュールごとに
 /// 別実体になる問題への確認)。
 ///
-/// SmoothingEffectParam は対象外: RegisterEngineEditorComponents() が意図的に登録していない
-/// (to_json/from_jsonの名前空間バグにより、DLLの内側であってもLNK2019になるため。報告参照)。
-///
 /// 注記(スコープの限界): このテストスイート自体が OriGine.dll 側(code/test/)にリンクされて
 /// いるため、ここでの確認は「DLL 内の複数翻訳単位間で一致する」ことまでしか見られない。
-/// EXE 側(FrameWork.cpp)はこの2型について意図的に RegisterComponent&lt;T&gt;()/
+/// EXE 側(FrameWork.cpp)はこの型について意図的に RegisterComponent&lt;T&gt;()/
 /// GetComponentTypeId&lt;T&gt;() を一切呼ばない(それ自体が LNK2019 を避ける設計)ため、
 /// EXE 側との厳密な意味でのモジュール跨ぎ確認にはならない。実際に EXE 側で
 /// RegisterComponent&lt;T&gt;() を呼び、DLL 側の生成コードで GetComponentTypeId&lt;T&gt;() を
@@ -589,8 +363,6 @@ TestCaseResult EngineEditorComponentRegistration() {
 
     CheckEngineEditorComponentRegistered("Transform2d", GetComponentTypeId<Transform2d>(),
         ComponentRegistry::GetInstance()->IsComponentRegistered<Transform2d>(), result);
-    CheckEngineEditorComponentRegistered("OutlineComponent", GetComponentTypeId<OutlineComponent>(),
-        ComponentRegistry::GetInstance()->IsComponentRegistered<OutlineComponent>(), result);
 
     return result;
 }
@@ -602,9 +374,6 @@ std::vector<TestCaseEntry> MakeDescriptorTestCases() {
         {"DescriptorTableShape", DescriptorTableShape},
         {"DescriptorPerTypeConsistency", DescriptorPerTypeConsistency},
         {"FieldStrategyRoundTrip", FieldStrategyRoundTrip},
-        {"NestedStructDescriptor", NestedStructDescriptor},
-        {"NestedFieldOffsetOracle", NestedFieldOffsetOracle},
-        {"NestedStrategyRoundTrip", NestedStrategyRoundTrip},
         {"FieldFlagClassification", FieldFlagClassification},
         {"EngineEditorComponentRegistration", EngineEditorComponentRegistration},
     };

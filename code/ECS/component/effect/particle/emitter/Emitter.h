@@ -19,15 +19,13 @@ namespace OriGine {
 
 // 前方宣言
 class ParticleSystem;
-class EntitySpawner;
 class EmitterEditor;
-class EmitterShapeRenderingSystem;
 class Scene;
 struct Transform;
 
 /// <summary>
 /// 汎用スポーンコントローラ
-/// IComponent ではない。ParticleSystem や Spawner が所有する。
+/// IComponent ではない。ParticleSystem が所有する。
 /// スポーンの「タイミング・数・形状」を管理し、Update() で今フレームのスポーン数を返す。
 /// </summary>
 class Emitter {
@@ -36,13 +34,11 @@ class Emitter {
 
     // オーナークラス：private メンバへ直接アクセス可（CalculateMaxSize, SpawnParticle など）
     friend class ParticleSystem;
-    friend class EntitySpawner;
 
     // エディタ：ImGui / SetterCommand でフィールドの生ポインタが必要なため
 #ifdef ORIGINE_EDITOR_ENABLED
     friend class EmitterEditor;
 #endif
-    friend class EmitterShapeRenderingSystem;
 
 public:
     Emitter();

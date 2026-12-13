@@ -23,16 +23,12 @@
 #include "component/material/light/DirectionalLight.h"
 #include "component/material/light/PointLight.h"
 #include "component/material/light/SpotLight.h"
-#include "component/effect/post/OutlineComponent.h"
-#include "component/effect/post/SmoothingEffectParam.h"
 #include "component/text/TextComponent.h"
-#include "component/text/TextStreamComponent.h"
 
 #include "component/physics/Rigidbody.h"
 #include "component/collision/collider/SphereCollider.h"
 #include "component/collision/collider/base/CollisionCategoryManager.h"
 #include "component/collision/CollisionPushBackInfo.h"
-#include "component/effect/post/DistortionEffectParam.h"
 
 /// util
 #include <util/nameof.h>
@@ -240,11 +236,8 @@ void CheckRoundTrip(const std::string& _typeLabel, const nlohmann::json& _inputR
 
 /// <summary>
 /// ケース1: golden-current.json を使い、「読む→書く→一致」(1番)と「型名キー・Handle保持」(3番)を、
-/// 3Dでディスクリプタ経由に変える型(3Cで注釈を付けたpublicのみの10型。SmoothingEffectParamは
-/// 2026-09-22 に to_json/from_json の名前空間バグを修正するまで対象外だった。本ファイル末尾の
-/// コメント、および golden-current.json の "_readme" を参照)と、
-/// 手書きのまま残る型の代表4つ(Rigidbody/SphereCollider/CollisionPushBackInfo/DistortionEffectParam)の
-/// 計14型で確認する。
+/// 3Dでディスクリプタ経由に変える型(Transform ほか7型)と、
+/// 手書きのまま残る型の代表3つ(Rigidbody/SphereCollider/CollisionPushBackInfo)の計10型で確認する。
 /// </summary>
 TestCaseResult RoundTrip_CurrentTypes() {
     TestCaseResult result;
@@ -262,24 +255,19 @@ TestCaseResult RoundTrip_CurrentTypes() {
     // なってしまうため)。テスト側で明示的に登録してから読み込む。
     CollisionCategoryManager::GetInstance()->GetOrRegisterCategory("GoldenTestCategory");
 
-    // 3Dでディスクリプタ経由に変える型(3Cで注釈を付けたpublicのみの10型。SmoothingEffectParamは
-    // 2026-09-22 の名前空間バグ修正まで対象外だった。理由はこのファイル末尾のコメントを参照)
+    // 3Dでディスクリプタ経由に変える型
     CheckRoundTrip<Transform>("Transform", golden, golden, result);
     CheckRoundTrip<Transform2d>("Transform2d", golden, golden, result);
     CheckRoundTrip<CameraTransform>("CameraTransform", golden, golden, result);
     CheckRoundTrip<DirectionalLight>("DirectionalLight", golden, golden, result);
     CheckRoundTrip<PointLight>("PointLight", golden, golden, result);
     CheckRoundTrip<SpotLight>("SpotLight", golden, golden, result);
-    CheckRoundTrip<OutlineComponent>("OutlineComponent", golden, golden, result);
     CheckRoundTrip<TextComponent>("TextComponent", golden, golden, result);
-    CheckRoundTrip<TextStreamComponent>("TextStreamComponent", golden, golden, result);
-    CheckRoundTrip<SmoothingEffectParam>("SmoothingEffectParam", golden, golden, result);
 
-    // 手書きのまま残る型の代表4つ
+    // 手書きのまま残る型の代表3つ
     CheckRoundTrip<Rigidbody>("Rigidbody", golden, golden, result);
     CheckRoundTrip<SphereCollider>("SphereCollider", golden, golden, result);
     CheckRoundTrip<CollisionPushBackInfo>("CollisionPushBackInfo", golden, golden, result);
-    CheckRoundTrip<DistortionEffectParam>("DistortionEffectParam", golden, golden, result);
 
     return result;
 }
@@ -287,8 +275,7 @@ TestCaseResult RoundTrip_CurrentTypes() {
 /// <summary>
 /// ケース2: golden-legacy-input.json(キーが欠けた旧形式)を読み込み、from_json側の既定値/
 /// contains()補完で golden-legacy-expected.json と同じ結果になることを確認する(2番)。
-/// DistortionEffectParam は綴りミスキー "textuerPath" への互換フォールバックも兼ねる。
-/// </summary>
+/// /// </summary>
 TestCaseResult RoundTrip_LegacyDefaults() {
     TestCaseResult result;
     result.passed = true;
@@ -305,7 +292,6 @@ TestCaseResult RoundTrip_LegacyDefaults() {
     }
 
     CheckRoundTrip<Rigidbody>("Rigidbody", legacyInput, legacyExpected, result);
-    CheckRoundTrip<DistortionEffectParam>("DistortionEffectParam", legacyInput, legacyExpected, result);
 
     return result;
 }
@@ -320,14 +306,3 @@ std::vector<TestCaseEntry> MakeSerializeGoldenTestCases() {
 }
 
 } // namespace OriGine::Test
-
-// SmoothingEffectParam を当初このスイートの対象から外していた理由(修正済み。2026-09-22):
-// project/engine/code/ECS/component/effect/post/SmoothingEffectParam.cpp の to_json/from_json が
-// `namespace OriGine { ... }` の外(グローバル名前空間)に定義されていた。クラス内の friend 宣言は
-// OriGine 名前空間内で OriGine::to_json/OriGine::from_json を宣言するが、.cpp 側の定義はそれとは
-// 別のシンボル(::to_json/::from_json)になるため、ADL 経由で SmoothingEffectParam をシリアライズ
-// しようとするコード(nlohmann::json への代入や get<T>())はリンクできなかった(LNK2019)。
-// このスイートを実装するまで SmoothingEffectParam は一度もシリアライズ経路を通っていなかった
-// (登録済み9型に含まれず、他のテストもsizeofしか見ていない)ため、これまで気づかれていなかった。
-// 修正は SmoothingEffectParam.cpp の2関数を namespace OriGine {} の中へ移すだけ(friend 宣言と
-// 実体の名前空間を一致させる)で、シリアライズ本体(表経由への移行)には手を付けていない。

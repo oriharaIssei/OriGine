@@ -6,13 +6,11 @@
 #include <string_view>
 #include <vector>
 
-/// ECS: 葉コンポーネント(54型)。並び順は EngineInclude.h の ENGINE_COMPONENTS の並びに合わせ、
-/// そこに無い型(EntitySpawner / LineRenderer / ModelMeshRenderer)は末尾にまとめている。
+/// ECS: 葉コンポーネント(30型)。並び順は EngineInclude.h の ENGINE_COMPONENTS の並びに合わせ、
+/// そこに無い型(LineRenderer / ModelMeshRenderer)は末尾にまとめている。
 #include "audio/Audio.h"
 
 #include "component/EntityReferenceList.h"
-#include "component/scene/SceneChanger.h"
-#include "component/scene/SubScene.h"
 
 #include "component/transform/CameraTransform.h"
 #include "component/transform/Transform.h"
@@ -23,15 +21,7 @@
 #include "component/material/light/PointLight.h"
 #include "component/material/light/SpotLight.h"
 
-#include "component/animation/DissolveAnimation.h"
-#include "component/animation/MaterialAnimation.h"
-#include "component/animation/ModelNodeAnimation.h"
-#include "component/animation/PrimitiveNodeAnimation.h"
 #include "component/animation/SkinningAnimationComponent.h"
-#include "component/animation/SpriteAnimation.h"
-#include "component/animation/TransformAnimation.h"
-#include "component/animation/TransformRateAnimation.h"
-#include "component/effect/CameraAction.h"
 
 #include "component/collision/CollisionPushBackInfo.h"
 #include "component/collision/collider/AABBCollider.h"
@@ -44,23 +34,10 @@
 
 #include "component/physics/Rigidbody.h"
 
-#include "component/effect/MaterialEffectPipeLine.h"
-#include "component/effect/SquashStretchComponent.h"
 #include "component/effect/particle/emitter/ParticleSystem.h"
 #include "component/effect/particle/gpuParticle/GpuParticle.h"
-#include "component/effect/post/DissolveEffectParam.h"
-#include "component/effect/post/DistortionEffectParam.h"
-#include "component/effect/post/GradationComponent.h"
-#include "component/effect/post/GrayscaleComponent.h"
-#include "component/effect/post/OutlineComponent.h"
-#include "component/effect/post/RadialBlurParam.h"
-#include "component/effect/post/RandomEffectParam.h"
-#include "component/effect/post/SmoothingEffectParam.h"
-#include "component/effect/post/SpeedlineEffectParam.h"
-#include "component/effect/post/VignetteParam.h"
 
 #include "component/text/TextComponent.h"
-#include "component/text/TextStreamComponent.h"
 
 #include "component/renderer/MeshRenderer.h"
 #include "component/renderer/primitive/BoxRenderer.h"
@@ -72,11 +49,10 @@
 #include "component/renderer/SkyboxRenderer.h"
 #include "component/renderer/Sprite.h"
 
-// EngineInclude.h の ENGINE_COMPONENTS には無いが、IComponent 派生の葉型である3つ
-// (Phase 3 計画 付録A: 「葉は54型」に含まれる。理由は本ファイル末尾のコメントを参照)
+// EngineInclude.h の ENGINE_COMPONENTS には無いが、IComponent 派生の葉型である2つ
+// (Phase 3 計画 付録A: 「葉は30型」に含まれる。理由は本ファイル末尾のコメントを参照)
 #include "component/renderer/LineRenderer.h"
 #include "component/renderer/ModelMeshRenderer.h"
-#include "component/spawner/EntitySpawner.h"
 
 using namespace OriGine;
 
@@ -95,7 +71,7 @@ void AppendRow(std::vector<std::string>& _lines, std::string_view _label) {
 }
 
 /// <summary>
-/// ケース1: コンポーネントの葉54型。
+/// ケース1: コンポーネントの葉30型。
 /// </summary>
 TestCaseResult LeafComponentSizes() {
     TestCaseResult result;
@@ -103,8 +79,6 @@ TestCaseResult LeafComponentSizes() {
     AppendRow<Audio>(result.diagnosticLines, "Audio");
 
     AppendRow<EntityReferenceList>(result.diagnosticLines, "EntityReferenceList");
-    AppendRow<SceneChanger>(result.diagnosticLines, "SceneChanger");
-    AppendRow<SubScene>(result.diagnosticLines, "SubScene");
 
     AppendRow<CameraTransform>(result.diagnosticLines, "CameraTransform");
     AppendRow<Transform>(result.diagnosticLines, "Transform");
@@ -115,16 +89,8 @@ TestCaseResult LeafComponentSizes() {
     AppendRow<PointLight>(result.diagnosticLines, "PointLight");
     AppendRow<SpotLight>(result.diagnosticLines, "SpotLight");
 
-    // #ifdef _DEBUG / #ifdef DEBUG でフィールドが変わる5型(Develop/Debugで値が変わりうる)
-    AppendRow<DissolveAnimation>(result.diagnosticLines, "DissolveAnimation [#ifdef]");
-    AppendRow<MaterialAnimation>(result.diagnosticLines, "MaterialAnimation [#ifdef]");
-    AppendRow<ModelNodeAnimation>(result.diagnosticLines, "ModelNodeAnimation");
-    AppendRow<PrimitiveNodeAnimation>(result.diagnosticLines, "PrimitiveNodeAnimation");
+    // [#ifdef] 付きの型は #ifdef _DEBUG / #ifdef DEBUG でフィールドが変わる(Develop/Debugで値が変わりうる)
     AppendRow<SkinningAnimationComponent>(result.diagnosticLines, "SkinningAnimationComponent");
-    AppendRow<SpriteAnimation>(result.diagnosticLines, "SpriteAnimation [#ifdef]");
-    AppendRow<TransformAnimation>(result.diagnosticLines, "TransformAnimation [#ifdef]");
-    AppendRow<TransformRateAnimation>(result.diagnosticLines, "TransformRateAnimation");
-    AppendRow<CameraAction>(result.diagnosticLines, "CameraAction");
 
     AppendRow<AABBCollider>(result.diagnosticLines, "AABBCollider");
     AppendRow<CapsuleCollider>(result.diagnosticLines, "CapsuleCollider");
@@ -136,23 +102,10 @@ TestCaseResult LeafComponentSizes() {
 
     AppendRow<Rigidbody>(result.diagnosticLines, "Rigidbody");
 
-    AppendRow<MaterialEffectPipeLine>(result.diagnosticLines, "MaterialEffectPipeLine");
-    AppendRow<SquashStretchComponent>(result.diagnosticLines, "SquashStretchComponent");
     AppendRow<ParticleSystem>(result.diagnosticLines, "ParticleSystem [#ifdef]");
     AppendRow<GpuParticleEmitter>(result.diagnosticLines, "GpuParticleEmitter");
-    AppendRow<DissolveEffectParam>(result.diagnosticLines, "DissolveEffectParam");
-    AppendRow<DistortionEffectParam>(result.diagnosticLines, "DistortionEffectParam");
-    AppendRow<GradationComponent>(result.diagnosticLines, "GradationComponent");
-    AppendRow<GrayscaleComponent>(result.diagnosticLines, "GrayscaleComponent");
-    AppendRow<OutlineComponent>(result.diagnosticLines, "OutlineComponent");
-    AppendRow<RadialBlurParam>(result.diagnosticLines, "RadialBlurParam");
-    AppendRow<RandomEffectParam>(result.diagnosticLines, "RandomEffectParam");
-    AppendRow<SmoothingEffectParam>(result.diagnosticLines, "SmoothingEffectParam");
-    AppendRow<SpeedlineEffectParam>(result.diagnosticLines, "SpeedlineEffectParam");
-    AppendRow<VignetteParam>(result.diagnosticLines, "VignetteParam");
 
     AppendRow<TextComponent>(result.diagnosticLines, "TextComponent");
-    AppendRow<TextStreamComponent>(result.diagnosticLines, "TextStreamComponent");
 
     AppendRow<BoxRenderer>(result.diagnosticLines, "BoxRenderer");
     AppendRow<CylinderRenderer>(result.diagnosticLines, "CylinderRenderer");
@@ -164,9 +117,8 @@ TestCaseResult LeafComponentSizes() {
     AppendRow<LineRenderer>(result.diagnosticLines, "LineRenderer");
     AppendRow<ModelMeshRenderer>(result.diagnosticLines, "ModelMeshRenderer");
 
-    AppendRow<EntitySpawner>(result.diagnosticLines, "EntitySpawner");
 
-    result.diagnosticLines.push_back(std::format("-- {} leaf type(s) listed --", 54));
+    result.diagnosticLines.push_back(std::format("-- {} leaf type(s) listed --", 30));
 
     return result;
 }
@@ -221,9 +173,9 @@ std::vector<TestCaseEntry> MakeLayoutTestCases() {
 
 } // namespace OriGine::Test
 
-// 葉54型の内訳について:
+// 葉30型の内訳について:
 // EngineInclude.h の ENGINE_COMPONENTS マクロが束ねているインクルード一覧には
-// EntitySpawner / LineRenderer / ModelMeshRenderer の3つが含まれていない(未着手機能のため
+// LineRenderer / ModelMeshRenderer の2つが含まれていない(未着手機能のため
 // FrameWork.cpp では登録されていない)。それでもIComponent派生の具象型として存在し、
-// 「コンポーネントの葉は54型」という付録Aの前提に含まれているため、本ファイルでは
-// EngineInclude.h に頼らずこの3つを直接インクルードしている。
+// 「コンポーネントの葉は(2026-12-13 の削除前は54型)」という付録Aの前提に含まれているため、本ファイルでは
+// EngineInclude.h に頼らずこの2つを直接インクルードしている。

@@ -27,7 +27,6 @@
 namespace OriGine {
 // 前方宣言
 struct ParticleKeyFrames;
-class EmitterShapeRenderingSystem;
 
 enum class BillBoardType {
     NONE = 0,
@@ -51,7 +50,6 @@ class ParticleSystem
     // System から private メンバへアクセスするための friend 宣言
     friend class ParticleSystemWorkSystem;
     friend class ParticleRenderSystem;
-    friend class EmitterShapeRenderingSystem;
 
 public:
     ParticleSystem();

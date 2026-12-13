@@ -7,7 +7,7 @@ namespace OriGine {
 
 /// <summary>
 /// エディタで付け外しするためだけに ComponentRegistry へ登録する、engine 標準コンポーネント群
-/// (Transform2d, OutlineComponent)。ベンチマーク基盤が使う9型(CollisionCheckSystem が
+/// (Transform2d, Material, ModelMeshRenderer)。ベンチマーク基盤が使う9型(CollisionCheckSystem が
 /// 依存する型。FrameWork.cpp の RegisterUsingComponents() 側で登録し続ける)とは別枠にしてある
 /// 理由:
 ///
@@ -17,7 +17,7 @@ namespace OriGine {
 /// T::Initialize/Finalize/コンストラクタ/デストラクタ、および(手書き to_json/from_json の
 /// 型では)to_json/from_json の実体が要る。
 ///
-/// OutlineComponent はこれらが OriGine.dll 内の .cpp に非inline・非exportで定義されているため、
+/// Material / ModelMeshRenderer はこれらが OriGine.dll 内の .cpp に非inline・非exportで定義されているため、
 /// EXE 側(project/application/code/FrameWork.cpp)の翻訳単位で RegisterComponent&lt;T&gt;() を
 /// 呼ぶと、DLL がエクスポートしていないシンボルへの参照が生まれ LNK2019 になる
 /// (実測済み。旧 FrameWork.cpp のコメント参照)。この関数を OriGine.dll 側の .cpp で定義し、
@@ -36,10 +36,7 @@ namespace OriGine {
 ///
 /// Material / ModelMeshRenderer: ModelMeshRenderer はメッシュごとに子 Entity を作り、その子に Material を載せる
 /// (Material は 1 Entity に1個)。どちらも Initialize/Finalize/to_json/from_json が OriGine.dll 内の
-/// .cpp に非export で定義されているため、OutlineComponent と同じ理由でここ(DLL 側)で登録する。
-///
-/// SmoothingEffectParam は 2026-09-22 に to_json/from_json を namespace OriGine 内へ移し、
-/// friend 宣言と ADL が一致するよう修正したため、他の型と同様にここへ登録する。
+/// .cpp に非export で定義されているため、上と同じ理由でここ(DLL 側)で登録する。
 /// </summary>
 ORIGINE_API void RegisterEngineEditorComponents();
 

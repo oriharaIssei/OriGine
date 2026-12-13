@@ -12,7 +12,7 @@ void OriGine::to_json(nlohmann::json& _j, const EntityHandle& _handle) {
 /// </summary>
 void OriGine::from_json(const nlohmann::json& _j, EntityHandle& _handle) {
     // 旧 ComponentHandle で保存されたデータ(uuid の素の文字列)も読めるようにする。
-    // ComponentHandle を EntityHandle に置き換えた箇所(Emitter の親、SpriteAnimation の対象など)の既存セーブ互換のため
+    // ComponentHandle を EntityHandle に置き換えた箇所(Emitter の親など)の既存セーブ互換のため
     std::string uuidStr;
     if (_j.is_string()) {
         _j.get_to(uuidStr);
