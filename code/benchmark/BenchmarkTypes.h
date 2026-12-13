@@ -40,6 +40,10 @@ struct BenchmarkFrameRecord {
     double frameMs_       = 0.0; // このフレームの所要時間(ミリ秒, 自前のwall-clock計測)
     uint64_t allocCount_  = 0; // このフレーム中の確保回数(Release構成では常に0)
     uint64_t allocBytes_  = 0; // このフレーム中の確保バイト数(Release構成では常に0)
+    // このフレームの Scene::Update() の中だけの確保回数(Release構成では常に0)。
+    // allocCount_ はフレーム全体(入力履歴・DeltaTimer・描画・ImGui を含む)を数えるため、
+    // シミュレーション側の最適化と無関係な確保がノイズとして混ざる。比較にはこちらを使う
+    uint64_t sceneAllocCount_ = 0;
 };
 
 /// <summary>
@@ -73,6 +77,7 @@ struct BenchmarkSummary {
     float maxFrameMs_ = 0.0f;
     double avgAllocCountPerFrame_ = 0.0;
     double avgAllocBytesPerFrame_ = 0.0;
+    double avgSceneAllocCountPerFrame_ = 0.0; // Scene::Update() だけの確保回数の平均(BenchmarkFrameRecord::sceneAllocCount_ 参照)
     uint32_t sampleFrameCount_    = 0; // 集計に使用したフレーム数(warmup除外後)
     // このベンチが固定デルタタイムで実行されたかどうかと、その値[秒]。
     // 後から見返したCSVが決定的な条件下で取られたものかを判別できるようにするための記録用フィールド

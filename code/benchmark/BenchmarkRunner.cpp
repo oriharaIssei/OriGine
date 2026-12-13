@@ -31,6 +31,7 @@ void ComputeSummary(BenchmarkSummary& _summary, const std::vector<BenchmarkFrame
     samples.reserve(_frames.size());
     double allocCountSum = 0.0;
     double allocBytesSum = 0.0;
+    double sceneAllocCountSum = 0.0;
 
     for (const BenchmarkFrameRecord& rec : _frames) {
         if (rec.frameIndex_ < _warmup) {
@@ -39,6 +40,7 @@ void ComputeSummary(BenchmarkSummary& _summary, const std::vector<BenchmarkFrame
         samples.push_back(static_cast<float>(rec.frameMs_));
         allocCountSum += static_cast<double>(rec.allocCount_);
         allocBytesSum += static_cast<double>(rec.allocBytes_);
+        sceneAllocCountSum += static_cast<double>(rec.sceneAllocCount_);
     }
 
     _summary.sampleFrameCount_ = static_cast<uint32_t>(samples.size());
@@ -63,6 +65,7 @@ void ComputeSummary(BenchmarkSummary& _summary, const std::vector<BenchmarkFrame
 
     _summary.avgAllocCountPerFrame_ = allocCountSum / static_cast<double>(samples.size());
     _summary.avgAllocBytesPerFrame_ = allocBytesSum / static_cast<double>(samples.size());
+    _summary.avgSceneAllocCountPerFrame_ = sceneAllocCountSum / static_cast<double>(samples.size());
 }
 
 } // namespace
@@ -95,6 +98,9 @@ BenchmarkResult RunBenchmarkLoop(Engine* _engine, Scene* _scene, const Benchmark
     Clock::time_point prevTick{};
     bool hasPrevTick = false;
     bool aborted     = false;
+    // フレーム N の統計は N+1 の BeginFrame で確定してから record に積むので、
+    // Scene::Update() の確保回数もここに持ち越す(ループ内で確保しない)
+    uint64_t prevSceneAllocCount = 0;
 
     // frames+1 回だけ BeginFrame/EndFrame/Draw の完全なサイクルを回す。
     // 最後の1回はシミュレーション更新を行わない「締めのフレーム」で、
@@ -120,6 +126,7 @@ BenchmarkResult RunBenchmarkLoop(Engine* _engine, Scene* _scene, const Benchmark
             record.frameMs_    = completedFrameMs;
             record.allocCount_ = allocStats.allocCount_;
             record.allocBytes_ = allocStats.allocBytes_;
+            record.sceneAllocCount_ = prevSceneAllocCount;
             result.frames_.push_back(record);
 
             if (completedFrameIndex >= _config.warmup) {
@@ -131,7 +138,9 @@ BenchmarkResult RunBenchmarkLoop(Engine* _engine, Scene* _scene, const Benchmark
         hasPrevTick = true;
 
         if (frameIndex < _config.frames) {
+            const uint64_t allocBefore = AllocationCounter::GetCumulativeStats().allocCount_;
             _scene->Update();
+            prevSceneAllocCount = AllocationCounter::GetCumulativeStats().allocCount_ - allocBefore;
         }
 
         _engine->EndFrame();

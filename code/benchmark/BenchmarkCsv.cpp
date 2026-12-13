@@ -96,7 +96,7 @@ bool WriteBenchmarkCsv(
         }
         ofs << "entities,extent,radius,seed,frames,warmup,sample_frame_count,"
                "avg_frame_ms,p99_frame_ms,max_frame_ms,avg_alloc_count_per_frame,avg_alloc_bytes_per_frame,"
-               "fixed_delta_time_used,fixed_delta_time_seconds\n";
+               "fixed_delta_time_used,fixed_delta_time_seconds,avg_scene_alloc_count_per_frame\n";
         ofs << _summary.config_.entityCount << ","
             << _summary.config_.extent << ","
             << _summary.config_.radius << ","
@@ -110,7 +110,8 @@ bool WriteBenchmarkCsv(
             << _summary.avgAllocCountPerFrame_ << ","
             << _summary.avgAllocBytesPerFrame_ << ","
             << (_summary.fixedDeltaTimeUsed_ ? 1 : 0) << ","
-            << _summary.fixedDeltaTimeSeconds_ << "\n";
+            << _summary.fixedDeltaTimeSeconds_ << ","
+            << _summary.avgSceneAllocCountPerFrame_ << "\n";
     }
 
     // --- スコープ別集計 ---
@@ -138,9 +139,9 @@ bool WriteBenchmarkCsv(
             LOG_ERROR("WriteBenchmarkCsv: failed to open '{}'.", framesPath);
             return false;
         }
-        ofs << "frame_index,frame_ms,alloc_count,alloc_bytes\n";
+        ofs << "frame_index,frame_ms,alloc_count,alloc_bytes,scene_alloc_count\n";
         for (const BenchmarkFrameRecord& f : _frames) {
-            ofs << f.frameIndex_ << "," << f.frameMs_ << "," << f.allocCount_ << "," << f.allocBytes_ << "\n";
+            ofs << f.frameIndex_ << "," << f.frameMs_ << "," << f.allocCount_ << "," << f.allocBytes_ << "," << f.sceneAllocCount_ << "\n";
         }
     }
 
