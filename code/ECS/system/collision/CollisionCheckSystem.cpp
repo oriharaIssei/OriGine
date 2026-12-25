@@ -16,6 +16,7 @@
 // shape
 #include "component/BuildComponentMask.h"
 #include "profiler/CallCounter.h"
+#include "profiler/Profiler.h"
 #include "component/collision/collider/AABBCollider.h"
 #include "component/collision/collider/CapsuleCollider.h"
 #include "component/collision/collider/OBBCollider.h"
@@ -140,6 +141,8 @@ void CollisionCheckSystem::Update() {
     // 各コライダーのワールドAABBをmin/maxの更新という形で合成し、エンティティが持つ全コライダーを
     // 包含する1つのAABBを作る(ブロードフェーズ登録用)。型ごとに走査するため、Entity ごとの結果は
     // EntityId 添字の作業領域に溜め、有効になった順(Archetype 走査順)に orderedIds_ へ記録する
+    {
+    PROFILE_SCOPE("Collision.WorldShape");
     forAllColliders([&](auto& _collider, EntityId _id, const Matrix4x4* _world, const Quaternion* _worldRotate) {
         _collider.SetParent(_world, _worldRotate);
         _collider.StartCollision();
@@ -182,9 +185,12 @@ void CollisionCheckSystem::Update() {
             acc.maxPoint[axis] = (std::max)(acc.maxPoint[axis], aabbMax[axis]);
         }
     });
+    }
 
     // SpatialHash への登録は orderedIds_ の順(Archetype 走査順なので Entity 構成が同じなら毎フレーム同じ)
     const auto& entities = entityRepo->GetEntities();
+    {
+    PROFILE_SCOPE("Collision.Insert");
     for (EntityId id : orderedIds_) {
         const EntityAABBAccum& acc = aabbScratch_[id];
         Bounds::AABB entityAABB;
@@ -195,15 +201,22 @@ void CollisionCheckSystem::Update() {
             insertedIds_.push_back(id);
         }
     }
+    }
 
     // SpatialHashから衝突候補ペアを取得
+    {
+    PROFILE_SCOPE("Collision.Pairs"); // 並べ替えは中の Collision.Sort に分かれる
     spatialHash_.GetAllPairsIndexed(collisionPairs_);
+    }
 
     PROFILE_COUNT_ADD("Collision.CandidatePairs", collisionPairs_.size());
 
     // 衝突候補ペアのみ判定
+    {
+    PROFILE_SCOPE("Collision.Narrow");
     for (const auto& [a, b] : collisionPairs_) {
         CheckEntityPair(insertedIds_[a], insertedIds_[b], spatialHash_.GetHandle(a), spatialHash_.GetHandle(b));
+    }
     }
 
     // 衝突判定の記録終了処理

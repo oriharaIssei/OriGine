@@ -1,5 +1,7 @@
 #include "SpatialHash.h"
 
+#include "profiler/Profiler.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -61,6 +63,7 @@ void SpatialHash::SortEntries() {
     if (entriesSorted_) {
         return;
     }
+    PROFILE_SCOPE("Collision.Sort");
     std::sort(entries_.begin(), entries_.end(), [](const CellEntry& _l, const CellEntry& _r) {
         if (_l.cell.x != _r.cell.x) {
             return _l.cell.x < _r.cell.x;
