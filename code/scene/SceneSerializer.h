@@ -12,6 +12,9 @@
 #include <nlohmann/json.hpp>
 
 #include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace OriGine {
 
@@ -43,6 +46,17 @@ public:
     static Entity* BuildEntity(Scene* _scene, const nlohmann::json& _entityJson, HandleAssignMode _handleMode = HandleAssignMode::UseSaved);
 
     /// <summary>
+    /// 複数の Entity を一まとまりとして構築する。座標の親が同じまとまりにいれば、実際に作られたハンドルへ付け替える(複製用)
+    /// </summary>
+    static std::vector<EntityHandle> BuildEntities(Scene* _scene, const nlohmann::json& _entitiesJson, HandleAssignMode _handleMode = HandleAssignMode::UseSaved);
+
+    /// <summary>
+    /// SaveComponentToJson で控えた Component を付け直す(エディタの Undo 用)。
+    /// Parent は AddComponent できないので、SetParent を通る LoadComponentFromJson だけで戻す
+    /// </summary>
+    static bool RestoreComponent(Scene* _scene, const EntityHandle& _handle, const std::string& _typeName, const nlohmann::json& _in);
+
+    /// <summary>
     /// 1つのコンポーネントを JSON へ書き出す(エディタの Undo 用)。持たない・JSON 化できない型なら false。
     /// </summary>
     static bool SaveComponentToJson(const Scene* _scene, const EntityHandle& _handle, ComponentTypeId _typeId, nlohmann::json& _out);
@@ -69,6 +83,7 @@ public:
     ///   materialIndexDatas[i].Handle と一致する。メッシュに指されない Material のうち1つ(プリミティブの materialIndex が選ぶもの、
     ///   なければ先頭)は Entity 自身の Material として残し、残りは子 Entity にする(捨てない)。
     /// - SpriteRenderer の2個目以降は、同じ Systems を持つ子 Entity にする(SpriteRenderer は自分の Transform2d 相当を中に持つので単独で描ける)。
+    /// - Transform {scale, rotate, translate} は、Scale / Rotate / Translate / Matrix の4つに分ける。
     /// Scene を触らない純粋な JSON 変換なので、GPU なしでテストできる。
     /// </summary>
     static nlohmann::json NormalizeLegacyEntityJson(const nlohmann::json& _entityJson);
@@ -80,11 +95,19 @@ public:
     static const nlohmann::json* ResolveComponentJson(const nlohmann::json& _componentData, const std::string& _typeName);
 
 private:
+    /// <summary>座標の親は、まとまり内の全 Entity を作り終えるまで解決できないので、ここに溜める</summary>
+    struct LoadContext {
+        std::unordered_map<EntityHandle, EntityHandle> savedToCreated; // 保存時のハンドル -> 実際のハンドル
+        std::vector<std::pair<EntityHandle, EntityHandle>> parents; // {作った子, 保存されていた親}
+    };
+    static Entity* BuildEntityInBatch(Scene* _scene, const nlohmann::json& _entityJson, HandleAssignMode _handleMode, LoadContext& _context);
+    static void ResolveParents(Scene* _scene, const LoadContext& _context);
+
     /// <summary>
     /// 子 Entity(JSON の "Children")を構築して _parent の子にし、親の ModelMeshRenderer が持つ
     /// 「子 Entity のハンドル」を、実際に作られたハンドルへ付け替える(HandleAssignMode::GenerateNew では保存時のハンドルと変わるため)。
     /// </summary>
-    static void LoadChildren(Scene* _scene, const EntityHandle& _parent, const nlohmann::json& _childrenJson, HandleAssignMode _handleMode);
+    static void LoadChildren(Scene* _scene, const EntityHandle& _parent, const nlohmann::json& _childrenJson, HandleAssignMode _handleMode, LoadContext& _context);
 
     static void LoadSystems(Scene* _scene, const nlohmann::json& _systemsJson, const nlohmann::json& _catActivityJson);
     static void LoadEntities(Scene* _scene, const nlohmann::json& _entitiesJson, HandleAssignMode _handleMode);
@@ -94,7 +117,7 @@ private:
     /// 全型の値を読み込んでから、全型の initialize_ を呼ぶ(initialize_ が他の型を参照しても、読み込み済みの値が見える)。
     /// 旧形式の配列は先頭だけを使い、2個以上なら LOG_WARN。"Handle" キー(旧 ComponentHandle)は無視する。
     /// </summary>
-    static void LoadEntityComponents(Scene* _scene, const EntityHandle& _entity, const nlohmann::json& _componentsJson);
+    static void LoadEntityComponents(Scene* _scene, const EntityHandle& _entity, const nlohmann::json& _componentsJson, LoadContext& _context);
 };
 
 } // namespace OriGine

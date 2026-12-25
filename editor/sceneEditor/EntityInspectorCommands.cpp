@@ -258,13 +258,9 @@ void RemoveComponentFromEditListCommand::Undo(){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	EntityHandle editEntity = parentArea_->GetEditEntityHandle();
-	if(!scene->AddComponent(componentTypeName_,editEntity)){
+	if(!SceneSerializer::RestoreComponent(scene,parentArea_->GetEditEntityHandle(),componentTypeName_,componentData_)){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be restored.",componentTypeName_);
-		return;
 	}
-	const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
-	SceneSerializer::LoadComponentFromJson(scene,editEntity,typeId,componentData_);
 }
 
 // ==========================================

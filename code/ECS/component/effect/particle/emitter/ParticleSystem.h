@@ -17,7 +17,7 @@
 // component
 #include "component/transform/CameraTransform.h"
 #include "component/transform/ParticleTransform.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 /// math
 #include "math/Matrix4x4.h"
@@ -176,6 +176,7 @@ public:
 
     const Matrix4x4* GetParent() const { return emitter_.GetParent(); }
     void SetParent(const Matrix4x4* _parentWorld) { emitter_.SetParent(_parentWorld); }
+    void ResolveParent(Scene* _scene, const EntityHandle& _owner) { emitter_.ResolveParent(_scene, _owner); }
 
     const EntityHandle& GetParentHandle() const { return emitter_.GetParentHandle(); }
     void SetParentHandle(const EntityHandle& _handle) { emitter_.SetParentHandle(_handle); }

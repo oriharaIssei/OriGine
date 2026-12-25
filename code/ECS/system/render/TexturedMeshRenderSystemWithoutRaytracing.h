@@ -18,7 +18,7 @@
 // component
 #include "component/material/Material.h"
 #include "component/transform/EmbeddedTransform.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 namespace OriGine {
 /// 前方宣言

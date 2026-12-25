@@ -20,6 +20,9 @@
         "DistortionEffectParam(手書きのまま残る型の代表): isActive/materialIndex/texturePath/distortionBias/distortionStrengthを非既定値に。"
     ],
 
+    "Scale": { "value": [2.0, 3.0, 4.0] },
+    "Rotate": { "value": [0.0, 0.0, 0.70710678, 0.70710678] },
+    "Translate": { "value": [10.0, -5.0, 2.5] },
     "Transform": [
         {
             "scale": [2.0, 3.0, 4.0],

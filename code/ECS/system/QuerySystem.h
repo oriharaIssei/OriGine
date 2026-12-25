@@ -79,9 +79,9 @@ namespace OriGine {
 	/// <summary>
 	/// 「対象 = Ts を全て持つ Entity」で決まるシステムの基底(CRTP)。
 	/// 派生側は次のように書くだけ:
-	///   class MySystem : public QuerySystem&lt;MySystem, Transform, Rigidbody&gt; {
+	///   class MySystem : public QuerySystem&lt;MySystem, Translate, Rigidbody&gt; {
 	///   public:
-	///       void UpdateEntity(EntityId _id, Transform& _t, Rigidbody& _rb);   // public であること
+	///       void UpdateEntity(EntityId _id, Translate& _t, Rigidbody& _rb);   // public であること
 	///       void Initialize() override; void Finalize() override;
 	///   };
 	///

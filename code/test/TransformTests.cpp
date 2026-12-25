@@ -1,0 +1,436 @@
+#include "test/TransformTests.h"
+
+/// stl
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <random>
+#include <string>
+
+/// externals
+#include <nlohmann/json.hpp>
+
+/// ECS
+#include "chunk/ChunkAllocator.h"
+#include "component/collision/collider/OBBCollider.h"
+#include "component/transform/TransformComponents.h"
+#include "scene/Scene.h"
+#include "scene/SceneSerializer.h"
+#include "system/collision/CollisionCheckSystem.h"
+#include "system/transform/TransformHierarchy.h"
+
+using namespace OriGine;
+
+namespace OriGine::Test {
+
+namespace {
+
+void Check(TestCaseResult& _r, bool _ok, const std::string& _what) {
+    _r.passed &= _ok;
+    _r.diagnosticLines.push_back(std::format("[{}] {}", _ok ? "ok  " : "FAIL", _what));
+}
+
+bool Near(const Matrix4x4& _a, const Matrix4x4& _b) {
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            if (std::fabs(_a[i][j] - _b[i][j]) > 1e-3f * (std::max)(1.f, std::fabs(_b[i][j]))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool Near(const Vec3f& _a, const Vec3f& _b) {
+    return Vec3f::Length(_a - _b) <= 1e-3f;
+}
+
+EntityRef RefOf(Scene& _scene, const EntityHandle& _handle) {
+    return _scene.GetEntityRepository()->GetRef(_handle);
+}
+
+EntityHandle MakePose(Scene& _scene, const Vec3f& _translate = {}, const Quaternion& _rotate = {0.f, 0.f, 0.f, 1.f}, const Vec3f& _scale = {1.f, 1.f, 1.f}) {
+    EntityHandle handle = _scene.CreateEntity("Pose");
+    _scene.AddComponents<Scale, Rotate, Translate, Matrix>(handle);
+    _scene.GetComponent<Scale>(handle)->value     = _scale;
+    _scene.GetComponent<Rotate>(handle)->value    = _rotate;
+    _scene.GetComponent<Translate>(handle)->value = _translate;
+    return handle;
+}
+
+bool SetParent(Scene& _scene, const EntityHandle& _child, const EntityHandle& _parent) {
+    return _scene.GetTransformHierarchyRef()->SetParent(RefOf(_scene, _child), RefOf(_scene, _parent));
+}
+
+Matrix4x4 World(Scene& _scene, const EntityHandle& _handle) {
+    return _scene.GetComponent<Matrix>(_handle)->value;
+}
+
+/// <summary>テスト側が持つ親子関係。parent は nodes の添字(-1 は親なし)</summary>
+struct OracleNode {
+    EntityHandle handle;
+    int parent = -1;
+    bool alive = true;
+};
+
+/// <summary>素朴な再帰。ローカル値は Component を正とし、親子関係はテスト側の記録を使う</summary>
+Matrix4x4 Expected(Scene& _scene, const std::vector<OracleNode>& _nodes, int _index) {
+    const EntityHandle& handle = _nodes[_index].handle;
+    const Matrix4x4 local      = MakeMatrix4x4::Affine(
+        _scene.GetComponent<Scale>(handle)->value,
+        Quaternion::Normalize(_scene.GetComponent<Rotate>(handle)->value),
+        _scene.GetComponent<Translate>(handle)->value);
+    return _nodes[_index].parent < 0 ? local : local * Expected(_scene, _nodes, _nodes[_index].parent);
+}
+
+int Depth(const std::vector<OracleNode>& _nodes, int _index) {
+    return _nodes[_index].parent < 0 ? 0 : 1 + Depth(_nodes, _nodes[_index].parent);
+}
+
+bool IsSelfOrDescendant(const std::vector<OracleNode>& _nodes, int _index, int _of) {
+    for (int i = _index; i >= 0; i = _nodes[i].parent) {
+        if (i == _of) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// <summary>全 Entity の行列・深さと、深さごとの配列の件数を正解と比べる。戻り値は食い違いの数</summary>
+int CountMismatches(Scene& _scene, const std::vector<OracleNode>& _nodes) {
+    const TransformHierarchy* hierarchy = _scene.GetTransformHierarchy();
+    int mismatches                      = 0;
+    size_t parented                     = 0;
+    for (int i = 0; i < static_cast<int>(_nodes.size()); ++i) {
+        if (!_nodes[i].alive) {
+            continue;
+        }
+        const int depth = Depth(_nodes, i);
+        parented += depth > 0;
+        const bool hasParent = _scene.GetComponent<Parent>(_nodes[i].handle) != nullptr;
+        if (hasParent != (depth > 0) || hierarchy->GetDepth(RefOf(_scene, _nodes[i].handle)) != static_cast<uint32_t>(depth)
+            || !Near(World(_scene, _nodes[i].handle), Expected(_scene, _nodes, i))) {
+            ++mismatches;
+        }
+    }
+    size_t listed = 0;
+    for (const auto& level : hierarchy->GetLevels()) {
+        listed += level.size();
+    }
+    return mismatches + (listed != parented);
+}
+
+TestCaseResult RandomTree_MatchesRecursion() {
+    TestCaseResult r;
+    ChunkAllocator allocator(128);
+    Scene scene("transform-oracle", &allocator);
+    scene.InitializeECS();
+
+    std::mt19937 rng(20261225);
+    std::uniform_real_distribution<float> pos(-3.f, 3.f);
+    std::uniform_real_distribution<float> scale(0.8f, 1.25f);
+    auto randomPose = [&]() {
+        return MakePose(scene,
+            Vec3f(pos(rng), pos(rng), pos(rng)),
+            Quaternion::Normalize(Quaternion(pos(rng), pos(rng), pos(rng), 1.f)),
+            Vec3f(scale(rng), scale(rng), scale(rng)));
+    };
+
+    constexpr int kCount = 400;
+    std::vector<OracleNode> nodes(kCount);
+    for (auto& node : nodes) {
+        node.handle = randomPose();
+    }
+    // 木の形は添字の小さい方を親にして決め、作成順(Entity の並び)は木と無関係になるようシャッフルする
+    std::vector<int> order(kCount);
+    for (int i = 0; i < kCount; ++i) {
+        order[i] = i;
+    }
+    std::shuffle(order.begin(), order.end(), rng);
+    bool linked = true;
+    for (int i = 1; i < kCount; ++i) {
+        // 8本は深さ7の鎖にして、深さ5以上を必ず含める
+        const int parent = i < 8 ? i - 1 : static_cast<int>(rng() % i);
+        if (i >= 8 && i % 5 == 0) {
+            continue;
+        }
+        linked &= SetParent(scene, nodes[order[i]].handle, nodes[order[parent]].handle);
+        nodes[order[i]].parent = order[parent];
+    }
+    scene.UpdateTransforms();
+
+    int maxDepth = 0;
+    for (int i = 0; i < kCount; ++i) {
+        maxDepth = (std::max)(maxDepth, Depth(nodes, i));
+    }
+    Check(r, linked && maxDepth >= 5, std::format("tree built (max depth {})", maxDepth));
+    Check(r, CountMismatches(scene, nodes) == 0, "initial tree matches recursion");
+
+    int total           = 0;
+    bool rejectionAgree = true;
+    for (int step = 0; step < 300; ++step) {
+        int index = static_cast<int>(rng() % nodes.size());
+        while (!nodes[index].alive) {
+            index = static_cast<int>(rng() % nodes.size());
+        }
+        int other = static_cast<int>(rng() % nodes.size());
+        while (!nodes[other].alive) {
+            other = static_cast<int>(rng() % nodes.size());
+        }
+        switch (rng() % 4) {
+        case 0: { // 付け替え(循環は拒否されるはず)
+            const bool expected = !IsSelfOrDescendant(nodes, other, index);
+            const bool actual   = SetParent(scene, nodes[index].handle, nodes[other].handle);
+            rejectionAgree &= expected == actual;
+            if (actual) {
+                nodes[index].parent = other;
+            }
+            break;
+        }
+        case 1: // 解除(Scene の RemoveComponent 経由)
+            if (nodes[index].parent >= 0) {
+                scene.RemoveComponent<Parent>(nodes[index].handle);
+                nodes[index].parent = -1;
+            }
+            break;
+        case 2: { // Entity 削除。子は親なしになる
+            scene.AddDeleteEntity(nodes[index].handle);
+            scene.ExecuteDeleteEntities();
+            nodes[index].alive = false;
+            for (auto& node : nodes) {
+                if (node.parent == index) {
+                    node.parent = -1;
+                }
+            }
+            break;
+        }
+        default: // 空いたスロットを再利用して、生きている Entity の子にする
+            OracleNode node{randomPose(), other};
+            SetParent(scene, node.handle, nodes[other].handle);
+            nodes.push_back(node);
+            break;
+        }
+        scene.UpdateTransforms();
+        total += CountMismatches(scene, nodes);
+    }
+    Check(r, rejectionAgree, "SetParent accepts exactly the non-cyclic requests");
+    Check(r, total == 0, std::format("300 random edits match recursion (mismatches {})", total));
+    return r;
+}
+
+TestCaseResult Vehicle_ChildrenCreatedFirst() {
+    TestCaseResult r;
+    ChunkAllocator allocator(16);
+    Scene scene("vehicle", &allocator);
+    scene.InitializeECS();
+
+    const EntityHandle barrel  = MakePose(scene, {0.f, 0.f, 3.f});
+    const EntityHandle turret  = MakePose(scene, {0.f, 2.f, 0.f});
+    const EntityHandle vehicle = MakePose(scene, {10.f, 0.f, 0.f});
+    SetParent(scene, barrel, turret);
+    SetParent(scene, turret, vehicle);
+    scene.UpdateTransforms();
+
+    Check(r, Near(Vec3f(World(scene, barrel)[3]), Vec3f(10.f, 2.f, 3.f)), "barrel is correct after ONE update");
+    Check(r, scene.GetTransformHierarchy()->GetDepth(RefOf(scene, barrel)) == 2, "barrel depth 2");
+    return r;
+}
+
+TestCaseResult Cycle_And_Self_Rejected() {
+    TestCaseResult r;
+    ChunkAllocator allocator(16);
+    Scene scene("cycle", &allocator);
+    scene.InitializeECS();
+
+    const EntityHandle a = MakePose(scene);
+    const EntityHandle b = MakePose(scene);
+    const EntityHandle c = MakePose(scene);
+    const EntityHandle noPose = scene.CreateEntity("NoPose");
+    SetParent(scene, b, a);
+    SetParent(scene, c, b);
+
+    Check(r, !SetParent(scene, a, a), "self is rejected");
+    Check(r, !SetParent(scene, a, c), "descendant as parent is rejected");
+    Check(r, !SetParent(scene, a, noPose) && !SetParent(scene, noPose, a), "entity without pose is rejected");
+    Check(r, !scene.GetComponent<Parent>(a) && !scene.GetComponent<Parent>(noPose), "rejected calls add no Parent");
+
+    scene.AddComponent<Translate>(noPose);
+    Check(r, scene.GetComponent<Scale>(noPose) && scene.GetComponent<Rotate>(noPose) && scene.GetComponent<Matrix>(noPose), "adding one pose type adds all four");
+    return r;
+}
+
+TestCaseResult ParentRemoved_ChildKeepsWorldPose() {
+    TestCaseResult r;
+    ChunkAllocator allocator(16);
+    Scene scene("orphan", &allocator);
+    scene.InitializeECS();
+
+    // 親は一様スケールにする(せん断が出ないので、S/R/T に分解し直しても行列が一致する)
+    const Quaternion turn      = Quaternion::Normalize(Quaternion(0.f, 0.7f, 0.f, 0.7f));
+    const EntityHandle parent  = MakePose(scene, {5.f, 0.f, 0.f}, turn, {2.f, 2.f, 2.f});
+    const EntityHandle child   = MakePose(scene, {1.f, 2.f, 3.f}, turn);
+    const EntityHandle grand   = MakePose(scene, {0.f, 1.f, 0.f});
+    const EntityHandle another = MakePose(scene, {0.f, 0.f, 1.f});
+    SetParent(scene, child, parent);
+    SetParent(scene, grand, child);
+    SetParent(scene, another, parent);
+    scene.UpdateTransforms();
+    const Matrix4x4 childWorld = World(scene, child);
+    const Matrix4x4 grandWorld = World(scene, grand);
+
+    scene.AddDeleteEntity(parent);
+    scene.ExecuteDeleteEntities();
+    scene.UpdateTransforms();
+
+    Check(r, !scene.GetComponent<Parent>(child) && !scene.GetComponent<Parent>(another), "children became roots");
+    Check(r, Near(World(scene, child), childWorld) && Near(World(scene, grand), grandWorld), "world pose is kept");
+    Check(r, scene.GetTransformHierarchy()->GetDepth(RefOf(scene, grand)) == 1, "grandchild depth 2 -> 1");
+
+    // 拡大率 0(非表示などに使う)の子も、位置と大きさを保って外れる
+    const EntityHandle flat = MakePose(scene, {0.f, 0.f, 1.f}, turn, {0.f, 0.f, 0.f});
+    SetParent(scene, flat, child);
+    scene.UpdateTransforms();
+    const Matrix4x4 flatWorld = World(scene, flat);
+    scene.RemoveComponent<Parent>(flat);
+    scene.UpdateTransforms();
+    Check(r, Near(World(scene, flat), flatWorld), "zero-scale child keeps its world pose");
+
+    // 姿勢の型を1つ外した親も、子を手放す
+    scene.RemoveComponent<Translate>(child);
+    scene.UpdateTransforms();
+    Check(r, !scene.GetComponent<Parent>(grand) && Near(World(scene, grand), grandWorld), "losing a pose type releases children");
+    return r;
+}
+
+TestCaseResult LegacyTransformJson_Loads() {
+    TestCaseResult r;
+    ChunkAllocator allocator(16);
+    Scene scene("legacy", &allocator);
+    scene.InitializeECS();
+
+    std::ifstream ifs("./engine/resource/test/serialize-golden/golden-current.json");
+    Check(r, ifs.good(), "golden json opened");
+    if (!ifs) {
+        return r;
+    }
+    nlohmann::json golden;
+    ifs >> golden;
+
+    const EntityHandle source = scene.CreateEntity("Old");
+    nlohmann::json entityJson  = SceneSerializer::CreateEntityJsonFromEntity(&scene, scene.GetEntity(source));
+    entityJson["Components"]   = {{"Transform", golden.at("Transform")}};
+    const EntityHandle loaded = SceneSerializer::BuildEntity(&scene, entityJson, HandleAssignMode::GenerateNew)->GetHandle();
+
+    const bool hasPose = scene.GetComponent<Scale>(loaded) && scene.GetComponent<Rotate>(loaded)
+                         && scene.GetComponent<Translate>(loaded) && scene.GetComponent<Matrix>(loaded);
+    Check(r, hasPose, "old \"Transform\" becomes the four components");
+    if (hasPose) {
+        Check(r, Near(scene.GetComponent<Scale>(loaded)->value, Vec3f(2.f, 3.f, 4.f))
+                     && Near(scene.GetComponent<Translate>(loaded)->value, Vec3f(10.f, -5.f, 2.5f))
+                     && std::fabs(scene.GetComponent<Rotate>(loaded)->value[2] - 0.70710678f) < 1e-5f,
+            "values are carried over");
+        const nlohmann::json saved = SceneSerializer::CreateEntityJsonFromEntity(&scene, scene.GetEntity(loaded));
+        Check(r, !saved["Components"].contains("Transform") && saved["Components"].contains("Translate"), "saved in the new format");
+    }
+    return r;
+}
+
+TestCaseResult Parent_SaveLoad_And_Remap() {
+    TestCaseResult r;
+    ChunkAllocator allocatorA(16);
+    Scene sceneA("save", &allocatorA);
+    sceneA.InitializeECS();
+
+    const EntityHandle parent = MakePose(sceneA, {10.f, 0.f, 0.f});
+    const EntityHandle child  = MakePose(sceneA, {0.f, 1.f, 0.f});
+    SetParent(sceneA, child, parent);
+
+    // 子を先に並べて、親がまだ無い状態で読み始める
+    nlohmann::json batch = nlohmann::json::array();
+    batch.push_back(SceneSerializer::CreateEntityJsonFromEntity(&sceneA, sceneA.GetEntity(child)));
+    batch.push_back(SceneSerializer::CreateEntityJsonFromEntity(&sceneA, sceneA.GetEntity(parent)));
+
+    ChunkAllocator allocatorB(16);
+    Scene sceneB("load", &allocatorB);
+    sceneB.InitializeECS();
+    SceneSerializer::BuildEntities(&sceneB, batch);
+    sceneB.UpdateTransforms();
+    Check(r, sceneB.GetTransformHierarchy()->GetParent(RefOf(sceneB, child)) == RefOf(sceneB, parent), "parent restored");
+    Check(r, Near(Vec3f(World(sceneB, child)[3]), Vec3f(10.f, 1.f, 0.f)), "world position after load");
+
+    const std::vector<EntityHandle> copies = SceneSerializer::BuildEntities(&sceneA, batch, HandleAssignMode::GenerateNew);
+    Check(r, sceneA.GetTransformHierarchy()->GetParent(RefOf(sceneA, copies[0])) == RefOf(sceneA, copies[1]), "duplicate points at the duplicated parent");
+    Check(r, sceneA.GetTransformHierarchy()->GetChildren(RefOf(sceneA, parent)).size() == 1, "original parent keeps one child");
+
+    const EntityHandle lone = SceneSerializer::BuildEntity(&sceneA, batch[0], HandleAssignMode::GenerateNew)->GetHandle();
+    Check(r, sceneA.GetTransformHierarchy()->GetParent(RefOf(sceneA, lone)) == RefOf(sceneA, parent), "child duplicated alone keeps the original parent");
+
+    // エディタの Undo: 解除して戻すと、親もローカル値も元どおり
+    nlohmann::json removed;
+    SceneSerializer::SaveComponentToJson(&sceneA, child, GetComponentTypeId<Parent>(), removed);
+    sceneA.UpdateTransforms();
+    sceneA.RemoveComponent<Parent>(child);
+    SceneSerializer::RestoreComponent(&sceneA, child, "Parent", removed);
+    Check(r, sceneA.GetTransformHierarchy()->GetParent(RefOf(sceneA, child)) == RefOf(sceneA, parent)
+                 && Near(sceneA.GetComponent<Translate>(child)->value, Vec3f(0.f, 1.f, 0.f)),
+        "remove Parent then restore");
+    return r;
+}
+
+TestCaseResult ParentedCollider_WorldShape() {
+    TestCaseResult r;
+    ChunkAllocator allocator(16);
+    Scene scene("collider", &allocator);
+    scene.InitializeECS();
+
+    const Quaternion yaw      = Quaternion::Normalize(Quaternion(0.f, 0.7f, 0.f, 0.7f));
+    const Quaternion pitch    = Quaternion::Normalize(Quaternion(0.3f, 0.f, 0.f, 1.f));
+    const EntityHandle parent = MakePose(scene, {10.f, 0.f, 0.f}, yaw, {2.f, 2.f, 2.f});
+    const EntityHandle child  = MakePose(scene, {0.f, 1.f, 0.f}, pitch);
+    SetParent(scene, child, parent);
+    scene.AddComponent<OBBCollider>(child);
+    scene.GetComponent<OBBCollider>(child)->GetLocalShapePtr()->center_   = {1.f, 0.f, 0.f};
+    scene.GetComponent<OBBCollider>(child)->GetLocalShapePtr()->halfSize_ = {1.f, 2.f, 3.f};
+    scene.UpdateTransforms();
+
+    CollisionCheckSystem system;
+    system.SetScene(&scene);
+    system.Initialize();
+    system.Update();
+    system.Finalize();
+
+    const Bounds::OBB& world  = scene.GetComponent<OBBCollider>(child)->GetWorldShape();
+    const Quaternion expected = Quaternion::Normalize(Quaternion::Normalize(yaw) * pitch);
+    Check(r, Near(world.center_, Vec3f(1.f, 0.f, 0.f) * World(scene, child)), "center uses the owner's world matrix");
+    Check(r, Near(world.halfSize_, Vec3f(2.f, 4.f, 6.f)), "half size uses the world scale");
+    // 軸ベクトルの向きの規約は Orientation::UpdateAxes のもので、ここで見るのは合成したクォータニオン
+    bool sameRotation = true;
+    for (int i = 0; i < 4; ++i) {
+        sameRotation &= std::fabs(world.orientations_.rot[i] - expected[i]) < 1e-4f;
+    }
+    Check(r, sameRotation, "orientation composes the ancestor rotations");
+    // 合成の順序が行列と揃っていること(一様スケールなので、行を正規化すれば純粋な回転になる)
+    const Quaternion* worldRotate = scene.GetTransformHierarchy()->GetWorldRotate(RefOf(scene, child));
+    const Matrix4x4 worldMatrix   = World(scene, child);
+    Check(r, worldRotate && Near(worldRotate->RotateVector(Vec3f(1.f, 0.f, 0.f)), Vec3f::Normalize(Vec3f(worldMatrix[0])))
+                 && Near(worldRotate->RotateVector(Vec3f(0.f, 0.f, 1.f)), Vec3f::Normalize(Vec3f(worldMatrix[2]))),
+        "world rotation agrees with the world matrix");
+    return r;
+}
+
+} // namespace
+
+std::vector<TestCaseEntry> MakeTransformTestCases() {
+    return {
+        {"RandomTree_MatchesRecursion", RandomTree_MatchesRecursion},
+        {"Vehicle_ChildrenCreatedFirst", Vehicle_ChildrenCreatedFirst},
+        {"Cycle_And_Self_Rejected", Cycle_And_Self_Rejected},
+        {"ParentRemoved_ChildKeepsWorldPose", ParentRemoved_ChildKeepsWorldPose},
+        {"LegacyTransformJson_Loads", LegacyTransformJson_Loads},
+        {"Parent_SaveLoad_And_Remap", Parent_SaveLoad_And_Remap},
+        {"ParentedCollider_WorldShape", ParentedCollider_WorldShape},
+    };
+}
+
+} // namespace OriGine::Test

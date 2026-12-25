@@ -11,7 +11,7 @@
 #include "component/ComponentRegistry.h"
 #include "component/FieldStrategy.h"
 
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "component/transform/Transform2d.h"
 #include "component/transform/CameraTransform.h"
 #include "component/material/light/DirectionalLight.h"
@@ -93,7 +93,10 @@ TestCaseResult DescriptorTableShape() {
     // 型の数は、対象7型それぞれの型IDを引いて GetTypeDescriptor が非nullを返す数を数える
     // (64要素の表を先頭から舐めるより、意図が明確なので対象7型のIDを直接使う)。
     uint32_t typeRowCount = 0;
-    if (GetTypeDescriptor(GetComponentTypeId<Transform>())) ++typeRowCount;
+    if (GetTypeDescriptor(GetComponentTypeId<Scale>())) ++typeRowCount;
+    if (GetTypeDescriptor(GetComponentTypeId<Rotate>())) ++typeRowCount;
+    if (GetTypeDescriptor(GetComponentTypeId<Translate>())) ++typeRowCount;
+    if (GetTypeDescriptor(GetComponentTypeId<Matrix>())) ++typeRowCount;
     if (GetTypeDescriptor(GetComponentTypeId<Transform2d>())) ++typeRowCount;
     if (GetTypeDescriptor(GetComponentTypeId<CameraTransform>())) ++typeRowCount;
     if (GetTypeDescriptor(GetComponentTypeId<DirectionalLight>())) ++typeRowCount;
@@ -121,7 +124,10 @@ TestCaseResult DescriptorPerTypeConsistency() {
     TestCaseResult result;
     result.passed = true;
 
-    CheckType<Transform>("Transform", 4, result);
+    CheckType<Scale>("Scale", 1, result);
+    CheckType<Rotate>("Rotate", 1, result);
+    CheckType<Translate>("Translate", 1, result);
+    CheckType<Matrix>("Matrix", 1, result);
     CheckType<Transform2d>("Transform2d", 5, result);
     CheckType<CameraTransform>("CameraTransform", 9, result);
     CheckType<DirectionalLight>("DirectionalLight", 5, result);
@@ -495,8 +501,8 @@ TestCaseResult FieldFlagClassification() {
     CheckFieldFlags(cameraDesc, "CameraTransform", "viewMat", true, false, result);
     CheckFieldFlags(cameraDesc, "CameraTransform", "projectionMat", true, false, result);
 
-    const TypeDesc* transformDesc = GetTypeDescriptor(GetComponentTypeId<Transform>());
-    CheckFieldFlags(transformDesc, "Transform", "worldMat", true, false, result);
+    const TypeDesc* matrixDesc = GetTypeDescriptor(GetComponentTypeId<Matrix>());
+    CheckFieldFlags(matrixDesc, "Matrix", "value", true, false, result);
 
     const TypeDesc* transform2dDesc = GetTypeDescriptor(GetComponentTypeId<Transform2d>());
     CheckFieldFlags(transform2dDesc, "Transform2d", "worldMat", true, false, result);

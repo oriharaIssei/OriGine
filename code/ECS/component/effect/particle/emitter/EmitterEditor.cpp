@@ -8,7 +8,7 @@
 #include "editor/EditorController.h"
 #include "myGui/MyGui.h"
 #include "scene/Scene.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "entity/Entity.h"
 
 using namespace OriGine;
@@ -25,8 +25,8 @@ bool EmitterEditor::Draw(Emitter& _ctrl, const std::string& _parentLabel, Scene*
 
         // 現在の親ラベルを解決
         std::string currentLabel = "(none)";
-        // 親は「Transform を持つ Entity」のハンドルで持つ(ComponentHandle の廃止に伴い、旧 Transform の個体 ID から変更)
-        if (_ctrl.parentHandle_.IsValid() && _scene->GetComponent<Transform>(_ctrl.parentHandle_)) {
+        // 親は「姿勢を持つ Entity」のハンドルで持つ
+        if (_ctrl.parentHandle_.IsValid() && _scene->GetComponent<Matrix>(_ctrl.parentHandle_)) {
             auto* entity = _scene->GetEntity(_ctrl.parentHandle_);
             currentLabel = entity ? entity->GetUniqueID() : uuids::to_string(_ctrl.parentHandle_.uuid);
         }
@@ -46,7 +46,7 @@ bool EmitterEditor::Draw(Emitter& _ctrl, const std::string& _parentLabel, Scene*
             }
 
             {
-                _scene->ForEachComponent<Transform>([&](const EntityHandle& owner, Transform&) {
+                _scene->ForEachComponent<Matrix>([&](const EntityHandle& owner, Matrix&) {
                     auto* entity  = _scene->GetEntity(owner);
                     std::string itemLabel = entity ? entity->GetUniqueID() : uuids::to_string(owner.uuid);
                     bool selected = (_ctrl.parentHandle_ == owner);

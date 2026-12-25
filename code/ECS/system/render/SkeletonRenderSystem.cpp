@@ -12,7 +12,7 @@
 // ECS
 // component
 #include "component/material/light/LightManager.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 /// math
 #include <numbers>
@@ -96,9 +96,8 @@ void SkeletonRenderSystem::CreateRenderMesh() {
         }
         Matrix4x4 worldMat = MakeMatrix4x4::Identity();
 
-        auto* transform = GetComponent<Transform>(componentSlotOwner);
-        if (transform) {
-            worldMat = transform->worldMat;
+        if (const Matrix* matrix = GetComponent<Matrix>(componentSlotOwner)) {
+            worldMat = matrix->value;
         }
 
 

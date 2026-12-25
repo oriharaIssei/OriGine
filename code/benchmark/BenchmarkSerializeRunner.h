@@ -27,7 +27,7 @@ struct SerializeBenchRecord {
 };
 
 /// <summary>
-/// _config で指定したベンチマークシーン(BuildBenchmarkSceneと同じ生成規則。Transform +
+/// _config で指定したベンチマークシーン(BuildBenchmarkSceneと同じ生成規則。姿勢4型 +
 /// Rigidbody + SphereCollider を持つエンティティを entityCount 個)を1つ構築し、
 /// SceneSerializer 経由の「保存」(CreateSceneJsonFromScene)と「読み込み」(BuildSceneFromJson)
 /// だけを _repeat 回計測する。フレームループ(Update/Draw)は一切回さない

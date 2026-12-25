@@ -129,7 +129,7 @@ void AddComponentCommand::Execute() {
     auto sceneEditorWindow = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
     auto currentScene      = sceneEditorWindow->GetCurrentScene();
 
-    addedEntityHandles_.clear();
+    added_.clear();
     for (auto entityId : entityHandles_) {
         Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityId);
         if (!entity) {
@@ -140,11 +140,12 @@ void AddComponentCommand::Execute() {
         // 追加先は対象として渡されたエンティティ。以前は編集中のエンティティへ追加しており、
         // 複数選択で同じエンティティに重複して付く一方、Undo は entityId 側から外そうとして食い違っていた。
         // 1 Entity につき同じ型は1個なので、既に持っている Entity への追加は失敗する(Undo の対象にもしない)。
+        const ComponentMask before = currentScene->GetComponentMask(entityId);
         if (!currentScene->AddComponent(componentTypeName_, entityId)) {
             LOG_ERROR("Failed to add component '{}'. \n ", componentTypeName_);
             continue;
         }
-        addedEntityHandles_.push_back(entityId);
+        added_.emplace_back(entityId, currentScene->GetComponentMask(entityId) & ~before);
     }
 }
 
@@ -152,18 +153,20 @@ void AddComponentCommand::Undo() {
     auto sceneEditorWindow = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
     auto currentScene      = sceneEditorWindow->GetCurrentScene();
 
-    for (auto entityId : addedEntityHandles_) {
+    for (const auto& [entityId, addedMask] : added_) {
         Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityId);
         if (!entity) {
             LOG_ERROR("Entity with Handle : {} not found.", uuids::to_string(entityId.uuid));
             return;
         }
-        // Execute で足した1個を外す
-        if (!currentScene->RemoveComponent(componentTypeName_, entityId)) {
-            LOG_ERROR("AddComponentCommand::Undo: '{}' has no component to remove.", componentTypeName_);
+        // Execute で足した分を外す
+        for (ComponentTypeId typeId = 0; typeId < kMaxComponentTypes; ++typeId) {
+            if (addedMask.test(typeId) && !currentScene->RemoveComponentById(typeId, entityId)) {
+                LOG_ERROR("AddComponentCommand::Undo: '{}' has no component to remove.", componentTypeName_);
+            }
         }
     }
-    addedEntityHandles_.clear();
+    added_.clear();
 }
 
 void RemoveComponentCommand::Execute() {

@@ -13,7 +13,7 @@
 /// ECS
 // component
 #include "component/transform/CameraTransform.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "component/transform/Transform2d.h"
 
 /// externals
@@ -54,7 +54,7 @@ private:
     /// Gizmoの対象Transformを取得する
     /// </summary>
     /// <returns></returns>
-    OriGine::Transform* GetTargetTransform();
+    OriGine::Matrix* GetTargetTransform();
     /// <summary>
     /// Gizmoの対象 Transform2d(2D) を取得する。無ければ nullptr。
     /// </summary>
@@ -69,7 +69,7 @@ private:
     /// <param name="transform"></param>
     /// <param name="cameraTrans"></param>
     /// <returns></returns>
-    bool ApplyGizmoManipulation(OriGine::Transform* transform, const OriGine::CameraTransform& cameraTrans);
+    bool ApplyGizmoManipulation(const OriGine::EntityHandle& _handle, const OriGine::CameraTransform& cameraTrans);
     /// <summary>
     /// 2D(Transform2d)用の Gizmo 操作を適用する。スクリーン空間(正射影)で translate を編集する。
     /// </summary>
@@ -82,7 +82,7 @@ private:
     /// <param name="editEntity"></param>
     /// <param name="transform"></param>
     /// <param name="isManipulated"></param>
-    void ManageGizmoCommands(OriGine::Entity* editEntity, OriGine::Transform* transform, bool isManipulated);
+    void ManageGizmoCommands(OriGine::Entity* editEntity, bool isManipulated);
     /// <summary>
     /// 2D(Transform2d)用の Gizmo コマンド管理（Undo/Redo）
     /// </summary>

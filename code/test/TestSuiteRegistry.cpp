@@ -11,6 +11,7 @@
 #include "test/ModelHierarchyTests.h"
 #include "test/QuerySystemTests.h"
 #include "test/SerializeGoldenTests.h"
+#include "test/TransformTests.h"
 
 namespace OriGine::Test {
 
@@ -34,6 +35,7 @@ const std::vector<TestSuite>& GetAllTestSuites() {
         {"entity-ref", &MakeEntityRefTestCases},
         {"model-hierarchy", &MakeModelHierarchyTestCases},
         {"query-system", &MakeQuerySystemTestCases},
+        {"transform", &MakeTransformTestCases},
     };
     return suites;
 }

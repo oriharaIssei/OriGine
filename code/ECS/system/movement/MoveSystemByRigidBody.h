@@ -2,7 +2,7 @@
 // parent
 #include "system/QuerySystem.h"
 #include "component/physics/Rigidbody.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 /// util
 #include "util/globalVariables/SerializedField.h"
@@ -13,10 +13,10 @@
 namespace OriGine {
 
 /// <summary>
-/// Rigidbodyコンポーネントによる物理挙動（移動・加速度・速度）をTransformに反映するシステム
+/// Rigidbodyコンポーネントによる物理挙動（移動・加速度・速度）をTranslateに反映するシステム
 /// </summary>
 class ORIGINE_API MoveSystemByRigidBody
-    : public QuerySystem<MoveSystemByRigidBody, Transform, Rigidbody> {
+    : public QuerySystem<MoveSystemByRigidBody, Translate, Rigidbody> {
 public:
     /// <summary>
     /// コンストラクタ
@@ -39,10 +39,10 @@ public:
     void Finalize() override;
 
     /// <summary>
-    /// 1行分(Transform + Rigidbody)の物理移動を計算し、Transformを更新する。
+    /// 1行分(Translate + Rigidbody)の物理移動を計算し、Translateを更新する。
     /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。
     /// </summary>
-    void UpdateEntity(EntityId _id, Transform& _transform, Rigidbody& _rigidbody);
+    void UpdateEntity(EntityId _id, Translate& _translate, Rigidbody& _rigidbody);
 
 protected:
     /// <summary>

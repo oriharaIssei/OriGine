@@ -6,14 +6,14 @@
 #include <string_view>
 #include <vector>
 
-/// ECS: 葉コンポーネント(30型)。並び順は EngineInclude.h の ENGINE_COMPONENTS の並びに合わせ、
+/// ECS: 葉コンポーネント(34型)。並び順は EngineInclude.h の ENGINE_COMPONENTS の並びに合わせ、
 /// そこに無い型(LineRenderer / ModelMeshRenderer)は末尾にまとめている。
 #include "audio/Audio.h"
 
 #include "component/EntityReferenceList.h"
 
 #include "component/transform/CameraTransform.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "component/transform/Transform2d.h"
 
 #include "component/material/Material.h"
@@ -50,7 +50,7 @@
 #include "component/renderer/Sprite.h"
 
 // EngineInclude.h の ENGINE_COMPONENTS には無いが、IComponent 派生の葉型である2つ
-// (Phase 3 計画 付録A: 「葉は30型」に含まれる。理由は本ファイル末尾のコメントを参照)
+// (Phase 3 計画 付録A: 「葉は34型」に含まれる。理由は本ファイル末尾のコメントを参照)
 #include "component/renderer/LineRenderer.h"
 #include "component/renderer/ModelMeshRenderer.h"
 
@@ -71,7 +71,7 @@ void AppendRow(std::vector<std::string>& _lines, std::string_view _label) {
 }
 
 /// <summary>
-/// ケース1: コンポーネントの葉30型。
+/// ケース1: コンポーネントの葉34型。
 /// </summary>
 TestCaseResult LeafComponentSizes() {
     TestCaseResult result;
@@ -81,7 +81,11 @@ TestCaseResult LeafComponentSizes() {
     AppendRow<EntityReferenceList>(result.diagnosticLines, "EntityReferenceList");
 
     AppendRow<CameraTransform>(result.diagnosticLines, "CameraTransform");
-    AppendRow<Transform>(result.diagnosticLines, "Transform");
+    AppendRow<Scale>(result.diagnosticLines, "Scale");
+    AppendRow<Rotate>(result.diagnosticLines, "Rotate");
+    AppendRow<Translate>(result.diagnosticLines, "Translate");
+    AppendRow<Matrix>(result.diagnosticLines, "Matrix");
+    AppendRow<Parent>(result.diagnosticLines, "Parent");
     AppendRow<Transform2d>(result.diagnosticLines, "Transform2d");
 
     AppendRow<Material>(result.diagnosticLines, "Material");
@@ -118,7 +122,7 @@ TestCaseResult LeafComponentSizes() {
     AppendRow<ModelMeshRenderer>(result.diagnosticLines, "ModelMeshRenderer");
 
 
-    result.diagnosticLines.push_back(std::format("-- {} leaf type(s) listed --", 30));
+    result.diagnosticLines.push_back(std::format("-- {} leaf type(s) listed --", 34));
 
     return result;
 }
@@ -173,7 +177,7 @@ std::vector<TestCaseEntry> MakeLayoutTestCases() {
 
 } // namespace OriGine::Test
 
-// 葉30型の内訳について:
+// 葉34型の内訳について:
 // EngineInclude.h の ENGINE_COMPONENTS マクロが束ねているインクルード一覧には
 // LineRenderer / ModelMeshRenderer の2つが含まれていない(未着手機能のため
 // FrameWork.cpp では登録されていない)。それでもIComponent派生の具象型として存在し、

@@ -7,7 +7,7 @@
 /// ECS
 // component
 #include "component/physics/Rigidbody.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 #include "logger/Logger.h"
 
@@ -31,12 +31,12 @@ void MoveSystemByRigidBody::Initialize(){}
 void MoveSystemByRigidBody::Finalize(){}
 
 /// <summary>
-/// 1行分の物理移動を計算し、Transformを更新する
+/// 1行分の物理移動を計算し、Translateを更新する
 /// </summary>
 /// <param name="_id">対象のEntityId(未使用)</param>
-/// <param name="_transform">対象のTransform</param>
+/// <param name="_translate">対象のTranslate</param>
 /// <param name="_rigidbody">対象のRigidbody</param>
-void MoveSystemByRigidBody::UpdateEntity(EntityId, Transform& _transform, Rigidbody& _rigidbody){
+void MoveSystemByRigidBody::UpdateEntity(EntityId, Translate& _translate, Rigidbody& _rigidbody){
 	// 非アクティブは動かさない(Archetype 化前と同じ挙動)
 	if(!_rigidbody.IsActive()){
 		return;
@@ -78,12 +78,9 @@ void MoveSystemByRigidBody::UpdateEntity(EntityId, Transform& _transform, Rigidb
 	_rigidbody.SetVelocity(velocity);
 
 	/// --------------------------------------- 位置の更新 --------------------------------------- ///
-	_rigidbody.SetPrePos(_transform.translate);
+	_rigidbody.SetPrePos(_translate.value);
 	Vec3f realVelo = velocity * deltaTime;
-	_transform.translate += realVelo;
+	_translate.value += realVelo;
 
 	_rigidbody.SetRealVelocity(realVelo);
-
-	// worldMatの更新
-	_transform.UpdateMatrix();
 }

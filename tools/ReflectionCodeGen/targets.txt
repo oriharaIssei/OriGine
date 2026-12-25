@@ -1,7 +1,7 @@
-# Phase 3C (C-5) で ORIGINE_COMPONENT() を付けた型(2026-12-13 に Outline / Smoothing / TextStream を削除し7型。加えてテスト専用の1型を末尾に載せている)。
+# Phase 3C (C-5) で ORIGINE_COMPONENT() を付けた型(2026-12-13 に Outline / Smoothing / TextStream を削除し7型。2026-12-25 に Transform を4型に分けた。加えてテスト専用の1型を末尾に載せている)。
 # パスは engine の code/ECS を起点にした相対パス(既存コードの #include と同じ書き方)。
 # 型を増やすときはこのファイルに1行足すだけでよい(premake.lua の変更は不要)。
-component/transform/Transform.h
+component/transform/TransformComponents.h
 component/transform/Transform2d.h
 component/transform/CameraTransform.h
 component/material/light/DirectionalLight.h

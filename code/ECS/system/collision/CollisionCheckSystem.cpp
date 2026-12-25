@@ -12,7 +12,7 @@
 // component
 #include "component/collision/collider/base/Collider.h"
 #include "component/collision/CollisionPushBackInfo.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 // shape
 #include "component/BuildComponentMask.h"
 #include "component/collision/collider/AABBCollider.h"
@@ -24,6 +24,7 @@
 
 // func
 #include "system/collision/CollisionCheckPairFunc.h"
+#include "system/transform/TransformHierarchy.h"
 
 using namespace OriGine;
 
@@ -54,20 +55,31 @@ namespace {
 
 /// <summary>
 /// コライダー型 T を持つ全 Entity に _fn を呼ぶ(対象はコンポーネントで決まり、entities_ の登録には依存しない)。
-/// Transform を持たない Archetype には nullptr を渡す(従来の GetComponent<Transform> が nullptr を返す挙動と同じ)。
+/// 姿勢を持たない Archetype には nullptr を渡す(コライダーのローカル座標がそのままワールド座標になる)。
 /// </summary>
 template <typename T, typename Fn>
-void ForEachTargetCollider(ComponentRepository* _repo, const ComponentMask& _mask, Fn&& _fn) {
-    const ComponentTypeId typeId      = GetComponentTypeId<T>();
-    const ComponentTypeId transformId = GetComponentTypeId<Transform>();
-    _repo->ForEachArchetype(_mask, [&](Archetype& _archetype) {
-        const bool hasTransform = _archetype.componentMask_.test(transformId);
+void ForEachTargetCollider(Scene* _scene, const ComponentMask& _mask, Fn&& _fn) {
+    const ComponentTypeId typeId   = GetComponentTypeId<T>();
+    const ComponentTypeId matrixId = GetComponentTypeId<Matrix>();
+    const ComponentTypeId rotateId = GetComponentTypeId<Rotate>();
+    const ComponentTypeId parentId = GetComponentTypeId<Parent>();
+    const EntityRepository* entityRepo   = _scene->GetEntityRepository();
+    const TransformHierarchy* hierarchy = _scene->GetTransformHierarchy();
+    _scene->GetComponentRepositoryRef()->ForEachArchetype(_mask, [&](Archetype& _archetype) {
+        const bool hasPose   = (_archetype.componentMask_ & PoseComponentMask()) == PoseComponentMask();
+        const bool hasParent = _archetype.componentMask_.test(parentId);
         for (Chunk* chunk : _archetype.chunks_) {
             T* colliders        = reinterpret_cast<T*>(chunk->buffer_ + _archetype.componentOffsets_[typeId]);
-            Transform* trs      = hasTransform ? reinterpret_cast<Transform*>(chunk->buffer_ + _archetype.componentOffsets_[transformId]) : nullptr;
+            Matrix* matrices    = hasPose ? reinterpret_cast<Matrix*>(chunk->buffer_ + _archetype.componentOffsets_[matrixId]) : nullptr;
+            Rotate* rotates     = hasPose ? reinterpret_cast<Rotate*>(chunk->buffer_ + _archetype.componentOffsets_[rotateId]) : nullptr;
             auto ids            = _archetype.GetEntityIds(chunk);
             for (uint32_t i = 0; i < chunk->entityCount_; ++i) {
-                _fn(colliders[i], ids[i], trs ? &trs[i] : nullptr);
+                const Quaternion* worldRotate = nullptr;
+                if (hasPose) {
+                    // 親なしは Rotate がそのままワールド回転。親ありは TransformSystem が合成した値を引く
+                    worldRotate = hasParent ? hierarchy->GetWorldRotate(entityRepo->GetRef(ids[i])) : &rotates[i].value;
+                }
+                _fn(colliders[i], ids[i], matrices ? &matrices[i].value : nullptr, worldRotate);
             }
         }
     });
@@ -85,7 +97,6 @@ void CollisionCheckSystem::Update() {
     static const ComponentMask capsuleMask          = BuildComponentMask<CapsuleCollider>();
     static const ComponentMask segmentMask          = BuildComponentMask<SegmentCollider>();
     static const ComponentMask rayMask              = BuildComponentMask<RayCollider>();
-    static const ComponentMask transformMask        = BuildComponentMask<Transform>();
     static const ComponentMask collPushbackInfoMask = BuildComponentMask<CollisionPushBackInfo>();
 
     // SpatialHashをクリア
@@ -103,33 +114,13 @@ void CollisionCheckSystem::Update() {
 
     // 6 種のコライダーに同じ処理を適用する
     auto forAllColliders = [&](auto&& _fn) {
-        ForEachTargetCollider<AABBCollider>(repo, aabbMask, _fn);
-        ForEachTargetCollider<SphereCollider>(repo, sphereMask, _fn);
-        ForEachTargetCollider<OBBCollider>(repo, obbMask, _fn);
-        ForEachTargetCollider<CapsuleCollider>(repo, capsuleMask, _fn);
-        ForEachTargetCollider<SegmentCollider>(repo, segmentMask, _fn);
-        ForEachTargetCollider<RayCollider>(repo, rayMask, _fn);
+        ForEachTargetCollider<AABBCollider>(GetScene(), aabbMask, _fn);
+        ForEachTargetCollider<SphereCollider>(GetScene(), sphereMask, _fn);
+        ForEachTargetCollider<OBBCollider>(GetScene(), obbMask, _fn);
+        ForEachTargetCollider<CapsuleCollider>(GetScene(), capsuleMask, _fn);
+        ForEachTargetCollider<SegmentCollider>(GetScene(), segmentMask, _fn);
+        ForEachTargetCollider<RayCollider>(GetScene(), rayMask, _fn);
     };
-
-    // Transform の行列更新(コライダーのワールド形状が参照するため先に済ませる)。
-    // 対象はコライダーを持つ Entity。Archetype 単位で判定するので、複数種のコライダーを持つ Entity でも1回だけ更新される
-    ComponentMask anyColliderMask;
-    for (const ComponentMask* m : {&aabbMask, &sphereMask, &obbMask, &capsuleMask, &segmentMask, &rayMask}) {
-        anyColliderMask |= *m;
-    }
-    repo->ForEachArchetype(transformMask, [&](Archetype& _archetype) {
-        if ((_archetype.componentMask_ & anyColliderMask).none()) {
-            return;
-        }
-        const ComponentTypeId id = GetComponentTypeId<Transform>();
-        for (Chunk* chunk : _archetype.chunks_) {
-            Transform* trs = reinterpret_cast<Transform*>(chunk->buffer_ + _archetype.componentOffsets_[id]);
-            auto ids       = _archetype.GetEntityIds(chunk);
-            for (uint32_t i = 0; i < chunk->entityCount_; ++i) {
-                trs[i].UpdateMatrix();
-            }
-        }
-    });
 
     // 押し戻し情報のクリア
     repo->ForEachArchetype(collPushbackInfoMask, [&](Archetype& _archetype) {
@@ -148,8 +139,8 @@ void CollisionCheckSystem::Update() {
     // 各コライダーのワールドAABBをmin/maxの更新という形で合成し、エンティティが持つ全コライダーを
     // 包含する1つのAABBを作る(ブロードフェーズ登録用)。型ごとに走査するため、Entity ごとの結果は
     // EntityId 添字の作業領域に溜め、有効になった順(Archetype 走査順)に orderedIds_ へ記録する
-    forAllColliders([&](auto& _collider, EntityId _id, Transform* _transform) {
-        _collider.SetParent(_transform);
+    forAllColliders([&](auto& _collider, EntityId _id, const Matrix4x4* _world, const Quaternion* _worldRotate) {
+        _collider.SetParent(_world, _worldRotate);
         _collider.StartCollision();
 
         // 型ごとのポインタ表に登録(CheckEntityPair が GetComponent を引き直さずに済むように)
@@ -213,7 +204,7 @@ void CollisionCheckSystem::Update() {
     }
 
     // 衝突判定の記録終了処理
-    forAllColliders([](auto& _collider, EntityId, Transform*) {
+    forAllColliders([](auto& _collider, EntityId, const Matrix4x4*, const Quaternion*) {
         _collider.EndCollision();
     });
 }

@@ -11,7 +11,7 @@
 // component
 #include "component/collision/collider/base/CollisionCategory.h"
 #include "component/transform/EmbeddedTransform.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 /// math
 #include "bounds/AABB.h"
@@ -108,9 +108,10 @@ protected:
     CollisionCategory collisionCategory_ = CollisionCategory(); // 所属する衝突カテゴリ
 
     EmbeddedTransform transform_;
-    // 持ち主 Entity の Transform。Chunk 内の要素は移動するので、ワールド形状を計算する直前に毎回 SetParent し直すこと。
-    // 行列だけでなく Transform を持つのは、OBB / Ray の向きの合成に親の回転(クォータニオン)が要るため
-    const Transform* parent_ = nullptr;
+    // 持ち主 Entity のワールド行列とワールド回転。Chunk 内の要素は移動するので、ワールド形状を計算する直前に毎回 SetParent し直すこと。
+    // 回転を別に持つのは、OBB / Ray の向きの合成にクォータニオンが要るため(行列から分解すると値がずれる)
+    const Matrix4x4* parentWorld_   = nullptr;
+    const Quaternion* parentRotate_ = nullptr;
     std::unordered_map<EntityHandle, CollisionState> collisionStateMap_; // 現フレームの相手ごとの衝突状態
     std::unordered_map<EntityHandle, CollisionState> preCollisionStateMap_; // 前フレームの相手ごとの衝突状態
 
@@ -119,7 +120,10 @@ public: // accessor
     void SetActive(bool _isActive) { isActive_ = _isActive; }
 
     const EmbeddedTransform& GetTransform() const { return transform_; }
-    void SetParent(const Transform* _parent) { parent_ = _parent; }
+    void SetParent(const Matrix4x4* _parentWorld, const Quaternion* _parentRotate) {
+        parentWorld_  = _parentWorld;
+        parentRotate_ = _parentRotate;
+    }
 
     const CollisionCategory& GetCollisionCategory() const { return collisionCategory_; }
     void SetCollisionCategory(const CollisionCategory& _category) { collisionCategory_ = _category; }
@@ -170,8 +174,8 @@ public:
     /// 形状ごとの計算式はBounds::CalculateWorldShape(...)のオーバーロード(形状型で選ばれる)に委譲する。
     /// </summary>
     void CalculateWorldShape() {
-        transform_.UpdateMatrix(parent_ ? &parent_->worldMat : nullptr);
-        Bounds::CalculateWorldShape(shape_, worldShape_, transform_, parent_ ? &parent_->rotate : nullptr);
+        transform_.UpdateMatrix(parentWorld_);
+        Bounds::CalculateWorldShape(shape_, worldShape_, transform_, parentRotate_);
     }
 
 protected:

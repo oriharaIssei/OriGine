@@ -6,7 +6,7 @@
 /// ECS
 // components
 #include "component/transform/CameraTransform.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 using namespace OriGine;
 
@@ -29,12 +29,13 @@ void CameraInitialize::Finalize() {}
 /// <param name="_id">対象のEntityId</param>
 /// <param name="_cameraTransform">対象のCameraTransform</param>
 void CameraInitialize::UpdateEntity(EntityId _id, CameraTransform& _cameraTransform) {
-    // transformがあれば、同期
-    Transform* transform = GetComponent<Transform>(GetEntityRef(_id));
-    if (transform) {
-        transform->rotate    = _cameraTransform.rotate;
-        transform->translate = _cameraTransform.translate;
-        transform->UpdateMatrix();
+    // Entity の姿勢があれば、同期(行列は TransformSystem が作る)
+    const EntityRef ref  = GetEntityRef(_id);
+    Rotate* rotate       = GetComponent<Rotate>(ref);
+    Translate* translate = GetComponent<Translate>(ref);
+    if (rotate && translate) {
+        rotate->value    = _cameraTransform.rotate;
+        translate->value = _cameraTransform.translate;
     }
 
     _cameraTransform.UpdateMatrix();

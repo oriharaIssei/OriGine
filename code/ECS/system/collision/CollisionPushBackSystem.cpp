@@ -3,7 +3,7 @@
 /// ecs
 #include "component/collision/CollisionPushBackInfo.h"
 #include "component/physics/Rigidbody.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 #include "logger/Logger.h"
 
@@ -24,8 +24,8 @@ void CollisionPushBackSystem::Finalize() {}
 /// </summary>
 /// <param name="_id">対象のEntityId</param>
 /// <param name="_pushBackInfo">対象のCollisionPushBackInfo</param>
-/// <param name="_transform">対象のTransform</param>
-void CollisionPushBackSystem::UpdateEntity(EntityId _id, CollisionPushBackInfo& _pushBackInfo, Transform& _transform) {
+/// <param name="_translate">対象のTranslate</param>
+void CollisionPushBackSystem::UpdateEntity(EntityId _id, CollisionPushBackInfo& _pushBackInfo, Translate& _translate) {
     Vec3f pushBackSum = Vec3f(0.f, 0.f, 0.f);
 
     // PushBack処理
@@ -64,5 +64,5 @@ void CollisionPushBackSystem::UpdateEntity(EntityId _id, CollisionPushBackInfo& 
         }
     }
 
-    _transform.translate += pushBackSum;
+    _translate.value += pushBackSum;
 }

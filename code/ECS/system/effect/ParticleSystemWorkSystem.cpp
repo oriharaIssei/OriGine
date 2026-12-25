@@ -25,9 +25,9 @@ void ParticleSystemWorkSystem::Finalize() {}
 /// <summary>
 /// 1行分のエミッターを更新する
 /// </summary>
-/// <param name="_id">対象のEntityId(未使用)</param>
+/// <param name="_id">対象のEntityId</param>
 /// <param name="_emitter">対象のParticleSystem</param>
-void ParticleSystemWorkSystem::UpdateEntity(EntityId, ParticleSystem& _emitter) {
+void ParticleSystemWorkSystem::UpdateEntity(EntityId _id, ParticleSystem& _emitter) {
     const float deltaTime = Engine::GetInstance()->GetDeltaTime();
 
     // 遅延リサイズ要求を処理（GPU完了を待ってからリソースを再作成）
@@ -54,6 +54,9 @@ void ParticleSystemWorkSystem::UpdateEntity(EntityId, ParticleSystem& _emitter) 
     std::erase_if(_emitter.particles_, [](const std::shared_ptr<Particle>& particle) {
         return !particle->GetIsAlive();
     });
+
+    // スポーン原点が親の行列を読むので、直前に引き直す
+    _emitter.ResolveParent(GetScene(), GetEntityHandle(_id));
 
     // スポーン（タイミングは Emitter に委譲）
     int32_t spawnCount = _emitter.emitter_.Update(deltaTime);

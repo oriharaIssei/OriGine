@@ -100,10 +100,10 @@ public:
     void SetParentHandle(const EntityHandle& _handle) { parentHandle_ = _handle; }
 
     /// <summary>
-    /// parentHandle_ から parentWorld_ (キャッシュポインタ) を解決する。
-    /// Initialize および Editor での設定変更後に呼ぶ。
+    /// parentHandle_ の Entity(無ければ _owner)のワールド行列を parentWorld_ に引き直す。
+    /// 行列は Chunk の移動で場所が変わるので、parentWorld_ を使う直前に毎回呼ぶ。
     /// </summary>
-    void ResolveParent(Scene* _scene);
+    void ResolveParent(Scene* _scene, const EntityHandle& _owner = EntityHandle{});
 
     // ── 再生制御 ──────────────────────────────────────────────
 
@@ -148,7 +148,7 @@ private:
     // originPos_ はワールド空間でのオフセット。
     // worldOriginPos_ = (*parentWorld_)[3] + originPos_
     EntityHandle parentHandle_; // シリアライズ・エディタ設定用
-    const Matrix4x4* parentWorld_ = nullptr; // ランタイムキャッシュ（ResolveParent で更新）
+    const Matrix4x4* parentWorld_ = nullptr; // 使う直前に ResolveParent で引き直す(フレームをまたいで使わない)
 };
 
 void to_json(nlohmann::json& _j, const Emitter& _ctrl);

@@ -35,6 +35,9 @@ class GamepadInput;
 // system
 class SystemRunner;
 class ISystem;
+// transform
+class TransformHierarchy;
+class TransformSystem;
 
 /// <summary>
 /// ゲーム内の 1 つの場面 (シーン) を表すクラス.
@@ -99,6 +102,9 @@ public:
     /// </summary>
     void UpdateRaytracingScene();
 
+    /// <summary>全 Entity のワールド行列を作り直す。Update 内の2回の他に、Update を通らず姿勢が変わる所で呼ぶ</summary>
+    void UpdateTransforms();
+
 protected:
     /// <summary>
     /// レイトレーシングで使用するメッシュを登録する.
@@ -122,6 +128,10 @@ protected:
     ::std::unique_ptr<ComponentRepository> componentRepository_ = nullptr;
     /// <summary>システムの実行管理</summary>
     ::std::unique_ptr<SystemRunner> systemRunner_ = nullptr;
+    /// <summary>座標の親子と深さ</summary>
+    ::std::unique_ptr<TransformHierarchy> transformHierarchy_ = nullptr;
+    /// <summary>ワールド行列の計算</summary>
+    ::std::unique_ptr<TransformSystem> transformSystem_ = nullptr;
 
     /// <summary>レイトレーシング用シーン情報の管理オブジェクト</summary>
     std::unique_ptr<RaytracingScene> raytracingScene_ = nullptr;
@@ -192,6 +202,11 @@ public:
     const ComponentRepository* GetComponentRepository() const;
     /// <summary>コンポーネントリポジトリを取得する (非 const 版).</summary>
     ComponentRepository* GetComponentRepositoryRef();
+
+    /// <summary>座標の親子関係を取得する.</summary>
+    const TransformHierarchy* GetTransformHierarchy() const { return transformHierarchy_.get(); }
+    /// <summary>座標の親子関係を取得する (非 const 版).</summary>
+    TransformHierarchy* GetTransformHierarchyRef() { return transformHierarchy_.get(); }
 
     /// <summary>システムランナーを取得する.</summary>
     const SystemRunner* GetSystemRunner() const;

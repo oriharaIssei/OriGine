@@ -104,21 +104,12 @@ void OriGine::TexturedMeshRenderSystem::Update() {
 void TexturedMeshRenderSystem::DispatchRenderers() {
     ComponentRepository& repo = *GetComponentRepository();
 
-    // 所有 Entity の Transform を最新にして返す。従来は Entity ごとに1回だったが、
-    // レンダラー型ごとの走査になったので型ごとに呼ぶ(同じ値を書き直すだけで結果は変わらない)
-    auto prepareEntityTransform = [this](EntityId _id) -> Transform* {
-        Transform* entityTransform = GetComponent<Transform>(GetEntityRef(_id));
-        if (entityTransform) {
-            entityTransform->UpdateMatrix();
-        }
-        return entityTransform;
-    };
 
     //==============================
     // ModelMeshRenderer の振り分け
     //==============================
     QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, ModelMeshRenderer>(repo, [&](EntityId _id, ModelMeshRenderer& renderer) {
-        Transform* entityTransform = prepareEntityTransform(_id);
+        const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
         if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
             return;
         }
@@ -178,7 +169,7 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
             // 個別描画パス
             for (int32_t i = 0; i < static_cast<int32_t>(renderer.GetMeshGroup()->size()); ++i) {
                 auto& transform = renderer.GetTransformBuff(i);
-                transform->UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
+                transform->UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
                 transform.ConvertToBuffer();
             }
 
@@ -195,7 +186,7 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
     //==============================
     // 種類ごとにコンポーネント型が異なるが、振り分け方は共通のため1つの汎用ラムダにまとめている
     auto dispatchPrimitive = [&](EntityId _id, auto& renderer) {
-        Transform* entityTransform = prepareEntityTransform(_id);
+        const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
         if (!renderer.IsRender()) {
             return;
         }
@@ -245,7 +236,7 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
 
         // 個別描画パス
         auto& transform = renderer.GetTransformBuff();
-        transform->UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
+        transform->UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
         transform.ConvertToBuffer();
 
         BlendMode blendMode = renderer.GetCurrentBlend();

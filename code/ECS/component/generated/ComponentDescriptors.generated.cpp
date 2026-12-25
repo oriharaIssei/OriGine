@@ -9,7 +9,7 @@
 #include "component/FieldStrategy.h"
 #include "util/FieldUnwrap.h"
 
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "component/transform/Transform2d.h"
 #include "component/transform/CameraTransform.h"
 #include "component/material/light/DirectionalLight.h"
@@ -33,11 +33,14 @@ const EnumDesc kEnums[] = {
 // フィールドテーブル(D2)。型ごとの範囲は下の g_componentTypes/g_structTypes の
 // fieldStart_/fieldCount_ が指す。
 const FieldDesc kFields[] = {
-    // Transform
-    { "scale", "scale", static_cast<uint32_t>(offsetof(OriGine::Transform, scale)), static_cast<uint32_t>(sizeof(OriGine::Transform::scale)), OriGine::kFieldTagOf<decltype(OriGine::Transform::scale)>, 0, kInvalidEnumIndex, 0u },
-    { "rotate", "rotate", static_cast<uint32_t>(offsetof(OriGine::Transform, rotate)), static_cast<uint32_t>(sizeof(OriGine::Transform::rotate)), OriGine::kFieldTagOf<decltype(OriGine::Transform::rotate)>, 0, kInvalidEnumIndex, 0u },
-    { "translate", "translate", static_cast<uint32_t>(offsetof(OriGine::Transform, translate)), static_cast<uint32_t>(sizeof(OriGine::Transform::translate)), OriGine::kFieldTagOf<decltype(OriGine::Transform::translate)>, 0, kInvalidEnumIndex, 0u },
-    { "worldMat", "worldMat", static_cast<uint32_t>(offsetof(OriGine::Transform, worldMat)), static_cast<uint32_t>(sizeof(OriGine::Transform::worldMat)), OriGine::kFieldTagOf<decltype(OriGine::Transform::worldMat)>, kFieldFlagNoSave, kInvalidEnumIndex, 0u },
+    // Scale
+    { "value", "value", static_cast<uint32_t>(offsetof(OriGine::Scale, value)), static_cast<uint32_t>(sizeof(OriGine::Scale::value)), OriGine::kFieldTagOf<decltype(OriGine::Scale::value)>, 0, kInvalidEnumIndex, 0u },
+    // Rotate
+    { "value", "value", static_cast<uint32_t>(offsetof(OriGine::Rotate, value)), static_cast<uint32_t>(sizeof(OriGine::Rotate::value)), OriGine::kFieldTagOf<decltype(OriGine::Rotate::value)>, 0, kInvalidEnumIndex, 0u },
+    // Translate
+    { "value", "value", static_cast<uint32_t>(offsetof(OriGine::Translate, value)), static_cast<uint32_t>(sizeof(OriGine::Translate::value)), OriGine::kFieldTagOf<decltype(OriGine::Translate::value)>, 0, kInvalidEnumIndex, 0u },
+    // Matrix
+    { "value", "value", static_cast<uint32_t>(offsetof(OriGine::Matrix, value)), static_cast<uint32_t>(sizeof(OriGine::Matrix::value)), OriGine::kFieldTagOf<decltype(OriGine::Matrix::value)>, kFieldFlagNoSave, kInvalidEnumIndex, 0u },
     // Transform2d
     { "scale", "scale", static_cast<uint32_t>(offsetof(OriGine::Transform2d, scale)), static_cast<uint32_t>(sizeof(OriGine::Transform2d::scale)), OriGine::kFieldTagOf<decltype(OriGine::Transform2d::scale)>, 0, kInvalidEnumIndex, 0u },
     { "rotate", "rotate", static_cast<uint32_t>(offsetof(OriGine::Transform2d, rotate)), static_cast<uint32_t>(sizeof(OriGine::Transform2d::rotate)), OriGine::kFieldTagOf<decltype(OriGine::Transform2d::rotate)>, 0, kInvalidEnumIndex, 0u },
@@ -117,10 +120,10 @@ static_assert(sizeof(TypeDesc) == 24, "TypeDesc drifted from the 24-byte row lay
 // STL 型は Debug 構成(イテレータデバッグ)で Develop/Release とサイズが変わるため、
 // このツール単体で「1回の生成で3構成すべてに正しい」オフセットの数値リテラルを
 // 計算する方法が無い。ここでは「生成物を手編集したときに検出できる」ことだけを保証する。
-static_assert(offsetof(OriGine::Transform, scale) == offsetof(OriGine::Transform, scale), "Transform::scale offset self-check");
-static_assert(offsetof(OriGine::Transform, rotate) == offsetof(OriGine::Transform, rotate), "Transform::rotate offset self-check");
-static_assert(offsetof(OriGine::Transform, translate) == offsetof(OriGine::Transform, translate), "Transform::translate offset self-check");
-static_assert(offsetof(OriGine::Transform, worldMat) == offsetof(OriGine::Transform, worldMat), "Transform::worldMat offset self-check");
+static_assert(offsetof(OriGine::Scale, value) == offsetof(OriGine::Scale, value), "Scale::value offset self-check");
+static_assert(offsetof(OriGine::Rotate, value) == offsetof(OriGine::Rotate, value), "Rotate::value offset self-check");
+static_assert(offsetof(OriGine::Translate, value) == offsetof(OriGine::Translate, value), "Translate::value offset self-check");
+static_assert(offsetof(OriGine::Matrix, value) == offsetof(OriGine::Matrix, value), "Matrix::value offset self-check");
 static_assert(offsetof(OriGine::Transform2d, scale) == offsetof(OriGine::Transform2d, scale), "Transform2d::scale offset self-check");
 static_assert(offsetof(OriGine::Transform2d, rotate) == offsetof(OriGine::Transform2d, rotate), "Transform2d::rotate offset self-check");
 static_assert(offsetof(OriGine::Transform2d, translate) == offsetof(OriGine::Transform2d, translate), "Transform2d::translate offset self-check");
@@ -180,7 +183,10 @@ static_assert(offsetof(OriGine::ReflectionTestNestedComponent, isActive) == offs
 static_assert(offsetof(OriGine::ReflectionTestNestedComponent, paramData) == offsetof(OriGine::ReflectionTestNestedComponent, paramData), "ReflectionTestNestedComponent::paramData offset self-check");
 static_assert(offsetof(OriGine::ReflectionTestNestedComponent, plain) == offsetof(OriGine::ReflectionTestNestedComponent, plain), "ReflectionTestNestedComponent::plain offset self-check");
 
-static_assert(sizeof(OriGine::Transform) == sizeof(OriGine::Transform), "Transform size self-check");
+static_assert(sizeof(OriGine::Scale) == sizeof(OriGine::Scale), "Scale size self-check");
+static_assert(sizeof(OriGine::Rotate) == sizeof(OriGine::Rotate), "Rotate size self-check");
+static_assert(sizeof(OriGine::Translate) == sizeof(OriGine::Translate), "Translate size self-check");
+static_assert(sizeof(OriGine::Matrix) == sizeof(OriGine::Matrix), "Matrix size self-check");
 static_assert(sizeof(OriGine::Transform2d) == sizeof(OriGine::Transform2d), "Transform2d size self-check");
 static_assert(sizeof(OriGine::CameraTransform) == sizeof(OriGine::CameraTransform), "CameraTransform size self-check");
 static_assert(sizeof(OriGine::DirectionalLight) == sizeof(OriGine::DirectionalLight), "DirectionalLight size self-check");
@@ -197,7 +203,10 @@ static_assert(std::is_same_v<OriGine::FieldUnwrap<decltype(OriGine::ReflectionTe
 
 // コンポーネント用の TypeDesc 表(型IDを添字にしたコンポーネント表へ登録する対象)。
 TypeDesc g_componentTypes[] = {
-    { "Transform", 0u, 4u, static_cast<uint32_t>(sizeof(OriGine::Transform)), kInvalidComponentTypeId },
+    { "Scale", 0u, 1u, static_cast<uint32_t>(sizeof(OriGine::Scale)), kInvalidComponentTypeId },
+    { "Rotate", 1u, 1u, static_cast<uint32_t>(sizeof(OriGine::Rotate)), kInvalidComponentTypeId },
+    { "Translate", 2u, 1u, static_cast<uint32_t>(sizeof(OriGine::Translate)), kInvalidComponentTypeId },
+    { "Matrix", 3u, 1u, static_cast<uint32_t>(sizeof(OriGine::Matrix)), kInvalidComponentTypeId },
     { "Transform2d", 4u, 5u, static_cast<uint32_t>(sizeof(OriGine::Transform2d)), kInvalidComponentTypeId },
     { "CameraTransform", 9u, 9u, static_cast<uint32_t>(sizeof(OriGine::CameraTransform)), kInvalidComponentTypeId },
     { "DirectionalLight", 18u, 5u, static_cast<uint32_t>(sizeof(OriGine::DirectionalLight)), kInvalidComponentTypeId },
@@ -220,22 +229,28 @@ const TypeDesc g_structTypes[] = {
 void RegisterGeneratedComponentDescriptors() {
     RegisterFieldTable(kFields, static_cast<uint32_t>(sizeof(kFields) / sizeof(kFields[0])));
     RegisterNestedTypeTable(g_structTypes, 2u);
-    g_componentTypes[0].typeId_ = GetComponentTypeId<OriGine::Transform>();
+    g_componentTypes[0].typeId_ = GetComponentTypeId<OriGine::Scale>();
     RegisterTypeDescriptor(g_componentTypes[0].typeId_, &g_componentTypes[0]);
-    g_componentTypes[1].typeId_ = GetComponentTypeId<OriGine::Transform2d>();
+    g_componentTypes[1].typeId_ = GetComponentTypeId<OriGine::Rotate>();
     RegisterTypeDescriptor(g_componentTypes[1].typeId_, &g_componentTypes[1]);
-    g_componentTypes[2].typeId_ = GetComponentTypeId<OriGine::CameraTransform>();
+    g_componentTypes[2].typeId_ = GetComponentTypeId<OriGine::Translate>();
     RegisterTypeDescriptor(g_componentTypes[2].typeId_, &g_componentTypes[2]);
-    g_componentTypes[3].typeId_ = GetComponentTypeId<OriGine::DirectionalLight>();
+    g_componentTypes[3].typeId_ = GetComponentTypeId<OriGine::Matrix>();
     RegisterTypeDescriptor(g_componentTypes[3].typeId_, &g_componentTypes[3]);
-    g_componentTypes[4].typeId_ = GetComponentTypeId<OriGine::PointLight>();
+    g_componentTypes[4].typeId_ = GetComponentTypeId<OriGine::Transform2d>();
     RegisterTypeDescriptor(g_componentTypes[4].typeId_, &g_componentTypes[4]);
-    g_componentTypes[5].typeId_ = GetComponentTypeId<OriGine::SpotLight>();
+    g_componentTypes[5].typeId_ = GetComponentTypeId<OriGine::CameraTransform>();
     RegisterTypeDescriptor(g_componentTypes[5].typeId_, &g_componentTypes[5]);
-    g_componentTypes[6].typeId_ = GetComponentTypeId<OriGine::TextComponent>();
+    g_componentTypes[6].typeId_ = GetComponentTypeId<OriGine::DirectionalLight>();
     RegisterTypeDescriptor(g_componentTypes[6].typeId_, &g_componentTypes[6]);
-    g_componentTypes[7].typeId_ = GetComponentTypeId<OriGine::ReflectionTestNestedComponent>();
+    g_componentTypes[7].typeId_ = GetComponentTypeId<OriGine::PointLight>();
     RegisterTypeDescriptor(g_componentTypes[7].typeId_, &g_componentTypes[7]);
+    g_componentTypes[8].typeId_ = GetComponentTypeId<OriGine::SpotLight>();
+    RegisterTypeDescriptor(g_componentTypes[8].typeId_, &g_componentTypes[8]);
+    g_componentTypes[9].typeId_ = GetComponentTypeId<OriGine::TextComponent>();
+    RegisterTypeDescriptor(g_componentTypes[9].typeId_, &g_componentTypes[9]);
+    g_componentTypes[10].typeId_ = GetComponentTypeId<OriGine::ReflectionTestNestedComponent>();
+    RegisterTypeDescriptor(g_componentTypes[10].typeId_, &g_componentTypes[10]);
 }
 
 } // namespace OriGine

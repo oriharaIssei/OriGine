@@ -22,7 +22,7 @@
 #include "component/collision/collider/SegmentCollider.h"
 #include "component/collision/collider/SphereCollider.h"
 #include "component/physics/Rigidbody.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 /// util
 #include <util/nameof.h>
@@ -87,9 +87,9 @@ TestCaseResult SameRepository_TemplateMatchesStringLookup() {
 
     ChunkAllocator alloc(4);
     ComponentRepository repo(&alloc);
-    MakeArchetype<Transform, Rigidbody, SphereCollider>(repo);
+    MakeArchetype<Translate, Rigidbody, SphereCollider>(repo);
 
-    CheckMatchesOracle<Transform>(result);
+    CheckMatchesOracle<Translate>(result);
     CheckMatchesOracle<Rigidbody>(result);
     CheckMatchesOracle<SphereCollider>(result);
 
@@ -180,7 +180,7 @@ TestCaseResult TypeIndicesAreDistinctAndWithinCap() {
     // 型IDは ComponentRegistry がプロセス全体で採番するようになったため、
     // リポジトリごとの「型名 -> 添字」マップは存在しない。登録した型そのものから型IDを引く。
     const std::vector<std::pair<std::string, uint32_t>> indexMap = {
-        {nameof<Transform>(), GetComponentTypeId<Transform>()},
+        {nameof<Translate>(), GetComponentTypeId<Translate>()},
         {nameof<Rigidbody>(), GetComponentTypeId<Rigidbody>()},
         {nameof<SphereCollider>(), GetComponentTypeId<SphereCollider>()},
         {nameof<AABBCollider>(), GetComponentTypeId<AABBCollider>()},
@@ -218,7 +218,7 @@ TestCaseResult TypeIndicesAreDistinctAndWithinCap() {
 }
 
 /// <summary>
-/// ケース4: Transform/Rigidbody/SphereCollider を持つ Entity から Rigidbody を外し、残る型の型IDと値が無傷であることを確認する。
+/// ケース4: Translate/Rigidbody/SphereCollider を持つ Entity から Rigidbody を外し、残る型の型IDと値が無傷であることを確認する。
 /// 旧方式の配列登録解除(vector の中間を erase して後続の添字がずれる)に相当する操作は、
 /// Archetype 移行後は「Component を外して別 Archetype へ移す」になる。型IDは Registry が持ち不変なので、
 /// 残った型の判定式と、移動後も値が読めることを確認する。
@@ -229,16 +229,16 @@ TestCaseResult AfterUnregister_RemainingIndicesStayValid() {
 
     ChunkAllocator alloc(4);
     ComponentRepository repo(&alloc);
-    Archetype* full = MakeArchetype<Transform, Rigidbody, SphereCollider>(repo);
-    MakeArchetype<Transform, SphereCollider>(repo);
+    Archetype* full = MakeArchetype<Translate, Rigidbody, SphereCollider>(repo);
+    MakeArchetype<Translate, SphereCollider>(repo);
 
     EntityRepository er;
     er.Initialize();
     EntityHandle handle = er.CreateEntity("TypeIdCase4");
     const EntityId id   = er.GetEntity(handle)->GetId();
 
-    Transform t;
-    t.translate = Vec3f{7.0f, 8.0f, 9.0f};
+    Translate t;
+    t.value = Vec3f{7.0f, 8.0f, 9.0f};
     const bool added = full && repo.AddEntityToArchetype(er, id, full, std::move(t));
     result.passed &= added;
     result.diagnosticLines.push_back(std::format("[{}] entity added to the 3-type Archetype={}", added ? "ok  " : "FAIL", added));
@@ -248,16 +248,16 @@ TestCaseResult AfterUnregister_RemainingIndicesStayValid() {
     result.diagnosticLines.push_back(std::format("[{}] RemoveComponentFromEntity<Rigidbody>={}", removed ? "ok  " : "FAIL", removed));
 
     result.diagnosticLines.push_back("-- after removing Rigidbody --");
-    CheckMatchesOracle<Transform>(result);
+    CheckMatchesOracle<Translate>(result);
     CheckMatchesOracle<SphereCollider>(result);
 
-    Transform* tAfter = repo.GetComponent<Transform>(er, handle);
+    Translate* tAfter = repo.GetComponent<Translate>(er, handle);
     SphereCollider* sAfter = repo.GetComponent<SphereCollider>(er, handle);
     Rigidbody* rAfter = repo.GetComponent<Rigidbody>(er, handle);
-    const bool ok = tAfter && sAfter && !rAfter && tAfter->translate == Vec3f{7.0f, 8.0f, 9.0f};
+    const bool ok = tAfter && sAfter && !rAfter && tAfter->value == Vec3f{7.0f, 8.0f, 9.0f};
     result.passed &= ok;
     result.diagnosticLines.push_back(std::format(
-        "[{}] survivors reachable: Transform={} (value kept) SphereCollider={} Rigidbody gone={}",
+        "[{}] survivors reachable: Translate={} (value kept) SphereCollider={} Rigidbody gone={}",
         ok ? "ok  " : "FAIL", tAfter != nullptr, sAfter != nullptr, rAfter == nullptr));
 
     return result;

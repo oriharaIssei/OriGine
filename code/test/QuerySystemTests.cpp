@@ -12,7 +12,7 @@
 #include "component/physics/Rigidbody.h"
 #include "component/renderer/NoRaytracingTag.h"
 #include "component/renderer/OverlayTag.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "entity/EntityRepository.h"
 #include "system/QuerySystem.h"
 
@@ -31,24 +31,24 @@ void Check(TestCaseResult& _r, bool _ok, const std::string& _what) {
 /// 派生側の書き方の確認用(ORIGINE_API 付きの派生が C4275 などを出さないこと、UpdateEntity(EntityId, ...) の書き方が通ることを
 /// コンパイルで見る)。Scene なしでは Update を走らせられないので、ここでは構築するだけ
 /// </summary>
-class ORIGINE_API SampleQuerySystem : public QuerySystem<SampleQuerySystem, Transform, Rigidbody> {
+class ORIGINE_API SampleQuerySystem : public QuerySystem<SampleQuerySystem, Translate, Rigidbody> {
 public:
     SampleQuerySystem() : QuerySystem(SystemCategory::Movement) {}
     void Initialize() override {}
     void Finalize() override {}
-    void UpdateEntity(EntityId, Transform& _t, Rigidbody&) { _t.translate[0] += 1.f; }
+    void UpdateEntity(EntityId, Translate& _t, Rigidbody&) { _t.value[0] += 1.f; }
 };
 
 /// <summary>
-/// Transform は全員が持ち、Rigidbody / AABBCollider は構成で変える(= Archetype が3種できる)。
+/// Translate は全員が持ち、Rigidbody / AABBCollider は構成で変える(= Archetype が3種できる)。
 /// 個体は translate[0] = EntityId で区別し、Rigidbody があれば mass_ にも EntityId を入れる
 /// </summary>
-/// <param name="_kind">0: Transform のみ / 1: Transform+Rigidbody / 2: Transform+Rigidbody+AABBCollider</param>
+/// <param name="_kind">0: Translate のみ / 1: Translate+Rigidbody / 2: Translate+Rigidbody+AABBCollider</param>
 EntityId Make(EntityRepository& _er, ComponentRepository& _cr, int _kind) {
     EntityHandle h = _er.CreateEntity("Q");
     EntityId id    = _er.FindEntityId(h);
-    Transform t;
-    t.translate[0] = static_cast<float>(id);
+    Translate t;
+    t.value[0] = static_cast<float>(id);
     _cr.AddComponentToEntity(_er, id, std::move(t));
     if (_kind >= 1) {
         Rigidbody rb;
@@ -61,7 +61,7 @@ EntityId Make(EntityRepository& _er, ComponentRepository& _cr, int _kind) {
     return id;
 }
 
-/// <summary>Transform+Rigidbody を持つ全員を1回ずつ・正しい参照で呼ぶ。Archetype も Chunk も複数にまたがる</summary>
+/// <summary>Translate+Rigidbody を持つ全員を1回ずつ・正しい参照で呼ぶ。Archetype も Chunk も複数にまたがる</summary>
 TestCaseResult QuerySystem_VisitsEachMatchingEntityOnce() {
     TestCaseResult r;
     EntityRepository er;
@@ -69,7 +69,7 @@ TestCaseResult QuerySystem_VisitsEachMatchingEntityOnce() {
     ChunkAllocator alloc(64);
     ComponentRepository cr(&alloc);
 
-    // Rigidbody 付きを Chunk 複数枚ぶん作り、種類(kind 1 と 2)と Transform のみを混ぜる
+    // Rigidbody 付きを Chunk 複数枚ぶん作り、種類(kind 1 と 2)と Translate のみを混ぜる
     std::map<EntityId, int> expected; // 対象の EntityId → 期待する訪問回数(0 で初期化)
     constexpr int kCount = 3000;
     for (int i = 0; i < kCount; ++i) {
@@ -89,7 +89,7 @@ TestCaseResult QuerySystem_VisitsEachMatchingEntityOnce() {
 
     int calls = 0;
     bool refsOk = true;
-    QueryDetail::ForEachRow<Transform, Rigidbody>(cr, [&](EntityId _id, Transform& _t, Rigidbody& _rb) {
+    QueryDetail::ForEachRow<Translate, Rigidbody>(cr, [&](EntityId _id, Translate& _t, Rigidbody& _rb) {
         ++calls;
         auto it = expected.find(_id);
         if (it == expected.end()) {
@@ -97,8 +97,8 @@ TestCaseResult QuerySystem_VisitsEachMatchingEntityOnce() {
             return;
         }
         ++it->second;
-        refsOk &= _t.translate[0] == static_cast<float>(_id) && _rb.GetMass() == static_cast<float>(_id);
-        refsOk &= &_t == cr.GetComponent<Transform>(er, er.GetEntities()[_id].GetHandle());
+        refsOk &= _t.value[0] == static_cast<float>(_id) && _rb.GetMass() == static_cast<float>(_id);
+        refsOk &= &_t == cr.GetComponent<Translate>(er, er.GetEntities()[_id].GetHandle());
     });
 
     bool onceEach = true;
@@ -137,7 +137,7 @@ TestCaseResult QuerySystem_SingleTypeAndEmpty() {
 
 /// <summary>
 /// With / Without は Archetype の mask で絞る。フィールド無しのタグ(sizeof 1)が Chunk の配置・移動に載ること、
-/// タグを持つ Entity と持たない Entity の値(Transform)が混ざらないことも一緒に見る
+/// タグを持つ Entity と持たない Entity の値(Translate)が混ざらないことも一緒に見る
 /// </summary>
 TestCaseResult QuerySystem_FilteredWithAndWithout() {
     TestCaseResult r;
@@ -146,7 +146,7 @@ TestCaseResult QuerySystem_FilteredWithAndWithout() {
     ChunkAllocator alloc(64);
     ComponentRepository cr(&alloc);
 
-    // 構成: 0=Transform のみ / 1=+OverlayTag / 2=+NoRaytracingTag / 3=+両方
+    // 構成: 0=Translate のみ / 1=+OverlayTag / 2=+NoRaytracingTag / 3=+両方
     std::map<EntityId, int> kindOf;
     constexpr int kCount = 1200; // 1 Archetype が複数 Chunk にまたがる量
     for (int i = 0; i < kCount; ++i) {
@@ -165,9 +165,9 @@ TestCaseResult QuerySystem_FilteredWithAndWithout() {
     auto run = [&](auto&& _query) {
         std::map<EntityId, int> visits;
         bool valuesOk = true;
-        _query(cr, [&](EntityId _id, Transform& _t) {
+        _query(cr, [&](EntityId _id, Translate& _t) {
             ++visits[_id];
-            valuesOk &= _t.translate[0] == static_cast<float>(_id);
+            valuesOk &= _t.value[0] == static_cast<float>(_id);
         });
         return std::pair{visits, valuesOk};
     };
@@ -182,15 +182,15 @@ TestCaseResult QuerySystem_FilteredWithAndWithout() {
             exact &= want ? (it != visits.end() && it->second == 1) : (it == visits.end());
         }
         Check(r, exact && visits.size() == expected, std::format("{}: visits exactly the {} expected entities once", _name, expected));
-        Check(r, valuesOk, std::format("{}: Transform values stay with their entity", _name));
+        Check(r, valuesOk, std::format("{}: Translate values stay with their entity", _name));
     };
 
     using namespace QueryDetail;
-    verify("Without<OverlayTag,NoRaytracingTag>", [](ComponentRepository& _cr, auto&& _fn) { ForEachRowFiltered<With<>, Without<OverlayTag, NoRaytracingTag>, Transform>(_cr, _fn); },
+    verify("Without<OverlayTag,NoRaytracingTag>", [](ComponentRepository& _cr, auto&& _fn) { ForEachRowFiltered<With<>, Without<OverlayTag, NoRaytracingTag>, Translate>(_cr, _fn); },
         [](int _k) { return _k == 0; });
-    verify("With<NoRaytracingTag>,Without<OverlayTag>", [](ComponentRepository& _cr, auto&& _fn) { ForEachRowFiltered<With<NoRaytracingTag>, Without<OverlayTag>, Transform>(_cr, _fn); },
+    verify("With<NoRaytracingTag>,Without<OverlayTag>", [](ComponentRepository& _cr, auto&& _fn) { ForEachRowFiltered<With<NoRaytracingTag>, Without<OverlayTag>, Translate>(_cr, _fn); },
         [](int _k) { return _k == 2; });
-    verify("With<OverlayTag>", [](ComponentRepository& _cr, auto&& _fn) { ForEachRowFiltered<With<OverlayTag>, Without<>, Transform>(_cr, _fn); },
+    verify("With<OverlayTag>", [](ComponentRepository& _cr, auto&& _fn) { ForEachRowFiltered<With<OverlayTag>, Without<>, Translate>(_cr, _fn); },
         [](int _k) { return _k == 1 || _k == 3; });
     // 3つで全員を過不足なく分け合う = 1つのメッシュはちょうど1つのシステムに描かれる
     return r;

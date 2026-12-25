@@ -155,11 +155,8 @@ void ParticleRenderSystem::DispatchRenderers() {
             return;
         }
 
-        // 親が設定されていなければ Entity がもつTransformを設定する
-        if (!_emitter.GetParent()) {
-            const Transform* parent = GetComponent<Transform>(GetEntityRef(_id));
-            _emitter.SetParent(parent ? &parent->worldMat : nullptr);
-        }
+        // 親の行列は Chunk の移動で場所が変わるので、毎フレーム引き直す
+        _emitter.ResolveParent(GetScene(), GetEntityHandle(_id));
 
         BlendMode blend    = _emitter.GetBlendMode();
         int32_t blendIndex = static_cast<int32_t>(blend);

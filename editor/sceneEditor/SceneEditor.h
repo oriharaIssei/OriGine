@@ -82,7 +82,7 @@ public:
 private:
     ::std::list<OriGine::EntityHandle> entityHandles_;
     ::std::string componentTypeName_; // 追加するコンポーネントのタイプ名
-    ::std::list<OriGine::EntityHandle> addedEntityHandles_; // Execute で実際に足せたエンティティ(既に持っていた分は Undo で外さない)
+    ::std::list<::std::pair<OriGine::EntityHandle, OriGine::ComponentMask>> added_; // Execute で実際に足した型(姿勢の型は1つ足すと4つ付くので、型名ではなくマスクで持つ)
 };
 /// <summary>
 /// コンポーネントを削除するコマンド

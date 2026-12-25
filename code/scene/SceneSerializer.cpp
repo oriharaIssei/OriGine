@@ -15,6 +15,8 @@
 #include "system/ISystem.h"
 #include "system/SystemRunner.h"
 #include "component/renderer/ModelMeshRenderer.h"
+#include "component/transform/TransformComponents.h"
+#include "system/transform/TransformHierarchy.h"
 
 #include "logger/Logger.h"
 
@@ -95,6 +97,14 @@ nlohmann::json SceneSerializer::CreateEntityJsonFromEntity(const Scene* _scene, 
         const ComponentInfo& info = ComponentInfoRegistry::GetComponentInfo(typeId);
         const std::string& typeName = ComponentRegistry::GetInstance()->GetTypeName(typeId);
         nlohmann::json componentJson;
+        if (typeId == GetComponentTypeId<Parent>()) {
+            // EntityRef は実行中しか意味を持たないので、親の uuid にする
+            const Parent* parent = _scene->GetComponent<Parent>(handle);
+            if (const Entity* parentEntity = _scene->entityRepository_->GetEntity(parent->GetRef())) {
+                componentsData[typeName] = {{"handle", parentEntity->GetHandle()}};
+            }
+            continue;
+        }
         if (!SaveComponentRaw(info, _scene->GetComponentRaw(handle, typeId), componentJson)) {
             LOG_ERROR("CreateEntityJsonFromEntity: Component can not be saved. Typename {}", typeName);
             continue;
@@ -135,18 +145,49 @@ void SceneSerializer::BuildSceneFromJson(Scene* _scene, const nlohmann::json& _d
     }
 }
 
-Entity* SceneSerializer::BuildEntity(Scene* _scene, const nlohmann::json& _rawEntityJson, HandleAssignMode _handleMode) {
+Entity* SceneSerializer::BuildEntity(Scene* _scene, const nlohmann::json& _entityJson, HandleAssignMode _handleMode) {
+    LoadContext context;
+    Entity* entity = BuildEntityInBatch(_scene, _entityJson, _handleMode, context);
+    const EntityHandle handle = entity->GetHandle();
+    ResolveParents(_scene, context);
+    return _scene->entityRepository_->GetEntity(handle);
+}
+
+std::vector<EntityHandle> SceneSerializer::BuildEntities(Scene* _scene, const nlohmann::json& _entitiesJson, HandleAssignMode _handleMode) {
+    LoadContext context;
+    std::vector<EntityHandle> handles;
+    for (const auto& entityJson : _entitiesJson) {
+        handles.push_back(BuildEntityInBatch(_scene, entityJson, _handleMode, context)->GetHandle());
+    }
+    ResolveParents(_scene, context);
+    return handles;
+}
+
+void SceneSerializer::ResolveParents(Scene* _scene, const LoadContext& _context) {
+    const EntityRepository* entityRepository = _scene->entityRepository_.get();
+    for (const auto& [child, savedParent] : _context.parents) {
+        // まとまりの外の親は、保存されたハンドルのままシーンから探す
+        const auto itr            = _context.savedToCreated.find(savedParent);
+        const EntityHandle parent = itr != _context.savedToCreated.end() ? itr->second : savedParent;
+        if (!_scene->transformHierarchy_->SetParent(entityRepository->GetRef(child), entityRepository->GetRef(parent))) {
+            LOG_WARN("ResolveParents: 親を設定できない。 child: {} parent: {}", uuids::to_string(child.uuid), uuids::to_string(parent.uuid));
+        }
+    }
+}
+
+Entity* SceneSerializer::BuildEntityInBatch(Scene* _scene, const nlohmann::json& _rawEntityJson, HandleAssignMode _handleMode, LoadContext& _context) {
     // 旧形式(同型の配列)を含むときだけ変換する。含まない通常の Entity ではコピーを作らず、元の JSON をそのまま読む
     nlohmann::json convertedJson;
     const nlohmann::json* entityJsonPtr = &_rawEntityJson;
     if (const auto componentsItr = _rawEntityJson.find("Components"); componentsItr != _rawEntityJson.end() && componentsItr->is_object()) {
+        bool isLegacy = componentsItr->contains("Transform");
         for (const char* multiTypeName : {"ModelMeshRenderer", "Material", "SpriteRenderer"}) {
             const auto typeItr = componentsItr->find(multiTypeName);
-            if (typeItr != componentsItr->end() && typeItr->is_array()) {
-                convertedJson = NormalizeLegacyEntityJson(_rawEntityJson);
-                entityJsonPtr = &convertedJson;
-                break;
-            }
+            isLegacy |= typeItr != componentsItr->end() && typeItr->is_array();
+        }
+        if (isLegacy) {
+            convertedJson = NormalizeLegacyEntityJson(_rawEntityJson);
+            entityJsonPtr = &convertedJson;
         }
     }
     const nlohmann::json& _entityJson = *entityJsonPtr;
@@ -160,17 +201,20 @@ Entity* SceneSerializer::BuildEntity(Scene* _scene, const nlohmann::json& _rawEn
     }
 
     // 指定されたハンドルまたは新規ハンドルでリポジトリにエンティティを登録
-    handle         = _scene->entityRepository_->CreateEntity(handle, name, isUnique);
-    Entity* entity = _scene->entityRepository_->GetEntity(handle);
-
-    LoadEntityComponents(_scene, handle, _entityJson["Components"]);
-    if (const auto childrenItr = _entityJson.find("Children"); childrenItr != _entityJson.end()) {
-        LoadChildren(_scene, handle, *childrenItr, _handleMode);
+    handle = _scene->entityRepository_->CreateEntity(handle, name, isUnique);
+    if (_entityJson.contains("Handle")) {
+        _context.savedToCreated[_entityJson["Handle"].get<EntityHandle>()] = handle;
     }
-    return entity;
+
+    LoadEntityComponents(_scene, handle, _entityJson["Components"], _context);
+    if (const auto childrenItr = _entityJson.find("Children"); childrenItr != _entityJson.end()) {
+        LoadChildren(_scene, handle, *childrenItr, _handleMode, _context);
+    }
+    // 子の構築で Entity のプールが伸びると場所が変わるので、最後に引く
+    return _scene->entityRepository_->GetEntity(handle);
 }
 
-void SceneSerializer::LoadChildren(Scene* _scene, const EntityHandle& _parent, const nlohmann::json& _childrenJson, HandleAssignMode _handleMode) {
+void SceneSerializer::LoadChildren(Scene* _scene, const EntityHandle& _parent, const nlohmann::json& _childrenJson, HandleAssignMode _handleMode, LoadContext& _context) {
     auto* entityRepository = _scene->entityRepository_.get();
 
     // 保存時のハンドル -> 実際に作られたハンドル。UseSaved なら同じ値になる(恒等)ので付け替えは起きない
@@ -180,7 +224,7 @@ void SceneSerializer::LoadChildren(Scene* _scene, const EntityHandle& _parent, c
         if (childJson.contains("Handle")) {
             savedHandle = childJson["Handle"];
         }
-        Entity* child = BuildEntity(_scene, childJson, _handleMode);
+        Entity* child = BuildEntityInBatch(_scene, childJson, _handleMode, _context);
         if (!child) {
             continue;
         }
@@ -242,6 +286,21 @@ nlohmann::json SceneSerializer::NormalizeLegacyEntityJson(const nlohmann::json& 
     }
     nlohmann::json& components = *componentsItr;
     nlohmann::json children    = result.contains("Children") ? result["Children"] : nlohmann::json::array();
+
+    // --- Transform -> Scale / Rotate / Translate / Matrix ---
+    if (auto itr = components.find("Transform"); itr != components.end()) {
+        if (const nlohmann::json* transform = ResolveComponentJson(*itr, "Transform")) {
+            const nlohmann::json source = *transform;
+            for (const auto& [typeName, key] : {std::pair{"Scale", "scale"}, std::pair{"Rotate", "rotate"}, std::pair{"Translate", "translate"}}) {
+                components[typeName] = nlohmann::json::object();
+                if (source.contains(key)) {
+                    components[typeName]["value"] = source[key];
+                }
+            }
+            components["Matrix"] = nlohmann::json::object();
+        }
+        components.erase("Transform");
+    }
 
     // --- ModelMeshRenderer の配列 -> 型内配列(models) ---
     // 旧形式は「同型を1 Entity に複数」。メッシュごとの配列(Transform/Material/Texture)は meshGroup_ と同じ添字で並ぶので、
@@ -383,6 +442,19 @@ bool SceneSerializer::SaveComponentToJson(const Scene* _scene, const EntityHandl
     if (!ComponentInfoRegistry::HasComponentInfo(_typeId)) {
         return false;
     }
+    if (_typeId == GetComponentTypeId<Parent>()) {
+        const Parent* parent       = _scene->GetComponent<Parent>(_handle);
+        const Entity* parentEntity = parent ? _scene->entityRepository_->GetEntity(parent->GetRef()) : nullptr;
+        if (!parentEntity) {
+            return false;
+        }
+        // 解除するとローカル値がワールド値に書き換わるので、Undo で戻せるように一緒に控える
+        _out = {{"handle", parentEntity->GetHandle()}};
+        _out["local"]["scale"]     = _scene->GetComponent<Scale>(_handle)->value;
+        _out["local"]["rotate"]    = _scene->GetComponent<Rotate>(_handle)->value;
+        _out["local"]["translate"] = _scene->GetComponent<Translate>(_handle)->value;
+        return true;
+    }
     return SaveComponentRaw(ComponentInfoRegistry::GetComponentInfo(_typeId), _scene->GetComponentRaw(_handle, _typeId), _out);
 }
 
@@ -390,7 +462,28 @@ bool SceneSerializer::LoadComponentFromJson(Scene* _scene, const EntityHandle& _
     if (!ComponentInfoRegistry::HasComponentInfo(_typeId)) {
         return false;
     }
+    if (_typeId == GetComponentTypeId<Parent>()) {
+        const EntityRepository* entityRepository = _scene->entityRepository_.get();
+        const EntityRef child                    = entityRepository->GetRef(_handle);
+        if (!_scene->transformHierarchy_->SetParent(child, entityRepository->GetRef(_in.at("handle").get<EntityHandle>()))) {
+            return false;
+        }
+        if (const auto local = _in.find("local"); local != _in.end()) {
+            local->at("scale").get_to(_scene->GetComponent<Scale>(_handle)->value);
+            local->at("rotate").get_to(_scene->GetComponent<Rotate>(_handle)->value);
+            local->at("translate").get_to(_scene->GetComponent<Translate>(_handle)->value);
+        }
+        return true;
+    }
     return LoadComponentRaw(ComponentInfoRegistry::GetComponentInfo(_typeId), _in, _scene->GetComponentRaw(_handle, _typeId));
+}
+
+bool SceneSerializer::RestoreComponent(Scene* _scene, const EntityHandle& _handle, const std::string& _typeName, const nlohmann::json& _in) {
+    const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(_typeName);
+    if (typeId != GetComponentTypeId<Parent>() && !_scene->AddComponent(_typeName, _handle)) {
+        return false;
+    }
+    return LoadComponentFromJson(_scene, _handle, typeId, _in);
 }
 
 void SceneSerializer::LoadSystems(Scene* _scene, const nlohmann::json& _systemsJson, const nlohmann::json& _catActivityJson) {
@@ -418,12 +511,10 @@ void SceneSerializer::LoadSystems(Scene* _scene, const nlohmann::json& _systemsJ
 }
 
 void SceneSerializer::LoadEntities(Scene* _scene, const nlohmann::json& _entitiesJson, HandleAssignMode _handleMode) {
-    for (auto& entityJson : _entitiesJson) {
-        BuildEntity(_scene, entityJson, _handleMode);
-    }
+    BuildEntities(_scene, _entitiesJson, _handleMode);
 }
 
-void SceneSerializer::LoadEntityComponents(Scene* _scene, const EntityHandle& _entity, const nlohmann::json& _componentsJson) {
+void SceneSerializer::LoadEntityComponents(Scene* _scene, const EntityHandle& _entity, const nlohmann::json& _componentsJson, LoadContext& _context) {
     struct Pending {
         ComponentTypeId typeId;
         const nlohmann::json* json;
@@ -431,6 +522,12 @@ void SceneSerializer::LoadEntityComponents(Scene* _scene, const EntityHandle& _e
     std::vector<Pending> pendings;
     ComponentMask mask;
     for (auto& [componentTypename, componentData] : _componentsJson.items()) {
+        if (componentTypename == "Parent") {
+            if (componentData.is_object() && componentData.contains("handle")) {
+                _context.parents.emplace_back(_entity, componentData.at("handle").get<EntityHandle>());
+            }
+            continue;
+        }
         const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypename);
         if (typeId == kInvalidComponentTypeId || !ComponentInfoRegistry::HasComponentInfo(typeId)) {
             LOG_WARN("Don't Registered Component. Typename {}", componentTypename);
@@ -446,6 +543,10 @@ void SceneSerializer::LoadEntityComponents(Scene* _scene, const EntityHandle& _e
     }
     if (pendings.empty()) {
         return;
+    }
+    // 姿勢の型は揃っている必要がある(欠けた分は既定値)
+    if ((mask & PoseComponentMask()).any()) {
+        mask |= PoseComponentMask();
     }
 
     auto* entityRepository    = _scene->entityRepository_.get();

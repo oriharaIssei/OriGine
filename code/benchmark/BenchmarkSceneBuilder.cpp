@@ -6,7 +6,7 @@
 /// ECS
 #include "component/collision/collider/SphereCollider.h"
 #include "component/physics/Rigidbody.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "scene/Scene.h"
 #include "system/ISystem.h"
 
@@ -58,13 +58,12 @@ void BuildBenchmarkScene(Scene* _scene, const BenchmarkConfig& _config) {
     for (uint32_t i = 0; i < _config.entityCount; ++i) {
         EntityHandle handle = _scene->CreateEntity("BenchmarkEntity", false);
 
-        // 3型を逐次 AddComponent すると Archetype 間の移動が3回起きる。型の集合を先に決めて1回で配置する
-        _scene->AddComponents<Transform, Rigidbody, SphereCollider>(handle);
+        // 型ごとに逐次 AddComponent すると Archetype 間の移動が型の数だけ起きる。型の集合を先に決めて1回で配置する
+        _scene->AddComponents<Scale, Rotate, Translate, Matrix, Rigidbody, SphereCollider>(handle);
 
-        Transform* transform = _scene->GetComponent<Transform>(handle);
-        if (transform) {
-            transform->translate = Vec3f(posDist(rng), posDist(rng), posDist(rng));
-            transform->UpdateMatrix();
+        Translate* translate = _scene->GetComponent<Translate>(handle);
+        if (translate) {
+            translate->value = Vec3f(posDist(rng), posDist(rng), posDist(rng));
         }
 
         Rigidbody* rigidbody = _scene->GetComponent<Rigidbody>(handle);

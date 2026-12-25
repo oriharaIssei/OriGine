@@ -17,7 +17,7 @@
 
 #include "component/ComponentRegistry.h"
 #include "scene/SceneSerializer.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "component/transform/Transform2d.h"
 #include "component/transform/CameraTransform.h"
 #include "component/material/light/DirectionalLight.h"
@@ -236,8 +236,8 @@ void CheckRoundTrip(const std::string& _typeLabel, const nlohmann::json& _inputR
 
 /// <summary>
 /// ケース1: golden-current.json を使い、「読む→書く→一致」(1番)と「型名キー・Handle保持」(3番)を、
-/// 3Dでディスクリプタ経由に変える型(Transform ほか7型)と、
-/// 手書きのまま残る型の代表3つ(Rigidbody/SphereCollider/CollisionPushBackInfo)の計10型で確認する。
+/// 3Dでディスクリプタ経由に変える型(Scale / Rotate / Translate ほか)と、
+/// 手書きのまま残る型の代表3つ(Rigidbody/SphereCollider/CollisionPushBackInfo)の計12型で確認する。
 /// </summary>
 TestCaseResult RoundTrip_CurrentTypes() {
     TestCaseResult result;
@@ -256,7 +256,9 @@ TestCaseResult RoundTrip_CurrentTypes() {
     CollisionCategoryManager::GetInstance()->GetOrRegisterCategory("GoldenTestCategory");
 
     // 3Dでディスクリプタ経由に変える型
-    CheckRoundTrip<Transform>("Transform", golden, golden, result);
+    CheckRoundTrip<Scale>("Scale", golden, golden, result);
+    CheckRoundTrip<Rotate>("Rotate", golden, golden, result);
+    CheckRoundTrip<Translate>("Translate", golden, golden, result);
     CheckRoundTrip<Transform2d>("Transform2d", golden, golden, result);
     CheckRoundTrip<CameraTransform>("CameraTransform", golden, golden, result);
     CheckRoundTrip<DirectionalLight>("DirectionalLight", golden, golden, result);

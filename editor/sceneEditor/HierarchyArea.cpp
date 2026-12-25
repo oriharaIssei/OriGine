@@ -376,9 +376,9 @@ void EntityHierarchyRegion::PasteEntityCommand::Execute() {
     Scene* currentScene = hierarchy_->parentArea_->GetParentWindow()->GetCurrentScene();
 
     // 貼り付けて生成したエンティティIDを保存(削除に利用)
-    for (const auto& entityJson : hierarchy_->copyBuffer_) {
-        Entity* createdEntity = SceneSerializer::BuildEntity(currentScene, entityJson, HandleAssignMode::GenerateNew);
-        pastedEntityHandles_.emplace_back(createdEntity->GetHandle());
+    // まとめて構築するのは、一緒にコピーした座標の親を複製側へ付け替えるため
+    for (const EntityHandle& handle : SceneSerializer::BuildEntities(currentScene, nlohmann::json(hierarchy_->copyBuffer_), HandleAssignMode::GenerateNew)) {
+        pastedEntityHandles_.emplace_back(handle);
     }
 }
 

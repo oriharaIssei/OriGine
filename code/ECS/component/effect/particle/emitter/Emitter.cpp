@@ -1,6 +1,6 @@
 #include "Emitter.h"
 
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "scene/Scene.h"
 #include "logger/Logger.h"
 
@@ -79,13 +79,19 @@ void Emitter::PlayStart() {
     preWorldOriginPos_ = worldOriginPos_;
 }
 
-void Emitter::ResolveParent(Scene* _scene) {
-    if (_scene && parentHandle_.IsValid()) {
-        const Transform* parent = _scene->GetComponent<Transform>(parentHandle_);
-        parentWorld_            = parent ? &parent->worldMat : nullptr;
-    } else {
-        parentWorld_ = nullptr;
+void Emitter::ResolveParent(Scene* _scene, const EntityHandle& _owner) {
+    const Matrix* matrix = nullptr;
+    if (_scene) {
+        // EntityRef 経由にするのは、親が削除済みでも毎フレームのエラーログを出さないため
+        const EntityRepository* entityRepository = _scene->GetEntityRepository();
+        if (parentHandle_.IsValid()) {
+            matrix = _scene->GetComponent<Matrix>(entityRepository->GetRef(parentHandle_));
+        }
+        if (!matrix && _owner.IsValid()) {
+            matrix = _scene->GetComponent<Matrix>(entityRepository->GetRef(_owner));
+        }
     }
+    parentWorld_ = matrix ? &matrix->value : nullptr;
 }
 
 void Emitter::PlayContinue() {

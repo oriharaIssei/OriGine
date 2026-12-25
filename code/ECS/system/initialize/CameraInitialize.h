@@ -26,7 +26,7 @@ public:
 
     /// <summary>
     /// 1行分(CameraTransform)のカメラ初期化。
-    /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。Transform は持っていれば同期する(任意)。
+    /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。Rotate / Translate は持っていれば同期する(任意)。
     /// </summary>
     void UpdateEntity(EntityId _id, CameraTransform& _cameraTransform);
 };

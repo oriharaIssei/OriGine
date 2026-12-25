@@ -240,9 +240,9 @@ void InstancedMeshManager::UpdateBuffers(Scene* _scene) {
                 auto& sortEntry = sortEntries[sortIdx];
                 auto& entry = group.instances.DataAt(sortEntry.originalIndex);
 
-                // エンティティの Transform を取得
-                Transform* entityTransform = _scene->GetComponent<Transform>(entry.owner);
-                if (!entityTransform) {
+                // エンティティのワールド行列を取得
+                const Matrix* entityMatrix = _scene->GetComponent<Matrix>(entry.owner);
+                if (!entityMatrix) {
                     EmbeddedTransform identity;
                     identity.UpdateMatrix();
                     transformBuffer.openData_.push_back(identity);
@@ -255,7 +255,7 @@ void InstancedMeshManager::UpdateBuffers(Scene* _scene) {
                     } else {
                         combined = group.submeshLocalTransforms[j];
                     }
-                    combined.UpdateMatrix(&entityTransform->worldMat);
+                    combined.UpdateMatrix(&entityMatrix->value);
                     transformBuffer.openData_.push_back(combined);
 
                     // マテリアル

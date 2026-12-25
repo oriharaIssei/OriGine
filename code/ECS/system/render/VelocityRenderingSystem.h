@@ -9,9 +9,9 @@
 #include "directX12/ShaderManager.h"
 // component
 #include "component/renderer/LineRenderer.h"
-// Rigidbody / Transform
+// Rigidbody / Matrix
 #include "component/physics/Rigidbody.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 namespace OriGine {
 

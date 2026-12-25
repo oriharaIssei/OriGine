@@ -95,7 +95,7 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #include "component/EntityReferenceList.h"
 
 #include "component/transform/CameraTransform.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 #include "component/material/light/DirectionalLight.h"
 #include "component/material/light/PointLight.h"

@@ -14,7 +14,8 @@
 #include "component/material/light/LightManager.h"
 #include "component/renderer/MeshRenderer.h"
 #include "scene/Scene.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
+#include "system/transform/TransformHierarchy.h"
 
 /// math
 #include "math/bounds/base/IBounds.h"
@@ -221,21 +222,19 @@ void ColliderRenderingSystem::CreateRenderMesh() {
                 return; // Entityが存在しない場合はスキップ
             }
 
-            // Transformを持たないEntityも存在しうる(その場合SetParentにnullptrを渡し、
+            // 姿勢を持たないEntityも存在しうる(その場合SetParentにnullptrを渡し、
             // コライダーのローカル座標がそのままワールド座標として扱われる)
-            Transform* transform = GetComponent<Transform>(slotOwner);
-            if (transform) {
-                transform->UpdateMatrix();
-            }
+            const Matrix* matrix           = GetComponent<Matrix>(slotOwner);
+            const Quaternion* worldRotate = matrix ? GetScene()->GetTransformHierarchy()->GetWorldRotate(GetScene()->GetEntityRepository()->GetRef(slotOwner)) : nullptr;
 
             auto& aabb = slotComp;
 
             if (!aabb.IsActive()) {
                 return; // 無効化中のコライダーは描画対象から除外する
             }
-            // コライダー内部のTransformを所有EntityのTransformにぶら下げ、
-            // 親子関係の変化(Transformの再取得含む)を毎フレーム反映させる
-            aabb.SetParent(transform);
+            // コライダー内部のTransformを所有Entityの姿勢にぶら下げ、
+            // Chunk 内の移動に備えて毎フレーム引き直す
+            aabb.SetParent(matrix ? &matrix->value : nullptr, worldRotate);
             // ローカル形状と(親子関係を反映した)Transformから、描画に使うワールド空間の形状を再計算する
             aabb.CalculateWorldShape();
 
@@ -291,18 +290,16 @@ void ColliderRenderingSystem::CreateRenderMesh() {
                 return; // Entityが存在しない場合はスキップ
             }
 
-            Transform* transform = GetComponent<Transform>(slotOwner);
-            if (transform) {
-                transform->UpdateMatrix();
-            }
+            const Matrix* matrix           = GetComponent<Matrix>(slotOwner);
+            const Quaternion* worldRotate = matrix ? GetScene()->GetTransformHierarchy()->GetWorldRotate(GetScene()->GetEntityRepository()->GetRef(slotOwner)) : nullptr;
 
             auto& obb = slotComp;
 
             if (!obb.IsActive()) {
                 return; // 無効化中のコライダーは描画対象から除外する
             }
-            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-            obb.SetParent(transform);
+            // コライダー内部のTransformを所有Entityの姿勢にぶら下げる(毎フレーム再設定)
+            obb.SetParent(matrix ? &matrix->value : nullptr, worldRotate);
             // ローカル形状とTransformから、描画に使うワールド空間の形状(回転込み)を再計算する
             obb.CalculateWorldShape();
 
@@ -358,17 +355,15 @@ void ColliderRenderingSystem::CreateRenderMesh() {
                 return; // Entityが存在しない場合はスキップ
             }
 
-            Transform* transform = GetComponent<Transform>(slotOwner);
-            if (transform) {
-                transform->UpdateMatrix();
-            }
+            const Matrix* matrix           = GetComponent<Matrix>(slotOwner);
+            const Quaternion* worldRotate = matrix ? GetScene()->GetTransformHierarchy()->GetWorldRotate(GetScene()->GetEntityRepository()->GetRef(slotOwner)) : nullptr;
 
             auto& sphere = slotComp;
             if (!sphere.IsActive()) {
                 return; // 無効化中のコライダーは描画対象から除外する
             }
-            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-            sphere.SetParent(transform);
+            // コライダー内部のTransformを所有Entityの姿勢にぶら下げる(毎フレーム再設定)
+            sphere.SetParent(matrix ? &matrix->value : nullptr, worldRotate);
             // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
             sphere.CalculateWorldShape();
 
@@ -421,17 +416,15 @@ void ColliderRenderingSystem::CreateRenderMesh() {
                 return;
             }
 
-            Transform* transform = GetComponent<Transform>(slotOwner);
-            if (transform) {
-                transform->UpdateMatrix();
-            }
+            const Matrix* matrix           = GetComponent<Matrix>(slotOwner);
+            const Quaternion* worldRotate = matrix ? GetScene()->GetTransformHierarchy()->GetWorldRotate(GetScene()->GetEntityRepository()->GetRef(slotOwner)) : nullptr;
 
             auto& ray = slotComp;
             if (!ray.IsActive()) {
                 return; // 無効化中のコライダーは描画対象から除外する
             }
-            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-            ray.SetParent(transform);
+            // コライダー内部のTransformを所有Entityの姿勢にぶら下げる(毎フレーム再設定)
+            ray.SetParent(matrix ? &matrix->value : nullptr, worldRotate);
             // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
             ray.CalculateWorldShape();
 
@@ -481,17 +474,15 @@ void ColliderRenderingSystem::CreateRenderMesh() {
                 return;
             }
 
-            Transform* transform = GetComponent<Transform>(slotOwner);
-            if (transform) {
-                transform->UpdateMatrix();
-            }
+            const Matrix* matrix           = GetComponent<Matrix>(slotOwner);
+            const Quaternion* worldRotate = matrix ? GetScene()->GetTransformHierarchy()->GetWorldRotate(GetScene()->GetEntityRepository()->GetRef(slotOwner)) : nullptr;
 
             auto& segment = slotComp;
             if (!segment.IsActive()) {
                 return; // 無効化中のコライダーは描画対象から除外する
             }
-            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-            segment.SetParent(transform);
+            // コライダー内部のTransformを所有Entityの姿勢にぶら下げる(毎フレーム再設定)
+            segment.SetParent(matrix ? &matrix->value : nullptr, worldRotate);
             // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
             segment.CalculateWorldShape();
 
@@ -544,17 +535,15 @@ void ColliderRenderingSystem::CreateRenderMesh() {
                 return;
             }
 
-            Transform* transform = GetComponent<Transform>(slotOwner);
-            if (transform) {
-                transform->UpdateMatrix();
-            }
+            const Matrix* matrix           = GetComponent<Matrix>(slotOwner);
+            const Quaternion* worldRotate = matrix ? GetScene()->GetTransformHierarchy()->GetWorldRotate(GetScene()->GetEntityRepository()->GetRef(slotOwner)) : nullptr;
 
             auto& capsule = slotComp;
             if (!capsule.IsActive()) {
                 return; // 無効化中のコライダーは描画対象から除外する
             }
-            // コライダー内部のTransformを所有EntityのTransformにぶら下げる(毎フレーム再設定)
-            capsule.SetParent(transform);
+            // コライダー内部のTransformを所有Entityの姿勢にぶら下げる(毎フレーム再設定)
+            capsule.SetParent(matrix ? &matrix->value : nullptr, worldRotate);
             // ローカル形状とTransformから、描画に使うワールド空間の形状を再計算する
             capsule.CalculateWorldShape();
 

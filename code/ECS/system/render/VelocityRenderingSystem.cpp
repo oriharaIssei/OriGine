@@ -53,13 +53,13 @@ void VelocityRenderingSystem::CreateRenderMesh() {
             return;
         }
 
-        Transform* transform = GetComponent<Transform>(compSlotOwner);
+        const Matrix* matrix  = GetComponent<Matrix>(compSlotOwner);
         Rigidbody* rigidbody = GetComponent<Rigidbody>(compSlotOwner);
-        if (!transform || !rigidbody) {
+        if (!matrix || !rigidbody) {
             return;
         }
 
-        Vec3f pos = transform->worldMat[3];
+        Vec3f pos = matrix->GetWorldTranslate();
         Vec3f vel = rigidbody->GetVelocity();
 
         if (vel.lengthSq() < kEpsilon) {

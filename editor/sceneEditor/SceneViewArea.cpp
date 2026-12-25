@@ -6,6 +6,7 @@
 #include "camera/CameraManager.h"
 #include "input/InputManager.h"
 #include "scene/Scene.h"
+#include "system/transform/TransformHierarchy.h"
 #include "Engine.h"
 #include "winApp/WinApp.h"
 // directX12
@@ -187,7 +188,7 @@ void SceneViewArea::SetupGizmoSettings(const ImVec2& _sceneViewPos) {
     ImGuizmo::SetRect(_sceneViewPos.x, _sceneViewPos.y, areaSize_[X], areaSize_[Y]);
 }
 
-Transform* SceneViewArea::GetTargetTransform() {
+Matrix* SceneViewArea::GetTargetTransform() {
     auto entityInspectorArea = dynamic_cast<EntityInspectorArea*>(parentWindow_->GetArea("EntityInspectorArea").get());
     if (!entityInspectorArea) {
         LOG_ERROR("EntityInspectorArea not found.");
@@ -202,8 +203,8 @@ Transform* SceneViewArea::GetTargetTransform() {
         return nullptr;
     }
 
-    // Transformコンポーネント確認(持たなければ GetComponent が nullptr を返す)
-    return currentScene->GetComponent<Transform>(editEntityHandle);
+    // 姿勢を持つか確認(持たなければ GetComponent が nullptr を返す)
+    return currentScene->GetComponent<Matrix>(editEntityHandle);
 }
 Transform2d* SceneViewArea::GetTargetTransform2d() {
     auto entityInspectorArea = dynamic_cast<EntityInspectorArea*>(parentWindow_->GetArea("EntityInspectorArea").get());
@@ -262,21 +263,34 @@ void SceneViewArea::DetermineGizmoOperation() {
             currentGizmoOperation_ = ImGuizmo::TRANSLATE;
     }
 }
-bool SceneViewArea::ApplyGizmoManipulation(OriGine::Transform* transform, const OriGine::CameraTransform& cameraTrans) {
+bool SceneViewArea::ApplyGizmoManipulation(const EntityHandle& _handle, const OriGine::CameraTransform& cameraTrans) {
+    auto* currentScene   = parentWindow_->GetCurrentScene();
+    Matrix* matrix       = currentScene->GetComponent<Matrix>(_handle);
+    Scale* scale         = currentScene->GetComponent<Scale>(_handle);
+    Rotate* rotate       = currentScene->GetComponent<Rotate>(_handle);
+    Translate* translate = currentScene->GetComponent<Translate>(_handle);
+    if (!matrix || !scale || !rotate || !translate) {
+        return false;
+    }
     // 行列の準備
     float worldMatrix[16];
     float viewMatrix[16];
     float projMatrix[16];
 
-    transform->worldMat.toFloatArray(worldMatrix);
+    matrix->value.toFloatArray(worldMatrix);
     cameraTrans.viewMat.toFloatArray(viewMatrix);
     cameraTrans.projectionMat.toFloatArray(projMatrix);
 
     // Gizmo操作の実行
     if (ImGuizmo::Manipulate(viewMatrix, projMatrix, currentGizmoOperation_, ImGuizmo::LOCAL, worldMatrix)) {
-        // 操作された場合、Transformへ反映
-        transform->worldMat.fromFloatArray(worldMatrix);
-        transform->worldMat.decomposeMatrixToComponents(transform->scale, transform->rotate, transform->translate);
+        // 操作された場合、姿勢へ反映。親がいれば S/R/T は親基準なので、親のワールド行列を打ち消す
+        matrix->value.fromFloatArray(worldMatrix);
+        Matrix4x4 local = matrix->value;
+        const EntityRef parent = currentScene->GetTransformHierarchy()->GetParent(currentScene->GetEntityRepository()->GetRef(_handle));
+        if (const Matrix* parentMatrix = currentScene->GetComponent<Matrix>(parent)) {
+            local *= Matrix4x4::Inverse(parentMatrix->value);
+        }
+        local.decomposeMatrixToComponents(scale->value, rotate->value, translate->value);
         return true;
     }
     return false;
@@ -393,7 +407,14 @@ void SceneViewArea::ManageGizmoCommands2d(Entity* editEntity, Transform2d* trans
     wasUsing2d = isUsingGuizmo;
 }
 
-void SceneViewArea::ManageGizmoCommands(Entity* editEntity, Transform* transform, bool isUsingGuizmo) {
+void SceneViewArea::ManageGizmoCommands(Entity* editEntity, bool isUsingGuizmo) {
+    auto* currentScene   = parentWindow_->GetCurrentScene();
+    Scale* scale         = currentScene->GetComponent<Scale>(editEntity->GetHandle());
+    Rotate* rotate       = currentScene->GetComponent<Rotate>(editEntity->GetHandle());
+    Translate* translate = currentScene->GetComponent<Translate>(editEntity->GetHandle());
+    if (!scale || !rotate || !translate) {
+        return;
+    }
     static bool wasUsingGuizmo = false;
     static GuiValuePool<Vec3f> vec3fPool;
     static GuiValuePool<Quaternion> quatPool;
@@ -403,9 +424,9 @@ void SceneViewArea::ManageGizmoCommands(Entity* editEntity, Transform* transform
 
         // 操作開始時の値を保存
         if (!wasUsingGuizmo) {
-            vec3fPool.SetValue(editEntity->GetUniqueID() + "Scale", transform->scale);
-            quatPool.SetValue(editEntity->GetUniqueID() + "Rotation", transform->rotate);
-            vec3fPool.SetValue(editEntity->GetUniqueID() + "Translate", transform->translate);
+            vec3fPool.SetValue(editEntity->GetUniqueID() + "Scale", scale->value);
+            quatPool.SetValue(editEntity->GetUniqueID() + "Rotation", rotate->value);
+            vec3fPool.SetValue(editEntity->GetUniqueID() + "Translate", translate->value);
         }
     } else {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -415,20 +436,13 @@ void SceneViewArea::ManageGizmoCommands(Entity* editEntity, Transform* transform
             auto commandCombo = std::make_unique<CommandCombo>();
 
             commandCombo->AddCommand(std::make_unique<SetterCommand<Vec3f>>(
-                &transform->scale, transform->scale, vec3fPool.popValue(editEntity->GetUniqueID() + "Scale")));
+                &scale->value, scale->value, vec3fPool.popValue(editEntity->GetUniqueID() + "Scale")));
 
             commandCombo->AddCommand(std::make_unique<SetterCommand<Quaternion>>(
-                &transform->rotate, transform->rotate, quatPool.popValue(editEntity->GetUniqueID() + "Rotation")));
+                &rotate->value, rotate->value, quatPool.popValue(editEntity->GetUniqueID() + "Rotation")));
 
             commandCombo->AddCommand(std::make_unique<SetterCommand<Vec3f>>(
-                &transform->translate, transform->translate, vec3fPool.popValue(editEntity->GetUniqueID() + "Translate")));
-
-            commandCombo->SetFuncOnAfterCommand(
-                [transform]() {
-                    if (transform)
-                        transform->UpdateMatrix();
-                },
-                true);
+                &translate->value, translate->value, vec3fPool.popValue(editEntity->GetUniqueID() + "Translate")));
 
             OriGine::EditorController::GetInstance()->PushCommand(std::move(commandCombo));
         }
@@ -441,7 +455,7 @@ void SceneViewArea::UseImGuizmo(const ImVec2& _sceneViewPos) {
     SetupGizmoSettings(_sceneViewPos);
 
     // 2. 操作対象を取得 (3D Transform と 2D Transform2d。どちらも無ければ終了)
-    Transform* transform     = GetTargetTransform();
+    Matrix* transform        = GetTargetTransform();
     Transform2d* transform2d = GetTargetTransform2d();
     if (!transform && !transform2d) {
         return;
@@ -478,13 +492,13 @@ void SceneViewArea::UseImGuizmo(const ImVec2& _sceneViewPos) {
     // 4-3D. 既存の3D経路
     DetermineGizmoOperation();
     const auto& cameraTrans = debugCamera_->GetCameraTransform();
-    ApplyGizmoManipulation(transform, cameraTrans);
+    EntityHandle editEntityHandle = dynamic_cast<EntityInspectorArea*>(parentWindow_->GetArea("EntityInspectorArea").get())->GetEditEntityHandle();
+    ApplyGizmoManipulation(editEntityHandle, cameraTrans);
 
     // 操作確定時のコマンド生成 (Undo/Redo)
-    EntityHandle editEntityHandle = dynamic_cast<EntityInspectorArea*>(parentWindow_->GetArea("EntityInspectorArea").get())->GetEditEntityHandle();
-    Entity* editEntity            = parentWindow_->GetCurrentScene()->GetEntity(editEntityHandle);
+    Entity* editEntity = parentWindow_->GetCurrentScene()->GetEntity(editEntityHandle);
 
-    ManageGizmoCommands(editEntity, transform, ImGuizmo::IsUsing());
+    ManageGizmoCommands(editEntity, ImGuizmo::IsUsing());
 }
 
 void SceneViewArea::Finalize() {

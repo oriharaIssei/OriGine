@@ -13,7 +13,6 @@
 #include "component/material/Material.h"
 #include "component/renderer/ModelMeshRenderer.h"
 #include "component/transform/EmbeddedTransform.h"
-#include "component/transform/Transform.h"
 #include "entity/EntityRepository.h"
 #include "scene/Scene.h"
 #include "scene/SceneSerializer.h"
@@ -77,7 +76,7 @@ nlohmann::json ToJson(const Material& _m) {
 
 nlohmann::json DefaultTransformJson() {
     nlohmann::json j;
-    to_json(j, Transform{});
+    to_json(j, EmbeddedTransform{});
     return j;
 }
 

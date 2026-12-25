@@ -64,21 +64,12 @@ template <typename WithList, typename WithoutList>
 void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
     ComponentRepository& repo = *GetComponentRepository();
 
-    // 所有 Entity の Transform を最新にして返す。従来は Entity ごとに1回だったが、
-    // レンダラー型ごとの走査になったので型ごとに呼ぶ(同じ値を書き直すだけで結果は変わらない)
-    auto prepareEntityTransform = [this](EntityId _id) -> Transform* {
-        Transform* entityTransform = GetComponent<Transform>(GetEntityRef(_id));
-        if (entityTransform) {
-            entityTransform->UpdateMatrix();
-        }
-        return entityTransform;
-    };
 
     //==============================
     // ModelMeshRenderer の振り分け
     //==============================
     QueryDetail::ForEachRowFiltered<WithList, WithoutList, ModelMeshRenderer>(repo, [&](EntityId _id, ModelMeshRenderer& renderer) {
-        Transform* entityTransform = prepareEntityTransform(_id);
+        const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
         if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
             return;
         }
@@ -91,7 +82,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
             // 描画時にはこの結果(ConvertToBuffer済みのバッファ)をバインドするだけで済むようにする
             auto& transform = renderer.GetTransformBuff(i);
 
-            transform->UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
+            transform->UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
             transform.ConvertToBuffer();
         }
 
@@ -112,7 +103,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
     //==============================
     // 種類ごとにコンポーネント型が異なるが、振り分け方は共通のため1つの汎用ラムダにまとめている
     auto dispatchPrimitive = [&](EntityId _id, auto& renderer) {
-        Transform* entityTransform = prepareEntityTransform(_id);
+        const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
         if (!renderer.IsRender()) {
             return;
         }
@@ -123,7 +114,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
         // 所有Entityのワールド行列をここで掛けておき、描画ループ内での更新を避ける
         auto& transform = renderer.GetTransformBuff();
 
-        transform->UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
+        transform->UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
         transform.ConvertToBuffer();
 
         // カリング有無×ブレンドモードのバケットに積む(ModelMeshRendererと同じ狙い)

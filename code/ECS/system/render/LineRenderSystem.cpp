@@ -68,10 +68,10 @@ void LineRenderSystem::DispatchRenderers() {
         ///==============================
         /// Transformの更新
         ///==============================
-        Transform* entityTransform_ = GetComponent<Transform>(GetEntityRef(_id));
+        const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
         for (int32_t i = 0; i < _renderer.GetMeshGroupSize(); ++i) {
             auto& transform = _renderer.GetTransformBuff();
-            transform->UpdateMatrix(entityTransform_ ? &entityTransform_->worldMat : nullptr);
+            transform->UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
             transform.ConvertToBuffer();
         }
         // BlendMode を 適応

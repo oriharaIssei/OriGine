@@ -48,7 +48,7 @@ void SkinningMeshRenderSystem::Initialize() {
 void SkinningMeshRenderSystem::DispatchRenderers() {
     QueryDetail::ForEachRow<SkinningAnimationComponent>(*GetComponentRepository(), [this](EntityId _id, SkinningAnimationComponent& _skinningAnimation) {
         const EntityRef entityRef = GetEntityRef(_id);
-        auto* entityTransform     = GetComponent<Transform>(entityRef);
+        const Matrix* entityMatrix = GetComponent<Matrix>(entityRef);
 
         ModelMeshRenderer* renderer = GetComponent<ModelMeshRenderer>(entityRef);
         if (renderer == nullptr) {
@@ -58,7 +58,7 @@ void SkinningMeshRenderSystem::DispatchRenderers() {
             return;
         }
 
-        RenderingData data{&_skinningAnimation, renderer, entityTransform};
+        RenderingData data{&_skinningAnimation, renderer, entityMatrix};
         // ブレンドモードごとにPSOが切り替わるため、描画時にPSOの張り替え回数を減らせるよう
         // 事前にブレンドモード別のリストへ振り分けておく
         int32_t blendIndex = static_cast<int32_t>(renderer->GetCurrentBlend());
@@ -99,7 +99,7 @@ void SkinningMeshRenderSystem::RenderingBy(BlendMode _blendMode, bool /*_isCulli
     StartRender();
 
     for (auto& data : renderers) {
-        RenderModelMesh(data._entityTransform, commandList, data._skinningAnimationComponent, data._renderer);
+        RenderModelMesh(data._entityMatrix, commandList, data._skinningAnimationComponent, data._renderer);
     }
 }
 
@@ -386,12 +386,12 @@ void SkinningMeshRenderSystem::StartRender() {
 /// <summary>
 /// モデルメッシュを実際に描画する
 /// </summary>
-/// <param name="_entityTransform">エンティティのトランスフォーム</param>
+/// <param name="_entityMatrix">エンティティのワールド行列</param>
 /// <param name="_commandList">コマンドリスト</param>
 /// <param name="_skinningAnimationComponent">スキニングアニメーションコンポーネント</param>
 /// <param name="_renderer">モデルメッシュレンダラー</param>
 void SkinningMeshRenderSystem::RenderModelMesh(
-    Transform* _entityTransform,
+    const Matrix* _entityMatrix,
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
     SkinningAnimationComponent* _skinningAnimationComponent,
     ModelMeshRenderer* _renderer) {
@@ -422,7 +422,7 @@ void SkinningMeshRenderSystem::RenderModelMesh(
         // ============================= Transformのセット ============================= //
         // メッシュ単体のTransformにエンティティのワールド行列を掛け、
         // エンティティの位置・回転・スケールがメッシュ全体へ伝播するようにする
-        meshTransform->UpdateMatrix(_entityTransform ? &_entityTransform->worldMat : nullptr);
+        meshTransform->UpdateMatrix(_entityMatrix ? &_entityMatrix->value : nullptr);
         meshTransform.ConvertToBuffer();
         meshTransform.SetForRootParameter(_commandList, transformBufferIndex_);
 

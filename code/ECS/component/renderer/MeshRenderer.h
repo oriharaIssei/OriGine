@@ -25,7 +25,7 @@
 /// ECS
 // component
 #include "component/material/Material.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 namespace OriGine {
 

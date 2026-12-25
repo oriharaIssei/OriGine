@@ -33,6 +33,8 @@
 // system
 #include "system/ISystem.h"
 #include "system/SystemRunner.h"
+#include "system/transform/TransformHierarchy.h"
+#include "system/transform/TransformSystem.h"
 
 namespace OriGine {
 
@@ -55,6 +57,8 @@ void Scene::Initialize() {
     factory.BuildSceneByName(this, name_);
 
     systemRunner_->UpdateCategory<SystemCategory::Initialize>();
+    // 読み込んだ直後・Initialize が姿勢を書いた直後に描画されても古い行列にならないようにする
+    UpdateTransforms();
 }
 
 void Scene::InitializeECS() {
@@ -62,6 +66,12 @@ void Scene::InitializeECS() {
     entityRepository_->Initialize();
     componentRepository_ = ::std::make_unique<ComponentRepository>(chunkAllocator_);
     systemRunner_        = ::std::make_unique<SystemRunner>(this);
+    transformHierarchy_  = ::std::make_unique<TransformHierarchy>(*entityRepository_, *componentRepository_);
+    transformSystem_     = ::std::make_unique<TransformSystem>();
+}
+
+void Scene::UpdateTransforms() {
+    transformSystem_->Update(*entityRepository_, *componentRepository_, *transformHierarchy_);
 }
 
 void Scene::InitializeSceneView() {
@@ -116,7 +126,9 @@ void Scene::Update() {
     systemRunner_->UpdateCategory<SystemCategory::Input>();
     systemRunner_->UpdateCategory<SystemCategory::StateTransition>();
     systemRunner_->UpdateCategory<SystemCategory::Movement>();
+    UpdateTransforms(); // 衝突判定が移動後の行列を読む
     systemRunner_->UpdateCategory<SystemCategory::Collision>();
+    UpdateTransforms(); // 押し戻し後の最終位置を Effect と Render が読む
     systemRunner_->UpdateCategory<SystemCategory::Effect>();
 }
 
@@ -136,6 +148,9 @@ void Scene::Render() {
 
 void Scene::Finalize() {
     systemRunner_->AllUnregisterSystem(true);
+    // Repository を参照しているので先に捨てる
+    transformSystem_.reset();
+    transformHierarchy_.reset();
     entityRepository_->Finalize();
     // Archetype 内部の destruct_ は Finalize を呼ばない(移動と区別できないため)ので、捨てる前に1回だけ明示的に呼ぶ
     componentRepository_->FinalizeAllComponents();
@@ -178,6 +193,8 @@ void Scene::ExecuteDeleteEntities() {
         // 逆順にするとシステムやコンポーネントが解放済みのエンティティを指したままになる
         // コンポーネント を削除(Finalize してから Chunk から外す)。Component を1つも持たない Entity は Archetype に入っていない
         const EntityId entityId = entityRepository_->FindEntityId(entityID);
+        // 座標の子は消さずに親なしへ戻し、自分は深さの配列から外す
+        transformHierarchy_->Remove(entityRepository_->GetRef(entityId));
         if (const EntityRecord* record = entityRepository_->GetRecord(entityId); record && record->archetype_) {
             componentRepository_->RemoveEntityFromArchetype(*entityRepository_, entityId);
         }
@@ -194,8 +211,8 @@ void Scene::DispatchMeshForRaytracing() {
             return;
         }
 
-        // メッシュの行列に掛けるエンティティの Transform を取得
-        auto* entityTransform = componentRepository_->GetComponent<Transform>(*entityRepository_, owner);
+        // メッシュの行列に掛けるエンティティのワールド行列を取得
+        const Matrix* entityMatrix = componentRepository_->GetComponent<Matrix>(*entityRepository_, owner);
 
         auto& meshGroup = meshRenderer.GetMeshGroup();
         for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
@@ -213,7 +230,7 @@ void Scene::DispatchMeshForRaytracing() {
 
             entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
             auto& meshTransform = meshRenderer.GetTransformRef(meshIdx);
-            meshTransform.UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
+            meshTransform.UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
             entry.worldMat  = meshRenderer.GetTransform(meshIdx).worldMat;
             entry.isDynamic = MeshIsDynamic(this, owner, meshRenderer.GetMeshRaytracingType(meshIdx), true);
             meshForRaytracing_.push_back(entry);
@@ -227,8 +244,8 @@ void Scene::DispatchMeshForRaytracing() {
                 return;
             }
 
-            // メッシュの行列に掛けるエンティティの Transform を取得
-            auto* entityTransform = componentRepository_->GetComponent<Transform>(*entityRepository_, owner);
+            // メッシュの行列に掛けるエンティティのワールド行列を取得
+            const Matrix* entityMatrix = componentRepository_->GetComponent<Matrix>(*entityRepository_, owner);
 
             auto& meshGroup = meshRenderer.GetMeshGroup();
             for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
@@ -245,7 +262,7 @@ void Scene::DispatchMeshForRaytracing() {
 
                 entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
                 auto& meshTransform = meshRenderer.GetTransformBuff().openData_;
-                meshTransform.UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
+                meshTransform.UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
                 entry.worldMat   = meshTransform.worldMat;
                 entry.isDynamic  = MeshIsDynamic(this, owner, meshRenderer.GetMeshRaytracingType(meshIdx));
                 meshForRaytracing_.push_back(entry);
@@ -377,6 +394,19 @@ bool Scene::AddComponentById(ComponentTypeId _typeId, const EntityHandle& _handl
         LOG_ERROR("Entity with ID '{}' not found.", uuids::to_string(_handle.uuid));
         return false;
     }
+    if (_typeId == GetComponentTypeId<Parent>()) {
+        LOG_WARN("Scene::AddComponent: Parent は TransformHierarchy::SetParent で付ける");
+        return false;
+    }
+    // 姿勢の型はどれか1つを足せば4つそろえる(エディタの追加操作もここを通る)
+    if (const ComponentMask mask = GetComponentMask(_handle); PoseComponentMask().test(_typeId) && !mask.test(_typeId)) {
+        for (ComponentTypeId id = 0; id < kMaxComponentTypes; ++id) {
+            if (id != _typeId && PoseComponentMask().test(id) && !mask.test(id)
+                && !componentRepository_->AddComponentToEntityById(*entityRepository_, entityId, id)) {
+                return false;
+            }
+        }
+    }
     if (!componentRepository_->AddComponentToEntityById(*entityRepository_, entityId, _typeId)) {
         return false;
     }
@@ -395,6 +425,10 @@ bool Scene::AddComponentsByMask(const ComponentMask& _mask, const EntityHandle& 
     const EntityId entityId = entityRepository_->FindEntityId(_handle);
     if (entityId == kInvalidEntityID) {
         LOG_ERROR("Entity with ID '{}' not found.", uuids::to_string(_handle.uuid));
+        return false;
+    }
+    if (_mask.test(GetComponentTypeId<Parent>())) {
+        LOG_WARN("Scene::AddComponents: Parent は TransformHierarchy::SetParent で付ける");
         return false;
     }
     Archetype* archetype = componentRepository_->GetOrCreateArchetype(_mask);
@@ -432,6 +466,16 @@ bool Scene::RemoveComponentById(ComponentTypeId _typeId, const EntityHandle& _ha
     if (entityId == kInvalidEntityID) {
         LOG_ERROR("Entity with ID '{}' not found.", uuids::to_string(_handle.uuid));
         return false;
+    }
+    if (const ComponentMask mask = GetComponentMask(_handle); mask.test(_typeId)) {
+        if (_typeId == GetComponentTypeId<Parent>()) {
+            // 解除は見た目の位置を保つ(Parent も TransformHierarchy が外す)
+            transformHierarchy_->ClearParent(entityRepository_->GetRef(entityId));
+            return true;
+        }
+        if (PoseComponentMask().test(_typeId)) {
+            transformHierarchy_->Remove(entityRepository_->GetRef(entityId));
+        }
     }
     return componentRepository_->RemoveComponentFromEntityById(*entityRepository_, entityId, _typeId);
 }
