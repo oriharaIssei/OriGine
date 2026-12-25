@@ -8,6 +8,12 @@
 using namespace OriGine;
 
 void EmbeddedTransform::UpdateMatrix(const Matrix4x4* _parentWorld) {
+    // コライダーやメッシュの多くは持ち主からずらしていない。その場合は持ち主の行列そのものになるので計算を省く
+    if (scale == Vec3f(1.f, 1.f, 1.f) && translate == Vec3f(0.f, 0.f, 0.f)
+        && rotate[X] == 0.f && rotate[Y] == 0.f && rotate[Z] == 0.f && rotate[W] == 1.f) {
+        worldMat = _parentWorld ? *_parentWorld : MakeMatrix4x4::Identity();
+        return;
+    }
     // Transform::UpdateMatrix と同じ順序。長さが1からずれたクォータニオンは拡大縮小が混ざるので毎回正規化する
     rotate   = Quaternion::Normalize(rotate);
     worldMat = MakeMatrix4x4::Affine(scale, rotate, translate);

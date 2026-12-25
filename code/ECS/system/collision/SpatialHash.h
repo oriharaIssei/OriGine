@@ -133,6 +133,10 @@ private:
     // 平らな配列にしてセルで並べ替えれば、同じセルのものが連続し、容量も毎フレーム使い回せる
     std::vector<CellEntry> entries_;
     bool entriesSorted_ = true;
+
+    // SortEntries の作業領域(容量を使い回すためにメンバで持つ)
+    std::vector<uint32_t> cellOffsets_;
+    std::vector<CellEntry> sortBuffer_;
 };
 
 } // namespace OriGine

@@ -22,6 +22,7 @@
 #include "component/transform/TransformComponents.h"
 #include "scene/Scene.h"
 #include "scene/SceneSerializer.h"
+#include "system/collision/CollisionCheckPairFunc.h"
 #include "system/collision/CollisionCheckSystem.h"
 #include "system/collision/CollisionPushBackSystem.h"
 #include "system/movement/MoveSystemByRigidBody.h"
@@ -487,6 +488,88 @@ TestCaseResult RotatedBox_Hits() {
     return r;
 }
 
+/// <summary>
+/// 絞り込みを重ねた衝突判定が、全ペアを直接判定した結果と一致すること。
+/// 動かしながら数フレーム回し、相手ごとの状態(Enter / Stay / Exit)も前フレームとの差から確かめる
+/// </summary>
+TestCaseResult CollisionSystem_MatchesBruteForce() {
+    TestCaseResult r;
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<float> unit(-1.f, 1.f);
+    ChunkAllocator allocator(64);
+    Scene scene("brute", &allocator);
+    scene.InitializeECS();
+    const CollisionCategory category("TransformTest", 1u);
+
+    constexpr int kSpheres = 120;
+    constexpr int kCount   = 200; // 残りは OBB
+    std::vector<EntityHandle> handles;
+    for (int i = 0; i < kCount; ++i) {
+        const Quaternion rotate = Quaternion::Normalize(Quaternion(unit(rng), unit(rng), unit(rng), 1.5f));
+        const EntityHandle h    = MakePose(scene, Vec3f(unit(rng), unit(rng), unit(rng)) * 12.f, rotate);
+        if (i < kSpheres) {
+            scene.AddComponent<SphereCollider>(h);
+            scene.GetComponent<SphereCollider>(h)->SetLocalRadius(1.f + 0.5f * unit(rng));
+            scene.GetComponent<SphereCollider>(h)->SetCollisionCategory(category);
+        } else {
+            scene.AddComponent<OBBCollider>(h);
+            scene.GetComponent<OBBCollider>(h)->GetLocalShapePtr()->halfSize_ = {1.f + 0.9f * unit(rng), 1.f + 0.9f * unit(rng), 1.f + 0.9f * unit(rng)};
+            scene.GetComponent<OBBCollider>(h)->SetCollisionCategory(category);
+        }
+        handles.push_back(h);
+    }
+
+    CollisionCheckSystem system;
+    system.SetScene(&scene);
+    system.Initialize();
+    const auto stateOf = [&](int _a, int _b) {
+        const auto& map = _a < kSpheres ? scene.GetComponent<SphereCollider>(handles[_a])->GetCollisionStateMap()
+                                        : scene.GetComponent<OBBCollider>(handles[_a])->GetCollisionStateMap();
+        const auto itr  = map.find(handles[_b]);
+        return itr == map.end() ? CollisionState::None : itr->second;
+    };
+
+    int wrong = 0, enters = 0, stays = 0, exits = 0;
+    std::vector<char> previous(kCount * kCount, 0);
+    for (int frame = 0; frame < 6; ++frame) {
+        scene.UpdateTransforms();
+        system.Update();
+        for (int a = 0; a < kCount; ++a) {
+            for (int b = a + 1; b < kCount; ++b) {
+                bool hit = false;
+                if (b < kSpheres) {
+                    hit = CheckCollisionPair<>(&scene, handles[a], handles[b], scene.GetComponent<SphereCollider>(handles[a])->GetWorldShape(), scene.GetComponent<SphereCollider>(handles[b])->GetWorldShape(), nullptr, nullptr);
+                } else if (a < kSpheres) {
+                    hit = CheckCollisionPair<>(&scene, handles[a], handles[b], scene.GetComponent<SphereCollider>(handles[a])->GetWorldShape(), scene.GetComponent<OBBCollider>(handles[b])->GetWorldShape(), nullptr, nullptr);
+                } else {
+                    hit = CheckCollisionPair<>(&scene, handles[a], handles[b], scene.GetComponent<OBBCollider>(handles[a])->GetWorldShape(), scene.GetComponent<OBBCollider>(handles[b])->GetWorldShape(), nullptr, nullptr);
+                }
+                char& before = previous[a * kCount + b];
+                const CollisionState expected = hit ? (before ? CollisionState::Stay : CollisionState::Enter)
+                                                    : (before ? CollisionState::Exit : CollisionState::None);
+                enters += expected == CollisionState::Enter;
+                stays += expected == CollisionState::Stay;
+                exits += expected == CollisionState::Exit;
+                if (stateOf(a, b) != expected || stateOf(b, a) != expected) {
+                    ++wrong;
+                    if (wrong <= 20) {
+                        Check(r, false, std::format("frame {} pair ({}, {}): expected {} got {} / {}", frame, a, b,
+                            static_cast<int>(expected), static_cast<int>(stateOf(a, b)), static_cast<int>(stateOf(b, a))));
+                    }
+                }
+                before = hit;
+            }
+        }
+        for (const EntityHandle& h : handles) {
+            scene.GetComponent<Translate>(h)->value += Vec3f(unit(rng), unit(rng), unit(rng)) * 0.4f;
+        }
+    }
+    system.Finalize();
+    Check(r, wrong == 0, std::format("{} states differ from brute force", wrong));
+    Check(r, enters > 30 && stays > 30 && exits > 30, std::format("all states occurred (enter={} stay={} exit={})", enters, stays, exits));
+    return r;
+}
+
 /// <summary>親のいる Entity でも、速度と押し戻しがワールド基準で効くこと</summary>
 TestCaseResult ParentedPhysics_MovesInWorldSpace() {
     TestCaseResult r;
@@ -592,6 +675,7 @@ std::vector<TestCaseEntry> MakeTransformTestCases() {
         {"Parent_SaveLoad_And_Remap", Parent_SaveLoad_And_Remap},
         {"ParentedCollider_WorldShape", ParentedCollider_WorldShape},
         {"RotatedBox_Hits", RotatedBox_Hits},
+        {"CollisionSystem_MatchesBruteForce", CollisionSystem_MatchesBruteForce},
         {"ParentedPhysics_MovesInWorldSpace", ParentedPhysics_MovesInWorldSpace},
         {"SetParentKeepWorld_KeepsPose", SetParentKeepWorld_KeepsPose},
 #ifdef ORIGINE_EDITOR_ENABLED

@@ -102,6 +102,22 @@ protected:
     std::vector<EntityId> insertedIds_;
 
     /// <summary>
+    /// SpatialHash への登録順の添字 → 包含AABB(丸め誤差のぶん広げてある)。
+    /// 候補ペアの大半は離れているので、コライダーを触る前にこの詰まった配列だけで捨てる
+    /// </summary>
+    struct EntityBounds {
+        Vec3f minPoint{};
+        Vec3f maxPoint{};
+
+        bool Overlaps(const EntityBounds& _other) const {
+            return minPoint[X] <= _other.maxPoint[X] && _other.minPoint[X] <= maxPoint[X]
+                && minPoint[Y] <= _other.maxPoint[Y] && _other.minPoint[Y] <= maxPoint[Y]
+                && minPoint[Z] <= _other.maxPoint[Z] && _other.minPoint[Z] <= maxPoint[Z];
+        }
+    };
+    std::vector<EntityBounds> insertedBounds_;
+
+    /// <summary>
     /// EntityId 添字のコンポーネントポインタ表。毎フレーム作り直すが容量は保持する
     /// </summary>
     std::vector<EntityColliderRefs> colliderRefs_;

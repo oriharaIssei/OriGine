@@ -104,6 +104,7 @@ void CollisionCheckSystem::Update() {
     // SpatialHashをクリア
     spatialHash_.Clear();
     insertedIds_.clear();
+    insertedBounds_.clear();
     orderedIds_.clear();
 
     ComponentRepository* repo     = GetScene()->GetComponentRepositoryRef();
@@ -199,6 +200,10 @@ void CollisionCheckSystem::Update() {
         if (entityAABB.halfSize.lengthSq() > 0.0f) {
             spatialHash_.Insert(entities[id].GetHandle(), entityAABB);
             insertedIds_.push_back(id);
+            // 中心 ± 半径の丸めで、ぎりぎり触れているペアを捨てないための余白[m]
+            constexpr float kSlack = 0.001f;
+            const Vec3f slack(kSlack, kSlack, kSlack);
+            insertedBounds_.push_back({acc.minPoint - slack, acc.maxPoint + slack});
         }
     }
     }
@@ -215,6 +220,9 @@ void CollisionCheckSystem::Update() {
     {
     PROFILE_SCOPE("Collision.Narrow");
     for (const auto& [a, b] : collisionPairs_) {
+        if (!insertedBounds_[a].Overlaps(insertedBounds_[b])) {
+            continue;
+        }
         CheckEntityPair(insertedIds_[a], insertedIds_[b], spatialHash_.GetHandle(a), spatialHash_.GetHandle(b));
     }
     }

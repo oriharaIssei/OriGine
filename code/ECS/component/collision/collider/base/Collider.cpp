@@ -45,8 +45,11 @@ void ICollider::StartCollision() {
     // ワールド形状の再計算(旧: ここでCalculateWorldShape()を仮想呼び出ししていた)は、
     // 形状型を知らないICollider側では行えなくなったため、Collider<BoundsClass>::StartCollision()
     // がこの関数を呼んだ直後に自分でCalculateWorldShape()を呼ぶ形に変わった(Phase 3 3B)。
-    this->preCollisionStateMap_ = this->collisionStateMap_;
-    this->collisionStateMap_.clear();
+    // コピーせず入れ替えるのは、ほとんどのコライダーは誰にも当たっておらず、空の map のコピーだけで時間を使うため
+    this->preCollisionStateMap_.swap(this->collisionStateMap_);
+    if (!this->collisionStateMap_.empty()) {
+        this->collisionStateMap_.clear();
+    }
 }
 
 void ICollider::EndCollision() {

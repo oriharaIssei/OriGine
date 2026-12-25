@@ -57,13 +57,54 @@ void SpatialHash::Insert(const EntityHandle& _entity, const Bounds::AABB& _aabb)
 
 /// <summary>
 /// entries_ をセル順(x,y,z) → 登録順に並べる。
-/// 登録順まで比較に入れるのは、std::sort が不安定でも結果の並びを毎回同じにするため
+/// セルの番号は小さな整数に詰められるので、比較で並べ替えるよりセルごとの件数を数えて置く方が速い。
+/// entries_ は登録順に積まれていて、数えて置く方法は元の順を保つので、同じセルの中は登録順のままになる
 /// </summary>
 void SpatialHash::SortEntries() {
     if (entriesSorted_) {
         return;
     }
     PROFILE_SCOPE("Collision.Sort");
+    entriesSorted_ = true;
+    if (entries_.empty()) {
+        return;
+    }
+
+    // 登録のある範囲だけを格子とみなして番号を振る
+    CellKey lo = items_.front().minCell;
+    CellKey hi = items_.front().maxCell;
+    for (const Item& item : items_) {
+        lo = {(std::min)(lo.x, item.minCell.x), (std::min)(lo.y, item.minCell.y), (std::min)(lo.z, item.minCell.z)};
+        hi = {(std::max)(hi.x, item.maxCell.x), (std::max)(hi.y, item.maxCell.y), (std::max)(hi.z, item.maxCell.z)};
+    }
+    const int64_t sizeX = int64_t(hi.x) - lo.x + 1;
+    const int64_t sizeY = int64_t(hi.y) - lo.y + 1;
+    const int64_t sizeZ = int64_t(hi.z) - lo.z + 1;
+
+    // 格子が登録数に比べて広すぎる(遠くに1体だけ離れている等)と、数える表の初期化の方が重くなり、
+    // メモリも際限なく増える。そのときは比較ソートに任せる。先に各軸を見るのは積の桁あふれを避けるため
+    constexpr int64_t kMinCellLimit = 4096;
+    const int64_t cellLimit         = (std::max)(kMinCellLimit, int64_t(entries_.size()) * 16);
+    if (sizeX <= cellLimit && sizeY <= cellLimit && sizeX * sizeY <= cellLimit && sizeZ <= cellLimit && sizeX * sizeY * sizeZ <= cellLimit) {
+        const auto toIndex = [&](const CellKey& _cell) {
+            return static_cast<size_t>((int64_t(_cell.x - lo.x) * sizeY + (_cell.y - lo.y)) * sizeZ + (_cell.z - lo.z));
+        };
+        cellOffsets_.assign(static_cast<size_t>(sizeX * sizeY * sizeZ) + 1, 0);
+        for (const CellEntry& entry : entries_) {
+            ++cellOffsets_[toIndex(entry.cell) + 1];
+        }
+        for (size_t i = 1; i < cellOffsets_.size(); ++i) {
+            cellOffsets_[i] += cellOffsets_[i - 1];
+        }
+        sortBuffer_.resize(entries_.size());
+        for (const CellEntry& entry : entries_) {
+            sortBuffer_[cellOffsets_[toIndex(entry.cell)]++] = entry;
+        }
+        entries_.swap(sortBuffer_);
+        return;
+    }
+
+    // 登録順まで比較に入れるのは、std::sort が不安定でも結果の並びを毎回同じにするため
     std::sort(entries_.begin(), entries_.end(), [](const CellEntry& _l, const CellEntry& _r) {
         if (_l.cell.x != _r.cell.x) {
             return _l.cell.x < _r.cell.x;
@@ -76,7 +117,6 @@ void SpatialHash::SortEntries() {
         }
         return _l.item < _r.item;
     });
-    entriesSorted_ = true;
 }
 
 /// <summary>
