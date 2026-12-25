@@ -2,6 +2,7 @@
 // parent
 /// stl
 #include <vector>
+#include <xmmintrin.h>
 
 #include "system/QuerySystem.h"
 #include "component/physics/Rigidbody.h"
@@ -51,7 +52,7 @@ protected:
     /// <summary>
     /// Rigidbody を1フレーム進め、ワールド基準の移動量を返す(非アクティブなら 0)
     /// </summary>
-    Vec3f Advance(Rigidbody& _rigidbody) const;
+    __m128 Advance(Rigidbody& _rigidbody) const;
 
     // 1フレームの間は変わらない値。行ごとにシングルトンや名前を引かないよう Update の先頭で揃える
     float frameGravity_ = 0.f;
