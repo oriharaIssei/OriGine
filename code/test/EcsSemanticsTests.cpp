@@ -350,20 +350,20 @@ TestCaseResult MultipleComponentTypes_Independent() {
         t->value = Vec3f{10.0f, 20.0f, 30.0f};
     }
     if (rb) {
-        rb->SetPrePos(Vec3f{40.0f, 50.0f, 60.0f});
+        rb->SetVelocity(Vec3f{40.0f, 50.0f, 60.0f});
     }
 
     Translate* t2 = compRepo.GetComponent<Translate>(entityRepo, handle);
     Rigidbody* rb2 = compRepo.GetComponent<Rigidbody>(entityRepo, handle);
     bool independentOk = (t2 != nullptr) && (rb2 != nullptr)
                           && (t2->value == Vec3f{10.0f, 20.0f, 30.0f})
-                          && (rb2->GetPrePos() == Vec3f{40.0f, 50.0f, 60.0f});
+                          && (rb2->GetVelocity() == Vec3f{40.0f, 50.0f, 60.0f});
     result.passed &= independentOk;
     result.diagnosticLines.push_back(std::format(
-        "[{}] independent values: Translate.value matches={} Rigidbody.prePos matches={}",
+        "[{}] independent values: Translate.value matches={} Rigidbody.velocity matches={}",
         independentOk ? "ok  " : "FAIL",
         t2 && t2->value == Vec3f{10.0f, 20.0f, 30.0f},
-        rb2 && rb2->GetPrePos() == Vec3f{40.0f, 50.0f, 60.0f}));
+        rb2 && rb2->GetVelocity() == Vec3f{40.0f, 50.0f, 60.0f}));
 
     // Rigidbodyだけ消してもTransformは無事
     compRepo.RemoveComponentFromEntity<Rigidbody>(entityRepo, entityId);

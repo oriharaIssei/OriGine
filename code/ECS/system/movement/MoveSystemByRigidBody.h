@@ -1,5 +1,8 @@
 #pragma once
 // parent
+/// stl
+#include <vector>
+
 #include "system/QuerySystem.h"
 #include "component/physics/Rigidbody.h"
 #include "component/transform/TransformComponents.h"
@@ -16,7 +19,7 @@ namespace OriGine {
 /// Rigidbodyコンポーネントによる物理挙動（移動・加速度・速度）をTranslateに反映するシステム
 /// </summary>
 class ORIGINE_API MoveSystemByRigidBody
-    : public QuerySystem<MoveSystemByRigidBody, Translate, Rigidbody> {
+    : public ISystem {
 public:
     /// <summary>
     /// コンストラクタ
@@ -44,16 +47,15 @@ public:
     /// </summary>
     void Update() override;
 
-    /// <summary>
-    /// 1行分(Translate + Rigidbody)の物理移動を計算し、Translateを更新する(親なし用)
-    /// </summary>
-    void UpdateEntity(EntityId _id, Translate& _translate, Rigidbody& _rigidbody);
-
 protected:
     /// <summary>
     /// Rigidbody を1フレーム進め、ワールド基準の移動量を返す(非アクティブなら 0)
     /// </summary>
-    Vec3f Advance(const Translate& _translate, Rigidbody& _rigidbody);
+    Vec3f Advance(Rigidbody& _rigidbody) const;
+
+    // 1フレームの間は変わらない値。行ごとにシングルトンや名前を引かないよう Update の先頭で揃える
+    float frameGravity_ = 0.f;
+    std::vector<float> deltaTimes_; // [0] は通常、[n] は Rigidbody::GetLocalDeltaTimeNames()[n] のローカル時間
 
     /// <summary>
     /// 重力加速度の設定値

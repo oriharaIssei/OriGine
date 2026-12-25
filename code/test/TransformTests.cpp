@@ -656,6 +656,99 @@ TestCaseResult FastSphere_HitsWallItPassed() {
     return r;
 }
 
+/// <summary>最適化していない移動計算。MoveSystemByRigidBody が速くなってもこの結果と一致し続けること</summary>
+Vec3f ReferenceVelocity(const Rigidbody& _body, float _gravity, float _deltaTime) {
+    float ax = _body.GetAcceleration(X), ay = _body.GetAcceleration(Y), az = _body.GetAcceleration(Z);
+    if (_body.GetUseGravity()) {
+        ay -= (std::min)(_gravity * _body.GetMass(), _body.MaxFallSpeed());
+    }
+    float vx = _body.GetVelocity(X) + ax * _deltaTime;
+    float vy = _body.GetVelocity(Y) + ay * _deltaTime;
+    float vz = _body.GetVelocity(Z) + az * _deltaTime;
+    const float speedSq = vx * vx + vz * vz;
+    if (speedSq >= _body.GetMaxXZSpeed() * _body.GetMaxXZSpeed()) {
+        const float speed = std::sqrt(speedSq);
+        const float scale = speed > 0.f ? _body.GetMaxXZSpeed() / speed : _body.GetMaxXZSpeed();
+        vx *= scale;
+        vz *= scale;
+    }
+    if (vy * vy >= _body.MaxFallSpeed() * _body.MaxFallSpeed()) {
+        vy = vy > 0.f ? _body.MaxFallSpeed() : -_body.MaxFallSpeed();
+    }
+    return Vec3f(vx, vy, vz);
+}
+
+/// <summary>重力・速度制限・非アクティブ・ローカル時間を混ぜた全行が、素朴な計算と一致すること</summary>
+TestCaseResult Move_MatchesReference() {
+    TestCaseResult r;
+    DeltaTimer* timer           = Engine::GetInstance()->GetDeltaTimer();
+    float* gravity              = GlobalVariables::GetInstance()->AddValue<float>("Settings", "Physics", "Gravity");
+    const float previousGravity = *gravity;
+    const float previousDelta   = timer->GetDeltaTime();
+    constexpr float kDelta      = 0.05f;
+    constexpr float kSlow       = 0.25f;
+    *gravity                    = 9.8f;
+    timer->SetDeltaTime(kDelta);
+    timer->SetTimeScale("MoveReferenceTest", kSlow);
+
+    std::mt19937 rng(11);
+    std::uniform_real_distribution<float> unit(-1.f, 1.f);
+    ChunkAllocator allocator(64);
+    Scene scene("move", &allocator);
+    scene.InitializeECS();
+    std::vector<EntityHandle> handles;
+    std::vector<Rigidbody> bodies;
+    std::vector<Vec3f> positions;
+    for (int i = 0; i < 1203; ++i) { // Chunk を複数またぎ、行数が 4 の倍数にならない数
+        positions.push_back(Vec3f(unit(rng), unit(rng), unit(rng)) * 100.f);
+        handles.push_back(MakePose(scene, positions.back()));
+        scene.AddComponent<Rigidbody>(handles.back());
+        Rigidbody& body = *scene.GetComponent<Rigidbody>(handles.back());
+        body.SetVelocity(Vec3f(unit(rng), unit(rng), unit(rng)) * 20.f);
+        body.SetAcceleration(Vec3f(unit(rng), unit(rng), unit(rng)) * 30.f);
+        body.SetIsActive(i % 7 != 0);
+        body.SetUseGravity(i % 2 == 0);
+        body.SetMass(1.f + unit(rng) * 0.5f);
+        body.SetMaxXZSpeed(i % 3 == 0 ? 8.f : 100.f);
+        body.SetMaxFallSpeed(i % 5 == 0 ? 6.f : 1000.f);
+        body.SetLocalDeltaTime(i % 11 == 0, i % 11 == 0 ? "MoveReferenceTest" : "");
+        if (i % 13 == 0) { // 止まっていて上限も 0。長さ 0 の正規化を踏む
+            body.SetVelocity(Vec3f(0.f, 0.f, 0.f));
+            body.SetAcceleration(Vec3f(0.f, 0.f, 0.f));
+            body.SetMaxXZSpeed(0.f);
+        }
+        bodies.push_back(body);
+    }
+
+    MoveSystemByRigidBody move;
+    move.SetScene(&scene);
+    int wrong = 0, limited = 0;
+    for (int frame = 0; frame < 5; ++frame) {
+        move.Update();
+        for (size_t i = 0; i < handles.size(); ++i) {
+            if (bodies[i].IsActive()) {
+                const float deltaTime = bodies[i].IsUsingLocalDeltaTime() ? kDelta * kSlow : kDelta;
+                const Vec3f velocity  = ReferenceVelocity(bodies[i], *gravity, deltaTime);
+                limited += std::fabs(Vec2f(velocity[X], velocity[Z]).length() - 8.f) < 1e-3f;
+                bodies[i].SetVelocity(velocity);
+                bodies[i].SetRealVelocity(velocity * deltaTime);
+                positions[i] += velocity * deltaTime;
+            }
+            const Rigidbody& actual = *scene.GetComponent<Rigidbody>(handles[i]);
+            const bool same = Vec3f::Length(actual.GetVelocity() - bodies[i].GetVelocity()) < 1e-4f
+                              && Vec3f::Length(actual.GetRealVelocity() - bodies[i].GetRealVelocity()) < 1e-4f
+                              && Vec3f::Length(scene.GetComponent<Translate>(handles[i])->value - positions[i]) < 1e-3f;
+            wrong += !same;
+        }
+    }
+    *gravity = previousGravity;
+    timer->SetDeltaTime(previousDelta);
+    timer->SetTimeScale("MoveReferenceTest", 1.f);
+    Check(r, wrong == 0, std::format("{} rows differ from the reference", wrong));
+    Check(r, limited > 100, std::format("the speed limit was exercised ({} rows)", limited));
+    return r;
+}
+
 /// <summary>重力ありの落下が、毎フレーム同じ加速度で進むこと(重力が加速度に積み上がらない)</summary>
 TestCaseResult Gravity_IsConstantAcceleration() {
     TestCaseResult r;
@@ -748,6 +841,7 @@ std::vector<TestCaseEntry> MakeTransformTestCases() {
         {"CollisionSystem_MatchesBruteForce", CollisionSystem_MatchesBruteForce},
         {"ParentedPhysics_MovesInWorldSpace", ParentedPhysics_MovesInWorldSpace},
         {"FastSphere_HitsWallItPassed", FastSphere_HitsWallItPassed},
+        {"Move_MatchesReference", Move_MatchesReference},
         {"Gravity_IsConstantAcceleration", Gravity_IsConstantAcceleration},
         {"SetParentKeepWorld_KeepsPose", SetParentKeepWorld_KeepsPose},
 #ifdef ORIGINE_EDITOR_ENABLED

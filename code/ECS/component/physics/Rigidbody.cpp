@@ -1,5 +1,8 @@
 #include "Rigidbody.h"
 
+/// stl
+#include <algorithm>
+
 /// externals
 #ifdef ORIGINE_EDITOR_ENABLED
 #include "imgui/imgui.h"
@@ -10,7 +13,28 @@
 
 using namespace OriGine;
 
+namespace {
+std::deque<std::string>& LocalDeltaTimeNames() {
+    static std::deque<std::string> names{""};
+    return names;
+}
+} // namespace
+
 Rigidbody::Rigidbody() {}
+
+const std::deque<std::string>& Rigidbody::GetLocalDeltaTimeNames() {
+    return LocalDeltaTimeNames();
+}
+
+void Rigidbody::SetLocalDeltaTime(bool _isUsing, const std::string& _name) {
+    auto& names            = LocalDeltaTimeNames();
+    const auto itr         = std::find(names.begin(), names.end(), _name);
+    localDeltaTimeId_      = static_cast<uint32_t>(itr - names.begin());
+    isUsingLocalDeltaTime_ = _isUsing;
+    if (itr == names.end()) {
+        names.push_back(_name);
+    }
+}
 
 void Rigidbody::Initialize(Scene* /*_scene*/, const EntityHandle& /*_entity*/) {}
 
@@ -42,9 +66,13 @@ void Rigidbody::Edit(Scene* /*_scene*/, const EntityHandle& /*_entity*/, [[maybe
     CheckBoxCommand("isUsingLocalDeltaTime##" + _parentLabel, isUsingLocalDeltaTime_);
     std::string label = "localDeltaTimeName##" + _parentLabel;
     if (isUsingLocalDeltaTime_) {
-        ImGui::InputText(label.c_str(), &localDeltaTimeName_);
+        // 入力の途中の文字列まで名前の表に載せないよう、確定したときだけ反映する
+        std::string name = GetLocalDeltaTimeName();
+        if (ImGui::InputText(label.c_str(), &name, ImGuiInputTextFlags_EnterReturnsTrue)) {
+            SetLocalDeltaTime(true, name);
+        }
     } else {
-        localDeltaTimeName_ = "";
+        localDeltaTimeId_ = 0;
     }
 
 #endif // _DEBUG
@@ -81,7 +109,7 @@ void OriGine::to_json(nlohmann::json& _j, const Rigidbody& _comp) {
     _j["restitution"]  = _comp.restitution_;
 
     _j["isUsingLocalDeltaTime"] = _comp.isUsingLocalDeltaTime_;
-    _j["localDeltaTimeName"]    = _comp.localDeltaTimeName_;
+    _j["localDeltaTimeName"]    = _comp.GetLocalDeltaTimeName();
 }
 /// <summary>
 /// JSON から Rigidbody を復元する。フィールド追加前の旧セーブデータとの互換性のため、
@@ -110,6 +138,6 @@ void OriGine::from_json(const nlohmann::json& _j, Rigidbody& _comp) {
         _j.at("isUsingLocalDeltaTime").get_to(_comp.isUsingLocalDeltaTime_);
     }
     if (_j.contains("localDeltaTimeName")) {
-        _j.at("localDeltaTimeName").get_to(_comp.localDeltaTimeName_);
+        _comp.SetLocalDeltaTime(_comp.isUsingLocalDeltaTime_, _j.at("localDeltaTimeName").get<std::string>());
     }
 }
