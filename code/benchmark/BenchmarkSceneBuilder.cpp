@@ -29,6 +29,10 @@ constexpr int32_t kCollisionPriority = 0; // Collisionカテゴリ内の優先�
 // 大きすぎるとextentで意図した密度が数フレームで崩れてしまうため、小さく抑える。
 constexpr float kMaxInitialSpeed = 2.0f;
 
+// 未登録のカテゴリ(ビット 0)のままだと CanCollideWith が全ペアを弾き、形状どうしの判定が計測に入らない。
+// CollisionCategoryManager から取らないのは、設定ファイルのマスク編集でベンチの負荷が変わるのを避けるため
+constexpr uint32_t kBenchmarkCategoryBits = 1u;
+
 } // namespace
 
 void BuildBenchmarkScene(Scene* _scene, const BenchmarkConfig& _config) {
@@ -74,6 +78,7 @@ void BuildBenchmarkScene(Scene* _scene, const BenchmarkConfig& _config) {
         SphereCollider* sphere = _scene->GetComponent<SphereCollider>(handle);
         if (sphere) {
             sphere->SetLocalRadius(_config.radius);
+            sphere->SetCollisionCategory(CollisionCategory("Benchmark", kBenchmarkCategoryBits));
         }
     }
 
