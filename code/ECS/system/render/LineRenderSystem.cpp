@@ -71,10 +71,7 @@ void LineRenderSystem::DispatchRenderers() {
         Transform* entityTransform_ = GetComponent<Transform>(GetEntityRef(_id));
         for (int32_t i = 0; i < _renderer.GetMeshGroupSize(); ++i) {
             auto& transform = _renderer.GetTransformBuff();
-            if (transform->parent == nullptr) {
-                transform->parent = entityTransform_;
-            }
-            transform->UpdateMatrix();
+            transform->UpdateMatrix(entityTransform_ ? &entityTransform_->worldMat : nullptr);
             transform.ConvertToBuffer();
         }
         // BlendMode を 適応

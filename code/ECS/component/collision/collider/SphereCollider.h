@@ -35,7 +35,7 @@ public:
 
     // CalculateWorldShape()はここにはない。ローカル形状(shape_)とTransformから
     // ワールド空間のSphere(worldShape_)を計算する式自体はSphereCollider.cppの
-    // Bounds::CalculateWorldShape(const Sphere&, Sphere&, const Transform&)に移した
+    // Bounds::CalculateWorldShape(const Sphere&, Sphere&, const EmbeddedTransform&, const Quaternion*)に移した
     // (Collider<Bounds::Sphere>::CalculateWorldShape()が形状型で選んで呼ぶ。Phase 3 3B)。
 
     /// <summary>

@@ -38,7 +38,6 @@ const FieldDesc kFields[] = {
     { "rotate", "rotate", static_cast<uint32_t>(offsetof(OriGine::Transform, rotate)), static_cast<uint32_t>(sizeof(OriGine::Transform::rotate)), OriGine::kFieldTagOf<decltype(OriGine::Transform::rotate)>, 0, kInvalidEnumIndex, 0u },
     { "translate", "translate", static_cast<uint32_t>(offsetof(OriGine::Transform, translate)), static_cast<uint32_t>(sizeof(OriGine::Transform::translate)), OriGine::kFieldTagOf<decltype(OriGine::Transform::translate)>, 0, kInvalidEnumIndex, 0u },
     { "worldMat", "worldMat", static_cast<uint32_t>(offsetof(OriGine::Transform, worldMat)), static_cast<uint32_t>(sizeof(OriGine::Transform::worldMat)), OriGine::kFieldTagOf<decltype(OriGine::Transform::worldMat)>, kFieldFlagNoSave, kInvalidEnumIndex, 0u },
-    { "parent", "parent", static_cast<uint32_t>(offsetof(OriGine::Transform, parent)), static_cast<uint32_t>(sizeof(OriGine::Transform::parent)), OriGine::kFieldTagOf<decltype(OriGine::Transform::parent)>, kFieldFlagNoSave, kInvalidEnumIndex, 0u },
     // Transform2d
     { "scale", "scale", static_cast<uint32_t>(offsetof(OriGine::Transform2d, scale)), static_cast<uint32_t>(sizeof(OriGine::Transform2d::scale)), OriGine::kFieldTagOf<decltype(OriGine::Transform2d::scale)>, 0, kInvalidEnumIndex, 0u },
     { "rotate", "rotate", static_cast<uint32_t>(offsetof(OriGine::Transform2d, rotate)), static_cast<uint32_t>(sizeof(OriGine::Transform2d::rotate)), OriGine::kFieldTagOf<decltype(OriGine::Transform2d::rotate)>, 0, kInvalidEnumIndex, 0u },
@@ -122,7 +121,6 @@ static_assert(offsetof(OriGine::Transform, scale) == offsetof(OriGine::Transform
 static_assert(offsetof(OriGine::Transform, rotate) == offsetof(OriGine::Transform, rotate), "Transform::rotate offset self-check");
 static_assert(offsetof(OriGine::Transform, translate) == offsetof(OriGine::Transform, translate), "Transform::translate offset self-check");
 static_assert(offsetof(OriGine::Transform, worldMat) == offsetof(OriGine::Transform, worldMat), "Transform::worldMat offset self-check");
-static_assert(offsetof(OriGine::Transform, parent) == offsetof(OriGine::Transform, parent), "Transform::parent offset self-check");
 static_assert(offsetof(OriGine::Transform2d, scale) == offsetof(OriGine::Transform2d, scale), "Transform2d::scale offset self-check");
 static_assert(offsetof(OriGine::Transform2d, rotate) == offsetof(OriGine::Transform2d, rotate), "Transform2d::rotate offset self-check");
 static_assert(offsetof(OriGine::Transform2d, translate) == offsetof(OriGine::Transform2d, translate), "Transform2d::translate offset self-check");
@@ -199,22 +197,22 @@ static_assert(std::is_same_v<OriGine::FieldUnwrap<decltype(OriGine::ReflectionTe
 
 // コンポーネント用の TypeDesc 表(型IDを添字にしたコンポーネント表へ登録する対象)。
 TypeDesc g_componentTypes[] = {
-    { "Transform", 0u, 5u, static_cast<uint32_t>(sizeof(OriGine::Transform)), kInvalidComponentTypeId },
-    { "Transform2d", 5u, 5u, static_cast<uint32_t>(sizeof(OriGine::Transform2d)), kInvalidComponentTypeId },
-    { "CameraTransform", 10u, 9u, static_cast<uint32_t>(sizeof(OriGine::CameraTransform)), kInvalidComponentTypeId },
-    { "DirectionalLight", 19u, 5u, static_cast<uint32_t>(sizeof(OriGine::DirectionalLight)), kInvalidComponentTypeId },
-    { "PointLight", 24u, 8u, static_cast<uint32_t>(sizeof(OriGine::PointLight)), kInvalidComponentTypeId },
-    { "SpotLight", 32u, 11u, static_cast<uint32_t>(sizeof(OriGine::SpotLight)), kInvalidComponentTypeId },
-    { "TextComponent", 43u, 14u, static_cast<uint32_t>(sizeof(OriGine::TextComponent)), kInvalidComponentTypeId },
-    { "ReflectionTestNestedComponent", 60u, 3u, static_cast<uint32_t>(sizeof(OriGine::ReflectionTestNestedComponent)), kInvalidComponentTypeId },
+    { "Transform", 0u, 4u, static_cast<uint32_t>(sizeof(OriGine::Transform)), kInvalidComponentTypeId },
+    { "Transform2d", 4u, 5u, static_cast<uint32_t>(sizeof(OriGine::Transform2d)), kInvalidComponentTypeId },
+    { "CameraTransform", 9u, 9u, static_cast<uint32_t>(sizeof(OriGine::CameraTransform)), kInvalidComponentTypeId },
+    { "DirectionalLight", 18u, 5u, static_cast<uint32_t>(sizeof(OriGine::DirectionalLight)), kInvalidComponentTypeId },
+    { "PointLight", 23u, 8u, static_cast<uint32_t>(sizeof(OriGine::PointLight)), kInvalidComponentTypeId },
+    { "SpotLight", 31u, 11u, static_cast<uint32_t>(sizeof(OriGine::SpotLight)), kInvalidComponentTypeId },
+    { "TextComponent", 42u, 14u, static_cast<uint32_t>(sizeof(OriGine::TextComponent)), kInvalidComponentTypeId },
+    { "ReflectionTestNestedComponent", 59u, 3u, static_cast<uint32_t>(sizeof(OriGine::ReflectionTestNestedComponent)), kInvalidComponentTypeId },
 };
 
 // 入れ子構造体(ORIGINE_STRUCT())専用の TypeDesc 表。typeId_は常にkInvalidComponentTypeId
 // (コンポーネントではないため型IDを持たない)。ここでの並び順が
 // FieldDesc::nestedTypeIndex_(GetNestedTypeTable()への添字)の意味を決める。
 const TypeDesc g_structTypes[] = {
-    { "ReflectionTestParam", 57u, 2u, static_cast<uint32_t>(sizeof(OriGine::ReflectionTestParam)), kInvalidComponentTypeId },
-    { "ReflectionTestPlain", 59u, 1u, static_cast<uint32_t>(sizeof(OriGine::ReflectionTestPlain)), kInvalidComponentTypeId },
+    { "ReflectionTestParam", 56u, 2u, static_cast<uint32_t>(sizeof(OriGine::ReflectionTestParam)), kInvalidComponentTypeId },
+    { "ReflectionTestPlain", 58u, 1u, static_cast<uint32_t>(sizeof(OriGine::ReflectionTestPlain)), kInvalidComponentTypeId },
 };
 
 } // namespace

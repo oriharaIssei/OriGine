@@ -97,7 +97,7 @@ void SkyboxRenderer::Initialize(Scene* _scene, const EntityHandle& _hostEntity) 
         textureIndex_ = AssetSystem::GetInstance()->GetManager<TextureAsset>()->LoadAsset(filePath_);
     }
 
-    transformBuff_->Initialize(_scene, _hostEntity);
+    transformBuff_->UpdateMatrix();
     // Transform/Material用の定数バッファのGPUリソースを確保する
     transformBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
     materialBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);

@@ -59,8 +59,8 @@ Vec3f Emitter::GetInterpolatedOriginPos(int32_t _index, int32_t _total) const {
 
 void Emitter::UpdateWorldOriginPos() {
     preWorldOriginPos_ = worldOriginPos_;
-    if (parent_) {
-        worldOriginPos_ = parent_->GetWorldTranslate() + originPos_;
+    if (parentWorld_) {
+        worldOriginPos_ = Vec3f((*parentWorld_)[3]) + originPos_;
     } else {
         worldOriginPos_ = originPos_;
     }
@@ -71,8 +71,8 @@ void Emitter::PlayStart() {
     leftActiveTime_  = activeTime_;
     currentCoolTime_ = 0.f;
     // 初回は pre/current を同じ値に揃えてフレーム間補間を無効化
-    if (parent_) {
-        worldOriginPos_ = parent_->GetWorldTranslate() + originPos_;
+    if (parentWorld_) {
+        worldOriginPos_ = Vec3f((*parentWorld_)[3]) + originPos_;
     } else {
         worldOriginPos_ = originPos_;
     }
@@ -81,9 +81,10 @@ void Emitter::PlayStart() {
 
 void Emitter::ResolveParent(Scene* _scene) {
     if (_scene && parentHandle_.IsValid()) {
-        parent_ = _scene->GetComponent<Transform>(parentHandle_);
+        const Transform* parent = _scene->GetComponent<Transform>(parentHandle_);
+        parentWorld_            = parent ? &parent->worldMat : nullptr;
     } else {
-        parent_ = nullptr;
+        parentWorld_ = nullptr;
     }
 }
 

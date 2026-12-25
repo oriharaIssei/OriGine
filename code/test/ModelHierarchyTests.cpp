@@ -12,6 +12,7 @@
 #include "component/ComponentRegistry.h"
 #include "component/material/Material.h"
 #include "component/renderer/ModelMeshRenderer.h"
+#include "component/transform/EmbeddedTransform.h"
 #include "component/transform/Transform.h"
 #include "entity/EntityRepository.h"
 #include "scene/Scene.h"
@@ -375,6 +376,45 @@ TestCaseResult MeshHandle_KeyedByEntityHandle() {
     return r;
 }
 
+/// <summary>
+/// EmbeddedTransform の worldMat が「正規化した回転の Affine」と「それに親の行列を掛けた値」に一致すること
+/// </summary>
+TestCaseResult EmbeddedTransform_UpdateMatrix() {
+    TestCaseResult result;
+
+    const Vec3f scale(2.f, 3.f, 4.f);
+    const Quaternion rotate(0.f, 2.f, 0.f, 2.f); // わざと非正規
+    const Vec3f translate(1.f, 2.f, 3.f);
+    const Matrix4x4 local  = MakeMatrix4x4::Affine(scale, Quaternion::Normalize(rotate), translate);
+    const Matrix4x4 parent = MakeMatrix4x4::Affine(Vec3f(1.f, 2.f, 1.f), Quaternion::Normalize(Quaternion(1.f, 0.f, 0.f, 1.f)), Vec3f(10.f, 0.f, 0.f));
+
+    auto equals = [](const Matrix4x4& _a, const Matrix4x4& _b) {
+        for (int row = 0; row < 4; ++row) {
+            for (int col = 0; col < 4; ++col) {
+                if (std::abs(_a[row][col] - _b[row][col]) > 1e-5f) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    EmbeddedTransform transform;
+    transform.scale     = scale;
+    transform.rotate    = rotate;
+    transform.translate = translate;
+
+    transform.UpdateMatrix();
+    Check(result, equals(transform.worldMat, local), "no parent: worldMat == Affine(normalized rotate)");
+
+    transform.UpdateMatrix(&parent);
+    Matrix4x4 expected = local;
+    expected *= parent;
+    Check(result, equals(transform.worldMat, expected), "with parent: worldMat == Affine * parent");
+
+    return result;
+}
+
 } // namespace
 
 std::vector<TestCaseEntry> MakeModelHierarchyTestCases() {
@@ -384,6 +424,7 @@ std::vector<TestCaseEntry> MakeModelHierarchyTestCases() {
         {"ModelRenderer_ChildMaterial_SaveLoad", ModelRenderer_ChildMaterial_SaveLoad},
         {"LegacyJson_ConvertsToArraysAndChildren", LegacyJson_ConvertsToArraysAndChildren},
         {"MeshHandle_KeyedByEntityHandle", MeshHandle_KeyedByEntityHandle},
+        {"EmbeddedTransform_UpdateMatrix", EmbeddedTransform_UpdateMatrix},
     };
 }
 

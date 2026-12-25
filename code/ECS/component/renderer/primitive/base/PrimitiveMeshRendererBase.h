@@ -33,7 +33,7 @@ public:
     void LoadTexture(const std::string& _filePath);
 
 protected:
-    IConstantBuffer<Transform> transformBuff_; // 座標変換用定数バッファ
+    IConstantBuffer<EmbeddedTransform> transformBuff_; // 座標変換用定数バッファ
     int32_t materialIndex_ = -1; // 使用するマテリアルのインデックス
     SimpleConstantBuffer<Material> materialBuff_; // マテリアル用定数バッファ
 
@@ -46,10 +46,10 @@ protected:
     bool useInstancing_ = false;
 
 public:
-    Transform& GetTransform() {
+    EmbeddedTransform& GetTransform() {
         return transformBuff_.openData_;
     }
-    void SetTransform(const Transform& _transform) {
+    void SetTransform(const EmbeddedTransform& _transform) {
         transformBuff_.openData_ = _transform;
     }
     int32_t GetMaterialIndex() const {
@@ -59,10 +59,10 @@ public:
         materialIndex_ = _index;
     }
 
-    const IConstantBuffer<Transform>& GetTransformBuff() const {
+    const IConstantBuffer<EmbeddedTransform>& GetTransformBuff() const {
         return transformBuff_;
     }
-    IConstantBuffer<Transform>& GetTransformBuff() {
+    IConstantBuffer<EmbeddedTransform>& GetTransformBuff() {
         return transformBuff_;
     }
     const SimpleConstantBuffer<Material>& GetMaterialBuff() const {

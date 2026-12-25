@@ -66,7 +66,7 @@ std::shared_ptr<Model> ModelManager::Create(
     }
 
     for (auto& [name, data] : meshData->meshGroup) {
-        result->transforms_[&data] = Transform();
+        result->transforms_[&data] = EmbeddedTransform();
         result->transforms_[&data].UpdateMatrix();
     }
 

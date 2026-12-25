@@ -65,7 +65,7 @@ void SegmentCollider::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] cons
 /// ローカル形状(_local)とTransformの現在値から、ワールド空間のSegment(_world)を再計算する。
 /// Collider&lt;Bounds::Segment&gt;::CalculateWorldShape()から形状型で選ばれて呼ばれる(Phase 3 3B)。
 /// </summary>
-void Bounds::CalculateWorldShape(const Bounds::Segment& _local, Bounds::Segment& _world, const Transform& _transform) {
+void Bounds::CalculateWorldShape(const Bounds::Segment& _local, Bounds::Segment& _world, const EmbeddedTransform& _transform, const Quaternion* /*_parentRotate*/) {
     // start/endはどちらも位置なので、平行移動を含むワールド行列全体で変換する
     _world.start = _local.start * _transform.worldMat;
     _world.end   = _local.end * _transform.worldMat;

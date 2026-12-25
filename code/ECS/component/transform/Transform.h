@@ -37,7 +37,6 @@ public:
 
     void Initialize(Scene* _scene, const EntityHandle& _entity);
     void UpdateMatrix();
-    Quaternion CalculateWorldRotate() const;
     void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
 
     void Finalize() {};
@@ -48,9 +47,6 @@ public:
     Vec3f translate    = {0.0f, 0.0f, 0.0f};
     ORIGINE_FIELD(no_save); // 毎フレーム UpdateMatrix() で再計算されるため保存しない
     Matrix4x4 worldMat = MakeMatrix4x4::Identity();
-
-    ORIGINE_FIELD(no_save); // 実行時の生ポインタは永続化できない
-    Transform* parent = nullptr;
 
 public:
     Vec3f GetWorldTranslate() const { return worldMat[3]; }

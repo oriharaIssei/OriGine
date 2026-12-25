@@ -10,6 +10,7 @@
 /// ECS
 // component
 #include "component/collision/collider/base/CollisionCategory.h"
+#include "component/transform/EmbeddedTransform.h"
 #include "component/transform/Transform.h"
 
 /// math
@@ -54,12 +55,12 @@ struct Ray;
 /// ローカル形状とTransformの現在値から、ワールド空間の形状を再計算する(形状ごとのオーバーロード)。
 /// 計算式そのものは各コライダーの.cppにある(旧: 各コライダーのCalculateWorldShape()の中身そのまま)。
 /// </summary>
-void CalculateWorldShape(const Sphere& _local, Sphere& _world, const Transform& _transform);
-void CalculateWorldShape(const AABB& _local, AABB& _world, const Transform& _transform);
-void CalculateWorldShape(const OBB& _local, OBB& _world, const Transform& _transform);
-void CalculateWorldShape(const Capsule& _local, Capsule& _world, const Transform& _transform);
-void CalculateWorldShape(const Segment& _local, Segment& _world, const Transform& _transform);
-void CalculateWorldShape(const Ray& _local, Ray& _world, const Transform& _transform);
+void CalculateWorldShape(const Sphere& _local, Sphere& _world, const EmbeddedTransform& _transform, const Quaternion* _parentRotate);
+void CalculateWorldShape(const AABB& _local, AABB& _world, const EmbeddedTransform& _transform, const Quaternion* _parentRotate);
+void CalculateWorldShape(const OBB& _local, OBB& _world, const EmbeddedTransform& _transform, const Quaternion* _parentRotate);
+void CalculateWorldShape(const Capsule& _local, Capsule& _world, const EmbeddedTransform& _transform, const Quaternion* _parentRotate);
+void CalculateWorldShape(const Segment& _local, Segment& _world, const EmbeddedTransform& _transform, const Quaternion* _parentRotate);
+void CalculateWorldShape(const Ray& _local, Ray& _world, const EmbeddedTransform& _transform, const Quaternion* _parentRotate);
 } // namespace Bounds
 
 /// <summary>
@@ -106,7 +107,10 @@ protected:
 
     CollisionCategory collisionCategory_ = CollisionCategory(); // 所属する衝突カテゴリ
 
-    Transform transform_;
+    EmbeddedTransform transform_;
+    // 持ち主 Entity の Transform。Chunk 内の要素は移動するので、ワールド形状を計算する直前に毎回 SetParent し直すこと。
+    // 行列だけでなく Transform を持つのは、OBB / Ray の向きの合成に親の回転(クォータニオン)が要るため
+    const Transform* parent_ = nullptr;
     std::unordered_map<EntityHandle, CollisionState> collisionStateMap_; // 現フレームの相手ごとの衝突状態
     std::unordered_map<EntityHandle, CollisionState> preCollisionStateMap_; // 前フレームの相手ごとの衝突状態
 
@@ -114,8 +118,8 @@ public: // accessor
     bool IsActive() const { return isActive_; }
     void SetActive(bool _isActive) { isActive_ = _isActive; }
 
-    const Transform& GetTransform() const { return transform_; }
-    void SetParent(Transform* _parent) { transform_.parent = _parent; }
+    const EmbeddedTransform& GetTransform() const { return transform_; }
+    void SetParent(const Transform* _parent) { parent_ = _parent; }
 
     const CollisionCategory& GetCollisionCategory() const { return collisionCategory_; }
     void SetCollisionCategory(const CollisionCategory& _category) { collisionCategory_ = _category; }
@@ -166,8 +170,8 @@ public:
     /// 形状ごとの計算式はBounds::CalculateWorldShape(...)のオーバーロード(形状型で選ばれる)に委譲する。
     /// </summary>
     void CalculateWorldShape() {
-        transform_.UpdateMatrix();
-        Bounds::CalculateWorldShape(shape_, worldShape_, transform_);
+        transform_.UpdateMatrix(parent_ ? &parent_->worldMat : nullptr);
+        Bounds::CalculateWorldShape(shape_, worldShape_, transform_, parent_ ? &parent_->rotate : nullptr);
     }
 
 protected:

@@ -81,13 +81,13 @@ void OBBCollider::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const En
 /// ローカル形状(_local)とTransformの現在値から、ワールド空間のOBB(_world)を再計算する。
 /// Collider&lt;Bounds::OBB&gt;::CalculateWorldShape()から形状型で選ばれて呼ばれる(Phase 3 3B)。
 /// </summary>
-void OriGine::Bounds::CalculateWorldShape(const OriGine::Bounds::OBB& _local, OriGine::Bounds::OBB& _world, const Transform& _transform) {
+void OriGine::Bounds::CalculateWorldShape(const OriGine::Bounds::OBB& _local, OriGine::Bounds::OBB& _world, const EmbeddedTransform& _transform, const Quaternion* _parentRotate) {
     // 中心は平行移動を含むワールド行列全体で変換する
     _world.center_           = _local.center_ * _transform.worldMat;
     // ハーフサイズは向きを持たない「大きさ」なので、ワールドスケールのみを軸ごとに乗算する
     _world.halfSize_         = _local.halfSize_ * _transform.GetWorldScale();
     // ローカルの回転にワールド回転を合成してから、各軸ベクトルを再計算する
-    _world.orientations_.rot = _local.orientations_.rot * _transform.CalculateWorldRotate();
+    _world.orientations_.rot = _local.orientations_.rot * _transform.CalculateWorldRotate(_parentRotate);
     _world.orientations_.UpdateAxes();
 }
 

@@ -157,7 +157,8 @@ void ParticleRenderSystem::DispatchRenderers() {
 
         // 親が設定されていなければ Entity がもつTransformを設定する
         if (!_emitter.GetParent()) {
-            _emitter.SetParent(GetComponent<Transform>(GetEntityRef(_id)));
+            const Transform* parent = GetComponent<Transform>(GetEntityRef(_id));
+            _emitter.SetParent(parent ? &parent->worldMat : nullptr);
         }
 
         BlendMode blend    = _emitter.GetBlendMode();
@@ -242,7 +243,7 @@ void ParticleRenderSystem::RenderingBy(BlendMode _blend, bool /*_isCulling*/) {
 
         if (emitter->emitter_.GetParent()) {
             for (size_t i = 0; i < emitter->particles_.size(); i++) {
-                emitter->structuredTransform_.openData_[i].worldMat *= emitter->emitter_.GetParent()->worldMat;
+                emitter->structuredTransform_.openData_[i].worldMat *= *emitter->emitter_.GetParent();
             }
         }
 

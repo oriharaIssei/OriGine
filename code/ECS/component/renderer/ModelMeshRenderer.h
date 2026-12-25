@@ -95,7 +95,7 @@ public:
 private:
     std::vector<ModelSlot> models_; // 読み込むモデルの配列(型内配列。通常は1要素)
 
-    std::vector<IConstantBuffer<Transform>> meshTransformBuff_; // メッシュごとのTransform用定数バッファ
+    std::vector<IConstantBuffer<EmbeddedTransform>> meshTransformBuff_; // メッシュごとのTransform用定数バッファ
     // first = material handle, second = constantBuffer
     std::vector<std::pair<EntityHandle, SimpleConstantBuffer<Material>>> meshMaterialBuff_;
 
@@ -146,41 +146,31 @@ public:
     }
 
     //------------------------------ Transform ------------------------------//
-    const Transform& GetTransform(int32_t _meshIndex = 0) const {
+    const EmbeddedTransform& GetTransform(int32_t _meshIndex = 0) const {
         return meshTransformBuff_[_meshIndex].openData_;
     }
-    Transform& GetTransformRef(int32_t _meshIndex = 0) {
+    EmbeddedTransform& GetTransformRef(int32_t _meshIndex = 0) {
         return meshTransformBuff_[_meshIndex].openData_;
     }
 
-    const std::vector<IConstantBuffer<Transform>>& GetAllTransformBuff() const {
+    const std::vector<IConstantBuffer<EmbeddedTransform>>& GetAllTransformBuff() const {
         return meshTransformBuff_;
     }
-    std::vector<IConstantBuffer<Transform>>& GetAllTransformBuffRef() {
+    std::vector<IConstantBuffer<EmbeddedTransform>>& GetAllTransformBuffRef() {
         return meshTransformBuff_;
     }
 
-    const IConstantBuffer<Transform>& GetTransformBuff(int32_t _meshIndex = 0) const {
+    const IConstantBuffer<EmbeddedTransform>& GetTransformBuff(int32_t _meshIndex = 0) const {
         return meshTransformBuff_[_meshIndex];
     }
-    IConstantBuffer<Transform>& GetTransformBuff(int32_t _meshIndex = 0) {
+    IConstantBuffer<EmbeddedTransform>& GetTransformBuff(int32_t _meshIndex = 0) {
         return meshTransformBuff_[_meshIndex];
     }
-    void SetTransform(int32_t _meshIndex, const Transform& _transform) {
+    void SetTransform(int32_t _meshIndex, const EmbeddedTransform& _transform) {
         meshTransformBuff_[_meshIndex].openData_ = _transform;
     }
     void pushBackTransformBuff() {
         meshTransformBuff_.emplace_back();
-    }
-
-    /// <summary>
-    /// 親Transformを設定(すべてのメッシュに対して)
-    /// </summary>
-    /// <param name="_parent"></param>
-    void SetParentTransform(Transform* _parent) {
-        for (auto& transformBuff : meshTransformBuff_) {
-            transformBuff.openData_.parent = _parent;
-        }
     }
 
     //------------------------------ Material ------------------------------//

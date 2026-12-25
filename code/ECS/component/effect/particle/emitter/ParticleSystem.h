@@ -174,8 +174,8 @@ public:
 
     BlendMode GetBlendMode() const { return blendMode_; }
 
-    Transform* GetParent() const { return emitter_.GetParent(); }
-    void SetParent(Transform* _parent) { emitter_.SetParent(_parent); }
+    const Matrix4x4* GetParent() const { return emitter_.GetParent(); }
+    void SetParent(const Matrix4x4* _parentWorld) { emitter_.SetParent(_parentWorld); }
 
     const EntityHandle& GetParentHandle() const { return emitter_.GetParentHandle(); }
     void SetParentHandle(const EntityHandle& _handle) { emitter_.SetParentHandle(_handle); }

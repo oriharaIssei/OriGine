@@ -17,7 +17,7 @@
 #include "directX12/mesh/Mesh.h"
 // component
 #include "component/material/Material.h"
-#include "component/transform/Transform.h"
+#include "component/transform/EmbeddedTransform.h"
 
 // math
 #include "Matrix4x4.h"
@@ -46,7 +46,7 @@ struct ModelNode {
     std::string name;
 
     /// <summary>ノードのトランスフォーム</summary>
-    Transform transform;
+    EmbeddedTransform transform;
     /// <summary>親の影響を含まないローカル行列</summary>
     Matrix4x4 localMatrix;
     /// <summary>子ノードのリスト</summary>
@@ -63,7 +63,7 @@ struct Joint {
     int32_t index = -1;
 
     /// <summary>デフォルトのトランスフォーム</summary>
-    Transform transform;
+    EmbeddedTransform transform;
     /// <summary>ローカル行列</summary>
     Matrix4x4 localMatrix;
     /// <summary>モデル（スケルトン）空間での行列</summary>
@@ -236,7 +236,7 @@ struct Model {
     ModelMeshData* meshData_;
 
     /// <summary>各メッシュパーツに対応するトランスフォーム情報</summary>
-    std::map<TextureColorMesh*, Transform> transforms_;
+    std::map<TextureColorMesh*, EmbeddedTransform> transforms_;
 
     /// <summary>インスタンス固有のマテリアル・テクスチャデータのリスト</summary>
     using ModelMaterialData = std::vector<TexturedMaterial>;

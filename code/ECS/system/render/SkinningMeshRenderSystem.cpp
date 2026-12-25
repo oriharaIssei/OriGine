@@ -409,7 +409,7 @@ void SkinningMeshRenderSystem::RenderModelMesh(
     for (uint32_t index = boundMeshBegin; index < boundMeshBegin + boundMeshCount && index < meshGroup->size(); ++index) {
         auto& mesh = (*meshGroup)[index];
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex(index)).srv.GetGpuHandle();
-        IConstantBuffer<Transform>& meshTransform = _renderer->GetTransformBuff(index);
+        IConstantBuffer<EmbeddedTransform>& meshTransform = _renderer->GetTransformBuff(index);
         auto& materialBuff                        = _renderer->GetMaterialBuff(index);
         Material* material                        = nullptr;
 
@@ -420,13 +420,9 @@ void SkinningMeshRenderSystem::RenderModelMesh(
         _commandList->IASetIndexBuffer(&mesh.GetIBView());
 
         // ============================= Transformのセット ============================= //
-        // メッシュ単体のTransformにエンティティのTransformを親として繋ぎ、
-        // エンティティの位置・回転・スケールがメッシュ全体へ伝播するようにする(初回のみ設定)
-        if (meshTransform->parent == nullptr) {
-            meshTransform->parent = _entityTransform;
-        }
-
-        meshTransform->UpdateMatrix();
+        // メッシュ単体のTransformにエンティティのワールド行列を掛け、
+        // エンティティの位置・回転・スケールがメッシュ全体へ伝播するようにする
+        meshTransform->UpdateMatrix(_entityTransform ? &_entityTransform->worldMat : nullptr);
         meshTransform.ConvertToBuffer();
         meshTransform.SetForRootParameter(_commandList, transformBufferIndex_);
 

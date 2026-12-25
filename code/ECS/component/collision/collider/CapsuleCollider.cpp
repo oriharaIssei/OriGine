@@ -70,7 +70,7 @@ void CapsuleCollider::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] cons
 /// ローカル形状(_local)とTransformの現在値から、ワールド空間のCapsule(_world)を再計算する。
 /// Collider&lt;Bounds::Capsule&gt;::CalculateWorldShape()から形状型で選ばれて呼ばれる(Phase 3 3B)。
 /// </summary>
-void Bounds::CalculateWorldShape(const Bounds::Capsule& _local, Bounds::Capsule& _world, const Transform& _transform) {
+void Bounds::CalculateWorldShape(const Bounds::Capsule& _local, Bounds::Capsule& _world, const EmbeddedTransform& _transform, const Quaternion* /*_parentRotate*/) {
     // start/endは位置なので、平行移動を含むワールド行列全体で変換する
     _world.segment.start = _local.segment.start * _transform.worldMat;
     _world.segment.end   = _local.segment.end * _transform.worldMat;

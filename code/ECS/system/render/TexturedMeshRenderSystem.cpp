@@ -178,10 +178,7 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
             // 個別描画パス
             for (int32_t i = 0; i < static_cast<int32_t>(renderer.GetMeshGroup()->size()); ++i) {
                 auto& transform = renderer.GetTransformBuff(i);
-                if (transform->parent == nullptr) {
-                    transform->parent = entityTransform;
-                }
-                transform->UpdateMatrix();
+                transform->UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
                 transform.ConvertToBuffer();
             }
 
@@ -248,10 +245,7 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
 
         // 個別描画パス
         auto& transform = renderer.GetTransformBuff();
-        if (transform->parent == nullptr) {
-            transform->parent = entityTransform;
-        }
-        transform->UpdateMatrix();
+        transform->UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
         transform.ConvertToBuffer();
 
         BlendMode blendMode = renderer.GetCurrentBlend();
@@ -709,7 +703,7 @@ void TexturedMeshRenderSystem::StartRender() {
 void TexturedMeshRenderSystem::RenderingMesh(
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
     const TextureColorMesh& _mesh,
-    IConstantBuffer<Transform>& _transformBuff,
+    IConstantBuffer<EmbeddedTransform>& _transformBuff,
     IConstantBuffer<Material>& _materialBuff,
     D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const {
     // ============================= テクスチャの設定 ============================= //
@@ -723,7 +717,7 @@ void TexturedMeshRenderSystem::RenderingMesh(
     _commandList->IASetIndexBuffer(&_mesh.GetIBView());
 
     // ============================= Transformのセット ============================= //
-    _transformBuff->UpdateMatrix();
+    // worldMat は DispatchRenderers で親の行列込みで確定済み(ここで作り直すと親が落ちる)
     _transformBuff.ConvertToBuffer();
     _transformBuff.SetForRootParameter(_commandList, transformBufferIndex_);
 
@@ -742,7 +736,7 @@ void TexturedMeshRenderSystem::RenderingMesh(
 void TexturedMeshRenderSystem::RenderingMesh(
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
     const TextureColorMesh& _mesh,
-    IConstantBuffer<Transform>& _transformBuff,
+    IConstantBuffer<EmbeddedTransform>& _transformBuff,
     SimpleConstantBuffer<Material>& _materialBuff,
     D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const {
     // ============================= テクスチャの設定 ============================= //
@@ -756,7 +750,7 @@ void TexturedMeshRenderSystem::RenderingMesh(
     _commandList->IASetIndexBuffer(&_mesh.GetIBView());
 
     // ============================= Transformのセット ============================= //
-    _transformBuff->UpdateMatrix();
+    // worldMat は DispatchRenderers で親の行列込みで確定済み(ここで作り直すと親が落ちる)
     _transformBuff.ConvertToBuffer();
     _transformBuff.SetForRootParameter(_commandList, transformBufferIndex_);
 
@@ -778,7 +772,7 @@ void TexturedMeshRenderSystem::RenderModelMesh(Microsoft::WRL::ComPtr<ID3D12Grap
     auto& meshGroup = _renderer->GetMeshGroup();
     for (auto& mesh : *meshGroup) {
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle       = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex(index)).srv.GetGpuHandle();
-        const IConstantBuffer<Transform>& meshTransform = _renderer->GetTransformBuff(index);
+        const IConstantBuffer<EmbeddedTransform>& meshTransform = _renderer->GetTransformBuff(index);
         auto& materialBuff                              = _renderer->GetMaterialBuff(index);
         Material* material                              = nullptr;
 

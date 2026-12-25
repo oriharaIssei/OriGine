@@ -94,7 +94,7 @@ void SkyboxRender::RenderingBy(BlendMode _blendMode, bool /*_isCulling*/) {
         commandList->IASetIndexBuffer(&mesh.GetIBView());
 
         // ============================= Transformのセット ============================= //
-        IConstantBuffer<Transform>& meshTransform = renderer->GetTransformBuff();
+        IConstantBuffer<EmbeddedTransform>& meshTransform = renderer->GetTransformBuff();
         CameraTransform cameraTransform           = CameraManager::GetInstance()->GetTransform(GetScene());
 
         meshTransform->translate = cameraTransform.translate;

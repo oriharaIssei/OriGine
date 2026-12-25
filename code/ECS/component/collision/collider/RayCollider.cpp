@@ -46,12 +46,12 @@ void RayCollider::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const En
 /// ローカル形状(_local)とTransformの現在値から、ワールド空間のRay(_world)を再計算する。
 /// Collider&lt;Bounds::Ray&gt;::CalculateWorldShape()から形状型で選ばれて呼ばれる(Phase 3 3B)。
 /// </summary>
-void Bounds::CalculateWorldShape(const Bounds::Ray& _local, Bounds::Ray& _world, const Transform& _transform) {
+void Bounds::CalculateWorldShape(const Bounds::Ray& _local, Bounds::Ray& _world, const EmbeddedTransform& _transform, const Quaternion* _parentRotate) {
     // originは位置なのでワールド行列（平行移動含む）で変換する
     _world.origin    = _local.origin * _transform.worldMat;
     // directionは向きだけを持つベクトルなので、平行移動を含まない回転行列のみを適用する
     // （worldMatをそのまま使うと平行移動成分が乗ってしまい、向きの意味が壊れる）
-    _world.direction = (_local.direction * MakeMatrix4x4::RotateQuaternion(_transform.CalculateWorldRotate())).normalize();
+    _world.direction = (_local.direction * MakeMatrix4x4::RotateQuaternion(_transform.CalculateWorldRotate(_parentRotate))).normalize();
 }
 
 Bounds::AABB RayCollider::ToWorldAABB() const {

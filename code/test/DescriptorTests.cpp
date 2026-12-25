@@ -121,7 +121,7 @@ TestCaseResult DescriptorPerTypeConsistency() {
     TestCaseResult result;
     result.passed = true;
 
-    CheckType<Transform>("Transform", 5, result);
+    CheckType<Transform>("Transform", 4, result);
     CheckType<Transform2d>("Transform2d", 5, result);
     CheckType<CameraTransform>("CameraTransform", 9, result);
     CheckType<DirectionalLight>("DirectionalLight", 5, result);
@@ -471,7 +471,7 @@ void CheckFieldFlags(const TypeDesc* _desc, const char* _typeLabel, const char* 
 ///
 /// Matrix3x3/Matrix4x4 と Opaque(生ポインタ)は FieldStrategy 側で常に読み取り専用になるため、
 /// read_only フラグは立てていない(付けても実害は無いが、既に別経路で保証されているものに
-/// 冗長な注釈を重ねない、という判断)。worldMat/viewMat/projectionMat/parent がこれに当たる。
+/// 冗長な注釈を重ねない、という判断)。worldMat/viewMat/projectionMat(と Transform2d の parent)がこれに当たる。
 /// </summary>
 TestCaseResult FieldFlagClassification() {
     TestCaseResult result;
@@ -488,7 +488,7 @@ TestCaseResult FieldFlagClassification() {
 
     // no_saveのみ(read_onlyではない) = ユーザーが設定する値だが保存対象外(理由は各フィールドの
     // コメント参照)。canUseMainCamera はどのシステムからも書き込まれていない(grep で確認済み)。
-    // viewMat/projectionMat/worldMat/parent は Matrix/Opaque ストラテジー側で読み取り専用になる
+    // viewMat/projectionMat/worldMat/parent(Transform2d)は Matrix/Opaque ストラテジー側で読み取り専用になる
     // ため、read_only フラグ自体は立てない。
     const TypeDesc* cameraDesc = GetTypeDescriptor(GetComponentTypeId<CameraTransform>());
     CheckFieldFlags(cameraDesc, "CameraTransform", "canUseMainCamera", true, false, result);
@@ -497,7 +497,6 @@ TestCaseResult FieldFlagClassification() {
 
     const TypeDesc* transformDesc = GetTypeDescriptor(GetComponentTypeId<Transform>());
     CheckFieldFlags(transformDesc, "Transform", "worldMat", true, false, result);
-    CheckFieldFlags(transformDesc, "Transform", "parent", true, false, result);
 
     const TypeDesc* transform2dDesc = GetTypeDescriptor(GetComponentTypeId<Transform2d>());
     CheckFieldFlags(transform2dDesc, "Transform2d", "worldMat", true, false, result);

@@ -194,7 +194,7 @@ void Scene::DispatchMeshForRaytracing() {
             return;
         }
 
-        // エンティティの Transform を取得して parent にセット
+        // メッシュの行列に掛けるエンティティの Transform を取得
         auto* entityTransform = componentRepository_->GetComponent<Transform>(*entityRepository_, owner);
 
         auto& meshGroup = meshRenderer.GetMeshGroup();
@@ -213,10 +213,7 @@ void Scene::DispatchMeshForRaytracing() {
 
             entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
             auto& meshTransform = meshRenderer.GetTransformRef(meshIdx);
-            // 親 Transform は Chunk 内を指すポインタで、Entity の増減で移動しうる。以前は「null のときだけ設定」して
-            // 使い回していたが、古いポインタが残るのでフレームごとに引き直す(使う直前に代入するので、この間に Chunk は動かない)
-            meshTransform.parent = entityTransform;
-            meshTransform.UpdateMatrix();
+            meshTransform.UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
             entry.worldMat  = meshRenderer.GetTransform(meshIdx).worldMat;
             entry.isDynamic = MeshIsDynamic(this, owner, meshRenderer.GetMeshRaytracingType(meshIdx), true);
             meshForRaytracing_.push_back(entry);
@@ -230,7 +227,7 @@ void Scene::DispatchMeshForRaytracing() {
                 return;
             }
 
-            // エンティティの Transform を取得して parent にセット
+            // メッシュの行列に掛けるエンティティの Transform を取得
             auto* entityTransform = componentRepository_->GetComponent<Transform>(*entityRepository_, owner);
 
             auto& meshGroup = meshRenderer.GetMeshGroup();
@@ -248,8 +245,7 @@ void Scene::DispatchMeshForRaytracing() {
 
                 entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
                 auto& meshTransform = meshRenderer.GetTransformBuff().openData_;
-                meshTransform.parent = entityTransform; // 上と同じ理由で毎フレーム引き直す
-                meshTransform.UpdateMatrix();
+                meshTransform.UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
                 entry.worldMat   = meshTransform.worldMat;
                 entry.isDynamic  = MeshIsDynamic(this, owner, meshRenderer.GetMeshRaytracingType(meshIdx));
                 meshForRaytracing_.push_back(entry);

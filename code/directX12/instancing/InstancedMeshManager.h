@@ -20,7 +20,7 @@
 
 /// ECS
 #include "component/material/Material.h"
-#include "component/transform/Transform.h"
+#include "component/transform/EmbeddedTransform.h"
 #include "entity/EntityHandle.h"
 
 /// model
@@ -42,7 +42,7 @@ struct InstanceEntry {
     /// <summary>サブメッシュ毎のテクスチャ番号</summary>
     std::vector<size_t> textureIndices;
     /// <summary>サブメッシュ毎のローカル Transform（インスタンス固有。未設定時はグループのデフォルトを使用）</summary>
-    std::vector<Transform> localTransforms;
+    std::vector<EmbeddedTransform> localTransforms;
     /// <summary>サブメッシュ毎のカスタムテクスチャ GPU ハンドル（.ptr==0 で無効→textureIndices を使用）</summary>
     std::vector<D3D12_GPU_DESCRIPTOR_HANDLE> customTextureHandles;
     /// <summary>描画時のブレンドモード</summary>
@@ -77,10 +77,10 @@ struct InstancedModelGroup {
     /// <summary>サブメッシュ一覧（ModelNode 走査順）</summary>
     std::vector<TextureColorMesh*> submeshOrder;
     /// <summary>サブメッシュ毎のローカル Transform（ModelNode 由来）</summary>
-    std::vector<Transform> submeshLocalTransforms;
+    std::vector<EmbeddedTransform> submeshLocalTransforms;
 
     /// <summary>サブメッシュ毎の Transform StructuredBuffer（GPU用）</summary>
-    std::vector<IStructuredBuffer<Transform>> transformBuffers;
+    std::vector<IStructuredBuffer<EmbeddedTransform>> transformBuffers;
     /// <summary>サブメッシュ毎の Material StructuredBuffer（GPU用）</summary>
     std::vector<IStructuredBuffer<Material>> materialBuffers;
 

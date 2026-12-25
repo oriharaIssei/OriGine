@@ -17,6 +17,7 @@
 #include "directX12/ShaderManager.h"
 // component
 #include "component/material/Material.h"
+#include "component/transform/EmbeddedTransform.h"
 #include "component/transform/Transform.h"
 
 namespace OriGine {
@@ -93,7 +94,7 @@ public:
     void RenderingMesh(
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
         const TextureColorMesh& _mesh,
-        IConstantBuffer<Transform>& _transformBuff,
+        IConstantBuffer<EmbeddedTransform>& _transformBuff,
         IConstantBuffer<Material>& _materialBuff,
         D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const;
 
@@ -108,7 +109,7 @@ public:
     void RenderingMesh(
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
         const TextureColorMesh& _mesh,
-        IConstantBuffer<Transform>& _transformBuff,
+        IConstantBuffer<EmbeddedTransform>& _transformBuff,
         SimpleConstantBuffer<Material>& _materialBuff,
         D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const;
 

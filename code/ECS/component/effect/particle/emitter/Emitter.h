@@ -14,6 +14,7 @@
 
 /// math
 #include "math/Vector3.h"
+#include "Matrix4x4.h"
 
 namespace OriGine {
 
@@ -21,7 +22,6 @@ namespace OriGine {
 class ParticleSystem;
 class EmitterEditor;
 class Scene;
-struct Transform;
 
 /// <summary>
 /// 汎用スポーンコントローラ
@@ -87,20 +87,20 @@ public:
 
     /// <summary>
     /// worldOriginPos_ を更新する。毎スポーン前に呼ぶ。
-    /// parent_ がある場合はそのワールド座標 + originPos_（オフセット）で算出する。
+    /// parentWorld_ がある場合はそのワールド座標 + originPos_（オフセット）で算出する。
     /// </summary>
     void UpdateWorldOriginPos();
 
     // ── 親子関係 ──────────────────────────────────────────────
 
-    Transform* GetParent() const { return parent_; }
-    void SetParent(Transform* _parent) { parent_ = _parent; }
+    const Matrix4x4* GetParent() const { return parentWorld_; }
+    void SetParent(const Matrix4x4* _parentWorld) { parentWorld_ = _parentWorld; }
 
     const EntityHandle& GetParentHandle() const { return parentHandle_; }
     void SetParentHandle(const EntityHandle& _handle) { parentHandle_ = _handle; }
 
     /// <summary>
-    /// parentHandle_ から parent_ (キャッシュポインタ) を解決する。
+    /// parentHandle_ から parentWorld_ (キャッシュポインタ) を解決する。
     /// Initialize および Editor での設定変更後に呼ぶ。
     /// </summary>
     void ResolveParent(Scene* _scene);
@@ -146,9 +146,9 @@ private:
     std::shared_ptr<EmitterShape> spawnShape_;
 
     // originPos_ はワールド空間でのオフセット。
-    // worldOriginPos_ = parent_->GetWorldTranslate() + originPos_
+    // worldOriginPos_ = (*parentWorld_)[3] + originPos_
     EntityHandle parentHandle_; // シリアライズ・エディタ設定用
-    Transform* parent_ = nullptr; // ランタイムキャッシュ（ResolveParent で更新）
+    const Matrix4x4* parentWorld_ = nullptr; // ランタイムキャッシュ（ResolveParent で更新）
 };
 
 void to_json(nlohmann::json& _j, const Emitter& _ctrl);

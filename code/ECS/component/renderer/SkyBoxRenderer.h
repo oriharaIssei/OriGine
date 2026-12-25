@@ -61,7 +61,7 @@ public:
 
 private:
     std::string filePath_; // 読み込んだキューブマップテクスチャのファイルパス
-    IConstantBuffer<Transform> transformBuff_; // 座標変換用定数バッファ
+    IConstantBuffer<EmbeddedTransform> transformBuff_; // 座標変換用定数バッファ
     IConstantBuffer<SkyboxMaterial> materialBuff_; // 天空箱マテリアル用定数バッファ
 
     size_t textureIndex_ = 0; // 読み込んだテクスチャのインデックス
@@ -83,7 +83,7 @@ public:
     IConstantBuffer<SkyboxMaterial>& GetMaterialBuff() {
         return materialBuff_;
     }
-    IConstantBuffer<Transform>& GetTransformBuff() {
+    IConstantBuffer<EmbeddedTransform>& GetTransformBuff() {
         return transformBuff_;
     }
 };

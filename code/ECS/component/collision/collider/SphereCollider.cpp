@@ -70,7 +70,7 @@ void SphereCollider::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const
 /// (旧: SphereCollider::CalculateWorldShape()の中身そのまま。transform_.UpdateMatrix()の
 /// 呼び出しだけはCollider側に共通化したのでここには無い)。
 /// </summary>
-void OriGine::Bounds::CalculateWorldShape(const OriGine::Bounds::Sphere& _local, OriGine::Bounds::Sphere& _world, const Transform& _transform) {
+void OriGine::Bounds::CalculateWorldShape(const OriGine::Bounds::Sphere& _local, OriGine::Bounds::Sphere& _world, const EmbeddedTransform& _transform, const Quaternion* /*_parentRotate*/) {
     // 中心は平行移動を含むワールド行列全体で変換する
     _world.center_ = _local.center_ * _transform.worldMat;
     // 半径はスカラーなので行列を掛けられない。非一様スケールがかかっていても球の形を保てるよう、

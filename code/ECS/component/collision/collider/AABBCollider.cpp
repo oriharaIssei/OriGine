@@ -63,7 +63,7 @@ void AABBCollider::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const E
 /// ローカル形状(_local)とTransformの現在値から、ワールド空間のAABB(_world)を再計算する。
 /// Collider&lt;Bounds::AABB&gt;::CalculateWorldShape()から形状型で選ばれて呼ばれる(Phase 3 3B)。
 /// </summary>
-void Bounds::CalculateWorldShape(const Bounds::AABB& _local, Bounds::AABB& _world, const Transform& _transform) {
+void Bounds::CalculateWorldShape(const Bounds::AABB& _local, Bounds::AABB& _world, const EmbeddedTransform& _transform, const Quaternion* /*_parentRotate*/) {
     // 中心は平行移動を含むワールド行列全体で変換する。
     // ハーフサイズは向きを持たない「大きさ」なので回転は反映せず、ワールドスケールのみを軸ごとに乗算する
     // （回転まで反映すると軸並行を維持できなくなり、AABBとしての前提が崩れる）

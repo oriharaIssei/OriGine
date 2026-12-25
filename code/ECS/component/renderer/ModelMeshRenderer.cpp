@@ -416,7 +416,7 @@ void ModelMeshRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] co
 
             label = "Transform##" + _parentLabel;
             if (ImGui::TreeNode(label.c_str())) {
-                Transform& transform = meshTransformBuff_[i].openData_;
+                EmbeddedTransform& transform = meshTransformBuff_[i].openData_;
                 // Transform
                 transform.Edit(_scene, _handle, meshName);
                 // GUIでCPU側のTransformを編集した直後にGPU側の定数バッファへ反映する
@@ -524,7 +524,7 @@ void from_json(const nlohmann::json& _j, ModelMeshRenderer& _comp) {
     _comp.meshTransformBuff_.clear();
     auto& transformBufferData = _j.at("transformBufferDatas");
     for (auto& transformData : transformBufferData) {
-        IConstantBuffer<Transform> transformBuff;
+        IConstantBuffer<EmbeddedTransform> transformBuff;
         from_json(transformData, transformBuff.openData_);
         transformBuff.openData_.UpdateMatrix();
         _comp.meshTransformBuff_.emplace_back(std::move(transformBuff));

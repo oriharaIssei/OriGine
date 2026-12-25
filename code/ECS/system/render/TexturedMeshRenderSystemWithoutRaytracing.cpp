@@ -49,7 +49,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::Initialize() {
 /// レンダラー(ModelMeshRenderer / プリミティブ各種)を持つ全 Entity について、各レンダラーを
 /// カリング有無×ブレンドモードの2次元バケット(activeModelMeshRenderer_ / activePrimitiveMeshRenderer_)に
 /// 振り分けて溜める。同じPSOで描けるものをまとめておくことで、描画時(RenderingBy)のPSO切り替え回数を減らす。
-/// Transformの親設定と行列更新もここで済ませ、描画ループ内では定数バッファをバインドするだけで済むようにしている
+/// 所有Entityの行列を掛けた行列更新もここで済ませ、描画ループ内では定数バッファをバインドするだけで済むようにしている
 /// </summary>
 void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderers() {
     // レイトレに載せない(NoRaytracingTag)メッシュだけを描く。OverlayTag 付きは Overlay 側が描くので除く
@@ -87,15 +87,11 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
             ///==============================
             /// Transformの更新 (meshごと)
             ///==============================
-            // メッシュ単位のTransformを所有EntityのTransformにぶら下げ(親が未設定の場合のみ)、
+            // メッシュ単位のTransformに所有Entityのワールド行列を掛け、
             // 描画時にはこの結果(ConvertToBuffer済みのバッファ)をバインドするだけで済むようにする
             auto& transform = renderer.GetTransformBuff(i);
 
-            if (transform->parent == nullptr) {
-                transform->parent = entityTransform;
-            }
-
-            transform->UpdateMatrix();
+            transform->UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
             transform.ConvertToBuffer();
         }
 
@@ -124,14 +120,10 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
         ///==============================
         /// Transformの更新
         ///==============================
-        // 親が未設定の場合のみ所有EntityのTransformにぶら下げ、描画ループ内での更新を避ける
+        // 所有Entityのワールド行列をここで掛けておき、描画ループ内での更新を避ける
         auto& transform = renderer.GetTransformBuff();
 
-        if (transform->parent == nullptr) {
-            transform->parent = entityTransform;
-        }
-
-        transform->UpdateMatrix();
+        transform->UpdateMatrix(entityTransform ? &entityTransform->worldMat : nullptr);
         transform.ConvertToBuffer();
 
         // カリング有無×ブレンドモードのバケットに積む(ModelMeshRendererと同じ狙い)
@@ -524,7 +516,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::StartRender() {
 void TexturedMeshRenderSystemWithoutRaytracing::RenderingMesh(
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
     const TextureColorMesh& _mesh,
-    IConstantBuffer<Transform>& _transformBuff,
+    IConstantBuffer<EmbeddedTransform>& _transformBuff,
     IConstantBuffer<Material>& _materialBuff,
     D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const {
     // ============================= テクスチャの設定 ============================= //
@@ -538,7 +530,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderingMesh(
     _commandList->IASetIndexBuffer(&_mesh.GetIBView());
 
     // ============================= Transformのセット ============================= //
-    _transformBuff->UpdateMatrix();
+    // worldMat は DispatchRenderers で親の行列込みで確定済み(ここで作り直すと親が落ちる)
     _transformBuff.ConvertToBuffer();
     _transformBuff.SetForRootParameter(_commandList, transformBufferIndex_);
 
@@ -557,7 +549,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderingMesh(
 void TexturedMeshRenderSystemWithoutRaytracing::RenderingMesh(
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
     const TextureColorMesh& _mesh,
-    IConstantBuffer<Transform>& _transformBuff,
+    IConstantBuffer<EmbeddedTransform>& _transformBuff,
     SimpleConstantBuffer<Material>& _materialBuff,
     D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const {
     // ============================= テクスチャの設定 ============================= //
@@ -571,7 +563,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderingMesh(
     _commandList->IASetIndexBuffer(&_mesh.GetIBView());
 
     // ============================= Transformのセット ============================= //
-    _transformBuff->UpdateMatrix();
+    // worldMat は DispatchRenderers で親の行列込みで確定済み(ここで作り直すと親が落ちる)
     _transformBuff.ConvertToBuffer();
     _transformBuff.SetForRootParameter(_commandList, transformBufferIndex_);
 
@@ -593,7 +585,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderModelMesh(Microsoft::WRL::
     auto& meshGroup = _renderer->GetMeshGroup();
     for (auto& mesh : *meshGroup) {
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle       = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex(index)).srv.GetGpuHandle();
-        const IConstantBuffer<Transform>& meshTransform = _renderer->GetTransformBuff(index);
+        const IConstantBuffer<EmbeddedTransform>& meshTransform = _renderer->GetTransformBuff(index);
         auto& materialBuff                              = _renderer->GetMaterialBuff(index);
         Material* material                              = nullptr;
 

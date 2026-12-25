@@ -30,7 +30,7 @@ void CollectSubmeshes(
     ModelMeshData* _modelData,
     ModelNode* _node,
     std::vector<TextureColorMesh*>& _outSubmeshOrder,
-    std::vector<Transform>& _outLocalTransforms) {
+    std::vector<EmbeddedTransform>& _outLocalTransforms) {
 
     auto meshItr = _modelData->meshGroup.find(_node->name);
     if (meshItr != _modelData->meshGroup.end()) {
@@ -243,20 +243,19 @@ void InstancedMeshManager::UpdateBuffers(Scene* _scene) {
                 // エンティティの Transform を取得
                 Transform* entityTransform = _scene->GetComponent<Transform>(entry.owner);
                 if (!entityTransform) {
-                    Transform identity;
+                    EmbeddedTransform identity;
                     identity.UpdateMatrix();
                     transformBuffer.openData_.push_back(identity);
                     materialBuffer.openData_.emplace_back();
                 } else {
                     // インスタンス固有のローカル Transform を使用
-                    Transform combined;
+                    EmbeddedTransform combined;
                     if (j < entry.localTransforms.size()) {
                         combined = entry.localTransforms[j];
                     } else {
                         combined = group.submeshLocalTransforms[j];
                     }
-                    combined.parent = entityTransform;
-                    combined.UpdateMatrix();
+                    combined.UpdateMatrix(&entityTransform->worldMat);
                     transformBuffer.openData_.push_back(combined);
 
                     // マテリアル
@@ -420,7 +419,7 @@ ModelMeshData* InstancedMeshManager::GetOrCreatePrimitiveTemplate(
     _meshCreator(&mesh);
 
     // ルートノードの Transform はデフォルト（単位）
-    meshData->rootNode.transform = Transform();
+    meshData->rootNode.transform = EmbeddedTransform();
 
     auto* ptr = meshData.get();
     primitiveTemplates_.emplace(_typeName, std::move(meshData));

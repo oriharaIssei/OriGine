@@ -34,7 +34,7 @@ public:
     void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
 
     // CalculateWorldShape()はここにはない。計算式はOBBCollider.cppの
-    // Bounds::CalculateWorldShape(const OBB&, OBB&, const Transform&)に移した(Phase 3 3B)。
+    // Bounds::CalculateWorldShape(const OBB&, OBB&, const EmbeddedTransform&, const Quaternion*)に移した(Phase 3 3B)。
 
     /// <summary>
     /// ワールド空間のAABBを取得する
