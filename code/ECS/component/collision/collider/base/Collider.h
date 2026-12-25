@@ -130,11 +130,13 @@ public: // accessor
 
     // 衝突状態の操作
     /// <summary>
-    /// 相手エンティティとの衝突状態を更新する（前フレーム未衝突ならEnter、それ以外はStayにする）
+    /// 相手エンティティとの衝突状態を更新する（前フレームに離れていたならEnter、それ以外はStayにする）
     /// </summary>
     /// <param name="_otherHandle">相手エンティティのハンドル</param>
     void SetCollisionState(const EntityHandle& _otherHandle) {
-        if (this->preCollisionStateMap_[_otherHandle] == CollisionState::None) {
+        // Exit も「前フレームは離れていた」なので、すぐ当たり直したら Enter
+        const CollisionState previous = this->preCollisionStateMap_[_otherHandle];
+        if (previous == CollisionState::None || previous == CollisionState::Exit) {
             this->collisionStateMap_[_otherHandle] = CollisionState::Enter;
         } else {
             this->collisionStateMap_[_otherHandle] = CollisionState::Stay;
