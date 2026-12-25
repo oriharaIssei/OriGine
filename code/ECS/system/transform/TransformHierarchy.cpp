@@ -2,6 +2,7 @@
 
 /// stl
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 using namespace OriGine;
@@ -65,6 +66,31 @@ void TransformHierarchy::ClearParent(EntityRef _child) {
     componentRepository_.RemoveComponentFromEntity<Parent>(entityRepository_, _child.index_);
 }
 
+bool TransformHierarchy::SetParentKeepWorld(EntityRef _child, EntityRef _parent) {
+    const Matrix* childMatrix = componentRepository_.GetComponent<Matrix>(entityRepository_, _child);
+    if (!childMatrix) {
+        return false;
+    }
+    // SetParent は子を別の Chunk に移すことがあるので、値で控えてから呼ぶ
+    const Matrix4x4 world = childMatrix->value;
+    if (!SetParent(_child, _parent)) {
+        return false;
+    }
+    const Matrix* parentMatrix  = componentRepository_.GetComponent<Matrix>(entityRepository_, _parent);
+    const Vec3f worldScale      = Vec3f(Vec3f(world[0]).length(), Vec3f(world[1]).length(), Vec3f(world[2]).length());
+    const Vec3f parentScale     = parentMatrix->GetWorldScale();
+    constexpr float kMinScale   = 1e-4f;
+    if ((std::min)({worldScale[X], worldScale[Y], worldScale[Z], parentScale[X], parentScale[Y], parentScale[Z]}) < kMinScale) {
+        return true; // 逆行列か分解が壊れる。親子付けだけ行い、ローカル値はそのまま残す
+    }
+    const Matrix4x4 local = world * Matrix4x4::Inverse(parentMatrix->value);
+    local.decomposeMatrixToComponents(
+        componentRepository_.GetComponent<Scale>(entityRepository_, _child)->value,
+        componentRepository_.GetComponent<Rotate>(entityRepository_, _child)->value,
+        componentRepository_.GetComponent<Translate>(entityRepository_, _child)->value);
+    return true;
+}
+
 void TransformHierarchy::Remove(EntityRef _entity) {
     if (const Node* node = FindNode(_entity)) {
         // ClearParent は nodes_ を伸ばさないので node は有効なまま
@@ -101,6 +127,23 @@ const Quaternion* TransformHierarchy::GetWorldRotate(EntityRef _entity) const {
     }
     const Rotate* rotate = componentRepository_.GetComponent<Rotate>(entityRepository_, _entity);
     return rotate ? &rotate->value : nullptr;
+}
+
+Vec3f TransformHierarchy::ToParentSpace(EntityRef _child, const Vec3f& _worldDelta) const {
+    const EntityRef parent = GetParent(_child);
+    const Matrix* matrix   = parent.IsValid() ? componentRepository_.GetComponent<Matrix>(entityRepository_, parent) : nullptr;
+    if (!matrix) {
+        return _worldDelta;
+    }
+    // 移動量に平行移動は関係ないので 3x3 だけを逆に解く(クラメルの公式)
+    const Vec3f r0  = Vec3f(matrix->value[0]);
+    const Vec3f r1  = Vec3f(matrix->value[1]);
+    const Vec3f r2  = Vec3f(matrix->value[2]);
+    const float det = r0.dot(r1.cross(r2));
+    if (std::fabs(det) < 1e-12f) {
+        return Vec3f(0.f, 0.f, 0.f);
+    }
+    return Vec3f(_worldDelta.dot(r1.cross(r2)), _worldDelta.dot(r2.cross(r0)), _worldDelta.dot(r0.cross(r1))) / det;
 }
 
 void TransformHierarchy::SetWorldRotate(EntityRef _child, const Quaternion& _rotate) {

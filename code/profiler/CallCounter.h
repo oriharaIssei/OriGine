@@ -72,11 +72,12 @@ extern ORIGINE_API std::array<uint64_t, kMaxCounters> g_rawCounts;
 ///   名前解決を初回の1度だけで済ませ、ここには整数ハンドルしか渡ってこない前提にしている。
 /// </summary>
 /// <param name="_handle">Register()が返したハンドル。kInvalidHandleなら何もしない</param>
-inline void Increment(Handle _handle) {
+/// <param name="_count">増やす数。ループの回数が先に分かっているなら、ループ内で数えずまとめて足す</param>
+inline void Increment(Handle _handle, uint64_t _count = 1) {
     if (_handle < 0) {
         return;
     }
-    ++g_rawCounts[static_cast<size_t>(_handle)];
+    g_rawCounts[static_cast<size_t>(_handle)] += _count;
 }
 
 /// <summary>1フレーム分の呼び出し回数統計(GetLastFrameStatsが返す配列の要素)</summary>
@@ -114,6 +115,7 @@ ORIGINE_API size_t GetLastFrameStats(const FrameStat** _outStats);
 #if defined(_RELEASE) || defined(ORIGINE_DISABLE_CALL_COUNTERS)
 #define ORIGINE_CALL_COUNTER_ENABLED 0
 #define PROFILE_COUNT(_name) ((void)0)
+#define PROFILE_COUNT_ADD(_name, _count) ((void)0)
 #else
 #define ORIGINE_CALL_COUNTER_ENABLED 1
 
@@ -128,7 +130,10 @@ ORIGINE_API size_t GetLastFrameStats(const FrameStat** _outStats);
 /// 以降はハンドル経由の配列添字アクセスだけになる。
 /// 例: PROFILE_COUNT("ComponentRepository::AddComponentToEntity");
 /// </summary>
-#define PROFILE_COUNT(_name) \
+#define PROFILE_COUNT(_name) PROFILE_COUNT_ADD(_name, 1)
+
+/// <summary>現在行の計測点に _count をまとめて足す(要素数など、呼び出し回数以外の量を記録する用)</summary>
+#define PROFILE_COUNT_ADD(_name, _count) \
     static ::OriGine::CallCounter::Handle OriGine_CALLCOUNTER_CONCAT(origine_callCounter_, __LINE__) = ::OriGine::CallCounter::Register(_name); \
-    ::OriGine::CallCounter::Increment(OriGine_CALLCOUNTER_CONCAT(origine_callCounter_, __LINE__))
+    ::OriGine::CallCounter::Increment(OriGine_CALLCOUNTER_CONCAT(origine_callCounter_, __LINE__), (_count))
 #endif

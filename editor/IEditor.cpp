@@ -2,6 +2,9 @@
 
 #ifdef ORIGINE_EDITOR_ENABLED
 #include "EditorController.h"
+#include "component/ComponentInfoRegistry.h"
+#include "scene/Scene.h"
+#include "sceneEditor/SceneEditor.h"
 #include "imGuiManager/ImGuiManager.h"
 #include <imgui/imgui_internal.h>
 
@@ -173,6 +176,60 @@ void Editor::Menu::Finalize() {
         item->Finalize();
         item.reset();
     }
+}
+
+namespace {
+Scene* GetEditingScene() {
+    auto* window = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
+    return window ? window->GetCurrentScene() : nullptr;
+}
+} // namespace
+
+EditTarget::EditTarget(void* _target) : EditTarget(_target, GetEditingScene()) {}
+
+EditTarget::EditTarget(void* _target, Scene* _scene) : raw_(_target) {
+    if (!_target || !_scene) {
+        return;
+    }
+    // 全 Chunk を見るが、コマンドを作るとき(ユーザーの操作1回)だけなので十分軽い
+    const std::byte* address = static_cast<const std::byte*>(_target);
+    _scene->GetComponentRepositoryRef()->ForEachArchetype(ComponentMask{}, [&](Archetype& _archetype) {
+        for (Chunk* chunk : _archetype.chunks_) {
+            if (address < chunk->buffer_ || address >= chunk->buffer_ + kChunkSize) {
+                continue;
+            }
+            const size_t position = static_cast<size_t>(address - chunk->buffer_);
+            for (ComponentTypeId typeId = 0; typeId < kMaxComponentTypes; ++typeId) {
+                if (!_archetype.componentMask_.test(typeId)) {
+                    continue;
+                }
+                const size_t begin = _archetype.componentOffsets_[typeId];
+                const size_t size  = ComponentInfoRegistry::GetComponentInfo(typeId).size_;
+                if (position < begin || position >= begin + size * chunk->entityCount_) {
+                    continue;
+                }
+                const EntityId id = _archetype.GetEntityIds(chunk)[(position - begin) / size];
+                owner_            = _scene->GetEntityRepository()->GetEntities()[id].GetHandle();
+                typeId_           = typeId;
+                offset_           = (position - begin) % size;
+            }
+        }
+    });
+}
+
+void* EditTarget::Get() const {
+    return Get(GetEditingScene());
+}
+
+void* EditTarget::Get(Scene* _scene) const {
+    if (typeId_ == kInvalidComponentTypeId) {
+        return raw_;
+    }
+    if (!_scene || !_scene->GetEntity(owner_)) {
+        return nullptr;
+    }
+    void* component = _scene->GetComponentRaw(owner_, typeId_);
+    return component ? static_cast<std::byte*>(component) + offset_ : nullptr;
 }
 
 Vec2f ConvertMouseToGuiWindow(const Vec2f& _mousePos, const Vec2f& _guiWindowLT, const ImVec2& _guiWindowSize, const Vec2f& _originalResolution) {

@@ -19,6 +19,10 @@
 /// util
 #include "util/DiffValue.h"
 
+/// ECS
+#include "component/ComponentTypeId.h"
+#include "entity/EntityHandle.h"
+
 /// math
 #include <Vector2.h>
 
@@ -337,6 +341,33 @@ public:
 
 };
 
+namespace OriGine {
+class Scene;
+}
+
+/// <summary>
+/// コマンドの編集対象。Chunk 内の Component は、型の追加・削除や他の Entity の削除で動くので、
+/// 生ポインタを Undo まで持つと別の Entity を書き換える。Component の中を指すポインタは
+/// (Entity, 型, オフセット) で覚えて、使うたびに引き直す。
+/// それ以外(エディタの設定値や、Component が持つ vector の要素など)は生ポインタのまま扱う
+/// </summary>
+class ORIGINE_API EditTarget {
+public:
+    /// <summary>編集中のシーンの Component を指しているか調べて覚える</summary>
+    explicit EditTarget(void* _target);
+    EditTarget(void* _target, OriGine::Scene* _scene);
+
+    /// <returns>今のアドレス。Entity か Component がもう無ければ nullptr</returns>
+    void* Get() const;
+    void* Get(OriGine::Scene* _scene) const;
+
+private:
+    void* raw_ = nullptr;
+    OriGine::EntityHandle owner_;
+    OriGine::ComponentTypeId typeId_ = OriGine::kInvalidComponentTypeId; // 無効なら raw_ をそのまま使う
+    size_t offset_                   = 0;
+};
+
 OriGine::Vec2f ConvertMouseToGuiWindow(const OriGine::Vec2f& _mousePos, const OriGine::Vec2f& _guiWindowLT, const ImVec2& _guiWindowSize, const OriGine::Vec2f& _originalResolution);
 
 template <typename EditorWindowClass>
@@ -422,7 +453,7 @@ class SetterCommand
     : public IEditCommand {
 public:
     SetterCommand(T* _target, const T& _to, std::function<void(T*)> _funcOnAfterExecute = nullptr, bool _syncFuncOnAfter = true, std::function<void(T*)> _funcOnAfterUndo = nullptr)
-        : target(_target), to(_to), funcOnAfterExecute_(_funcOnAfterExecute) {
+        : funcOnAfterExecute_(_funcOnAfterExecute), target_(_target), to(_to) {
         if (_syncFuncOnAfter) {
             funcOnAfterUndoExecute_ = _funcOnAfterExecute;
         } else {
@@ -431,7 +462,7 @@ public:
         from = _target ? *_target : T(); // 初期値を設定
     }
     SetterCommand(T* _target, const T& _to, const T& _from, std::function<void(T*)> _funcOnAfterExecute = nullptr, bool _syncFuncOnAfter = true, std::function<void(T*)> _funcOnAfterUndo = nullptr)
-        : target(_target), to(_to), from(_from), funcOnAfterExecute_(_funcOnAfterExecute) {
+        : funcOnAfterExecute_(_funcOnAfterExecute), target_(_target), to(_to), from(_from) {
         if (_syncFuncOnAfter) {
             funcOnAfterUndoExecute_ = _funcOnAfterExecute;
         } else {
@@ -440,6 +471,7 @@ public:
     }
 
     void Execute() override {
+        T* target = static_cast<T*>(target_.Get());
         if (!target) {
             return;
         }
@@ -450,6 +482,7 @@ public:
         }
     }
     void Undo() override {
+        T* target = static_cast<T*>(target_.Get());
         if (!target) {
             return;
         }
@@ -462,7 +495,7 @@ public:
 private:
     std::function<void(T*)> funcOnAfterExecute_;
     std::function<void(T*)> funcOnAfterUndoExecute_;
-    T* target;
+    EditTarget target_;
     T to;
     T from;
 };

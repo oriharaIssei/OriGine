@@ -15,6 +15,7 @@
 #include "component/transform/TransformComponents.h"
 // shape
 #include "component/BuildComponentMask.h"
+#include "profiler/CallCounter.h"
 #include "component/collision/collider/AABBCollider.h"
 #include "component/collision/collider/CapsuleCollider.h"
 #include "component/collision/collider/OBBCollider.h"
@@ -198,6 +199,8 @@ void CollisionCheckSystem::Update() {
     // SpatialHashから衝突候補ペアを取得
     spatialHash_.GetAllPairsIndexed(collisionPairs_);
 
+    PROFILE_COUNT_ADD("Collision.CandidatePairs", collisionPairs_.size());
+
     // 衝突候補ペアのみ判定
     for (const auto& [a, b] : collisionPairs_) {
         CheckEntityPair(insertedIds_[a], insertedIds_[b], spatialHash_.GetHandle(a), spatialHash_.GetHandle(b));
@@ -264,6 +267,7 @@ void CollisionCheckSystem::CheckEntityPair(EntityId _aId, EntityId _bId, const E
                 if (CheckCollisionPair<>(currentScene, aEntity, bEntity, colliderA.GetWorldShape(), colliderB.GetWorldShape(), _aInfo, _bInfo)) {
                     colliderA.SetCollisionState(bEntity);
                     colliderB.SetCollisionState(aEntity);
+                    PROFILE_COUNT("Collision.Hits");
                 }
             }
         }

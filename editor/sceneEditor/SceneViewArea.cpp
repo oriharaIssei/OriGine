@@ -394,9 +394,14 @@ void SceneViewArea::ManageGizmoCommands2d(Entity* editEntity, Transform2d* trans
                 &transform2d->translate, transform2d->translate, vec2fPool.popValue(editEntity->GetUniqueID() + "Translate2d")));
 
             commandCombo->SetFuncOnAfterCommand(
-                [transform2d]() {
-                    if (transform2d)
-                        transform2d->UpdateMatrix();
+                // Undo までに Chunk 内で動きうるので、ポインタではなく Entity で覚える
+                [window = parentWindow_, handle = editEntity->GetHandle()]() {
+                    Scene* scene = window->GetCurrentScene();
+                    if (scene && scene->GetEntity(handle)) {
+                        if (Transform2d* target = scene->GetComponent<Transform2d>(handle)) {
+                            target->UpdateMatrix();
+                        }
+                    }
                 },
                 true);
 

@@ -4,6 +4,8 @@
 #include "component/collision/CollisionPushBackInfo.h"
 #include "component/physics/Rigidbody.h"
 #include "component/transform/TransformComponents.h"
+#include "scene/Scene.h"
+#include "system/transform/TransformHierarchy.h"
 
 #include "logger/Logger.h"
 
@@ -26,6 +28,9 @@ void CollisionPushBackSystem::Finalize() {}
 /// <param name="_pushBackInfo">対象のCollisionPushBackInfo</param>
 /// <param name="_translate">対象のTranslate</param>
 void CollisionPushBackSystem::UpdateEntity(EntityId _id, CollisionPushBackInfo& _pushBackInfo, Translate& _translate) {
+    if (_pushBackInfo.GetCollisionInfoMap().empty()) {
+        return;
+    }
     Vec3f pushBackSum = Vec3f(0.f, 0.f, 0.f);
 
     // PushBack処理
@@ -64,5 +69,6 @@ void CollisionPushBackSystem::UpdateEntity(EntityId _id, CollisionPushBackInfo& 
         }
     }
 
-    _translate.value += pushBackSum;
+    // 押し戻し量はワールド基準。親がいる行だけ親基準に直る
+    _translate.value += GetScene()->GetTransformHierarchy()->ToParentSpace(GetEntityRef(_id), pushBackSum);
 }

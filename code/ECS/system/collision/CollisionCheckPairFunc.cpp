@@ -271,7 +271,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const E
     // --- Sphere中心を OBBローカル座標 へ ---
     Vec3f localCenter = sphereCenter - obbCenter;
     auto invRot       = obb.orientations_.rot.Conjugation();
-    localCenter       = (MakeMatrix4x4::RotateQuaternion(invRot) * MakeMatrix4x4::Translate(localCenter))[3];
+    localCenter       = localCenter * MakeMatrix4x4::RotateQuaternion(invRot);
 
     // --- localAABB との判定 ---
     Vec3f aabbMin = -obbHalfSize;

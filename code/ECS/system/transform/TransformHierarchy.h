@@ -32,6 +32,12 @@ public:
     bool SetParent(EntityRef _child, EntityRef _parent);
 
     /// <summary>
+    /// SetParent の後、ローカルの S/R/T を今のワールド姿勢から計算し直して見た目の位置を保つ(エディタ用)。
+    /// _child と _parent の Matrix が計算済みであること。せん断とスケール 0 の親では近似できず、その場合の精度は ClearParent と同じ
+    /// </summary>
+    bool SetParentKeepWorld(EntityRef _child, EntityRef _parent);
+
+    /// <summary>
     /// 親なしに戻す。最後に計算したワールド行列を S/R/T に分解して書くので見た目の位置が残る。
     /// S/R/T ではせん断を表せないため、回転した子に非一様スケールの親が掛かっていた場合は近似になる
     /// </summary>
@@ -61,6 +67,12 @@ public:
     /// ポインタは SetParent と構造変更で無効になるので保持しない
     /// </summary>
     const Quaternion* GetWorldRotate(EntityRef _entity) const;
+    /// <summary>
+    /// ワールド基準の移動量を、_child の Translate に足せる親基準の移動量に直す。
+    /// 物理の移動量と押し戻し量はワールド基準だが、親のいる Entity の Translate は親基準のため。
+    /// 親の行列は直近の TransformSystem の値。親なしはそのまま、親のスケールが 0 なら動かしようがないので 0 を返す
+    /// </summary>
+    Vec3f ToParentSpace(EntityRef _child, const Vec3f& _worldDelta) const;
     /// <summary>TransformSystem 用</summary>
     void SetWorldRotate(EntityRef _child, const Quaternion& _rotate);
 

@@ -86,8 +86,8 @@ void OriGine::Bounds::CalculateWorldShape(const OriGine::Bounds::OBB& _local, Or
     _world.center_           = _local.center_ * _transform.worldMat;
     // ハーフサイズは向きを持たない「大きさ」なので、ワールドスケールのみを軸ごとに乗算する
     _world.halfSize_         = _local.halfSize_ * _transform.GetWorldScale();
-    // ローカルの回転にワールド回転を合成してから、各軸ベクトルを再計算する
-    _world.orientations_.rot = _local.orientations_.rot * _transform.CalculateWorldRotate(_parentRotate);
+    // クォータニオンは右側が先に掛かるので、形状のローカル回転を右に置く(行列の並びとは逆)
+    _world.orientations_.rot = _transform.CalculateWorldRotate(_parentRotate) * _local.orientations_.rot;
     _world.orientations_.UpdateAxes();
 }
 

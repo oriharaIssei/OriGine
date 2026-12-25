@@ -12,6 +12,7 @@
 
 /// ECS
 #include "component/IComponent.h"
+#include "component/transform/TransformComponents.h"
 #include "system/ISystem.h"
 #include "system/SystemCategory.h"
 
@@ -89,6 +90,29 @@ private:
     OriGine::EntityHandle entityHandle_ = OriGine::EntityHandle();
     bool oldValue_                      = false;
     bool newValue_                      = true;
+};
+
+/// <summary>
+/// 座標の親を付け替えるコマンド(見た目の位置は保つ)
+/// </summary>
+class ChangeParentCommand
+    : public IEditCommand {
+public:
+    /// <param name="_newParent">無効なハンドルなら親なしにする</param>
+    ChangeParentCommand(EntityInspectorArea* _inspectorArea, const OriGine::EntityHandle& _child, const OriGine::EntityHandle& _newParent);
+    ~ChangeParentCommand() override = default;
+    void Execute() override;
+    void Undo() override;
+
+private:
+    EntityInspectorArea* inspectorArea_ = nullptr;
+    OriGine::EntityHandle child_;
+    OriGine::EntityHandle newParent_;
+    OriGine::EntityHandle oldParent_;
+    // 行列からの分解では元の値に正確には戻らないので、Undo 用に変更前のローカル値を持つ
+    OriGine::Vec3f oldScale_;
+    OriGine::Quaternion oldRotate_;
+    OriGine::Vec3f oldTranslate_;
 };
 
 /// <summary>

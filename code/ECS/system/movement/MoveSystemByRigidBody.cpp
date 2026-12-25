@@ -8,6 +8,8 @@
 // component
 #include "component/physics/Rigidbody.h"
 #include "component/transform/TransformComponents.h"
+// system
+#include "system/transform/TransformHierarchy.h"
 
 #include "logger/Logger.h"
 
@@ -31,15 +33,36 @@ void MoveSystemByRigidBody::Initialize(){}
 void MoveSystemByRigidBody::Finalize(){}
 
 /// <summary>
+/// 親なし、親ありの順に全行を進める
+/// </summary>
+void MoveSystemByRigidBody::Update(){
+	using namespace QueryDetail;
+	ComponentRepository& repository = *GetComponentRepository();
+
+	ForEachRowFiltered<With<>, Without<Parent>, Translate, Rigidbody>(repository,[this](EntityId _id,Translate& _translate,Rigidbody& _rigidbody){
+		UpdateEntity(_id,_translate,_rigidbody);
+	});
+
+	const TransformHierarchy* hierarchy = GetScene()->GetTransformHierarchy();
+	ForEachRowFiltered<With<Parent>, Without<>, Translate, Rigidbody>(repository,[&](EntityId _id,Translate& _translate,Rigidbody& _rigidbody){
+		_translate.value += hierarchy->ToParentSpace(GetEntityRef(_id),Advance(_translate,_rigidbody));
+	});
+}
+
+/// <summary>
 /// 1行分の物理移動を計算し、Translateを更新する
 /// </summary>
 /// <param name="_id">対象のEntityId(未使用)</param>
 /// <param name="_translate">対象のTranslate</param>
 /// <param name="_rigidbody">対象のRigidbody</param>
 void MoveSystemByRigidBody::UpdateEntity(EntityId, Translate& _translate, Rigidbody& _rigidbody){
+	_translate.value += Advance(_translate,_rigidbody);
+}
+
+Vec3f MoveSystemByRigidBody::Advance(const Translate& _translate, Rigidbody& _rigidbody){
 	// 非アクティブは動かさない(Archetype 化前と同じ挙動)
 	if(!_rigidbody.IsActive()){
-		return;
+		return Vec3f(0.f, 0.f, 0.f);
 	}
 
 	// Rigidbody ごとにローカル時間を選べるので、dt は行ごとに決める
@@ -77,10 +100,9 @@ void MoveSystemByRigidBody::UpdateEntity(EntityId, Translate& _translate, Rigidb
 
 	_rigidbody.SetVelocity(velocity);
 
-	/// --------------------------------------- 位置の更新 --------------------------------------- ///
+	/// --------------------------------------- 移動量の確定 --------------------------------------- ///
 	_rigidbody.SetPrePos(_translate.value);
 	Vec3f realVelo = velocity * deltaTime;
-	_translate.value += realVelo;
-
 	_rigidbody.SetRealVelocity(realVelo);
+	return realVelo;
 }

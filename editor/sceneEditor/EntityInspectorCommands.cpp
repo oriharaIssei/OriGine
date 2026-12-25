@@ -14,6 +14,7 @@
 
 /// ECS
 #include "system/SystemRunner.h"
+#include "system/transform/TransformHierarchy.h"
 
 /// editor
 #include "editor/EditorController.h"
@@ -21,6 +22,55 @@
 #include "editor/sceneEditor/SceneEditor.h"
 
 using namespace OriGine;
+
+// ==========================================
+// ChangeParentCommand
+// ==========================================
+
+ChangeParentCommand::ChangeParentCommand(EntityInspectorArea* _inspectorArea,const EntityHandle& _child,const EntityHandle& _newParent)
+	: inspectorArea_(_inspectorArea),child_(_child),newParent_(_newParent){
+	Scene* scene = inspectorArea_->GetParentWindow()->GetCurrentScene();
+	if(!scene || !scene->GetEntity(child_)){
+		return;
+	}
+	const EntityRepository* entities = scene->GetEntityRepository();
+	const EntityRef parent = scene->GetTransformHierarchy()->GetParent(entities->GetRef(child_));
+	if(parent.IsValid()){
+		oldParent_ = entities->GetEntities()[parent.index_].GetHandle();
+	}
+	if(const Scale* scale = scene->GetComponent<Scale>(child_)){ oldScale_ = scale->value; }
+	if(const Rotate* rotate = scene->GetComponent<Rotate>(child_)){ oldRotate_ = rotate->value; }
+	if(const Translate* translate = scene->GetComponent<Translate>(child_)){ oldTranslate_ = translate->value; }
+}
+
+void ChangeParentCommand::Execute(){
+	Scene* scene = inspectorArea_->GetParentWindow()->GetCurrentScene();
+	if(!scene || !scene->GetEntity(child_)){
+		return;
+	}
+	const EntityRepository* entities = scene->GetEntityRepository();
+	if(!newParent_.IsValid()){
+		scene->GetTransformHierarchyRef()->ClearParent(entities->GetRef(child_));
+	} else if(!scene->GetTransformHierarchyRef()->SetParentKeepWorld(entities->GetRef(child_),entities->GetRef(newParent_))){
+		LOG_WARN("ChangeParentCommand: '{}' can not be the parent of '{}'.",uuids::to_string(newParent_.uuid),uuids::to_string(child_.uuid));
+	}
+}
+
+void ChangeParentCommand::Undo(){
+	Scene* scene = inspectorArea_->GetParentWindow()->GetCurrentScene();
+	if(!scene || !scene->GetEntity(child_)){
+		return;
+	}
+	const EntityRepository* entities = scene->GetEntityRepository();
+	if(oldParent_.IsValid()){
+		scene->GetTransformHierarchyRef()->SetParent(entities->GetRef(child_),entities->GetRef(oldParent_));
+	} else{
+		scene->GetTransformHierarchyRef()->ClearParent(entities->GetRef(child_));
+	}
+	if(Scale* scale = scene->GetComponent<Scale>(child_)){ scale->value = oldScale_; }
+	if(Rotate* rotate = scene->GetComponent<Rotate>(child_)){ rotate->value = oldRotate_; }
+	if(Translate* translate = scene->GetComponent<Translate>(child_)){ translate->value = oldTranslate_; }
+}
 
 // ==========================================
 // ChangeEditEntityCommand

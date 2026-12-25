@@ -13,7 +13,9 @@
 #include "scene/SceneJsonRegistry.h"
 
 /// ECS
+#include "component/transform/TransformComponents.h"
 #include "system/SystemRunner.h"
+#include "system/transform/TransformHierarchy.h"
 
 // scene
 #include "scene/SceneManager.h"
@@ -107,6 +109,42 @@ void EntityInformationRegion::DrawGui() {
     if (::ImGui::Checkbox("Should Save", &ShouldSave)) {
         auto command = ::std::make_unique<ChangeEntityShouldSaveCommand>(parentArea_, editEntityHandle, !ShouldSave /*変更前に戻す*/);
         OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
+    }
+
+    // 座標の親。姿勢を持つ Entity 同士でだけ選べる
+    const EntityRepository* entities    = currentScene->GetEntityRepository();
+    const TransformHierarchy* hierarchy = currentScene->GetTransformHierarchy();
+    const EntityRef editRef             = entities->GetRef(editEntityHandle);
+    if (hierarchy->HasPose(editRef)) {
+        const EntityRef parent       = hierarchy->GetParent(editRef);
+        const ::std::string preview  = parent.IsValid() ? entities->GetEntities()[parent.index_].GetUniqueID() : "(none)";
+        const ::std::string comboTag = "Parent##" + handleStr;
+        if (::ImGui::BeginCombo(comboTag.c_str(), preview.c_str())) {
+            // 走査中は Chunk を動かせないが、コマンドは積まれるだけで実行は後なので問題ない
+            const auto select = [&](const EntityHandle& _newParent) {
+                OriGine::EditorController::GetInstance()->PushCommand(::std::make_unique<ChangeParentCommand>(parentArea_, editEntityHandle, _newParent));
+            };
+            if (::ImGui::Selectable("(none)", !parent.IsValid()) && parent.IsValid()) {
+                select(EntityHandle());
+            }
+            currentScene->ForEachComponent<Matrix>([&](const EntityHandle& _handle, Matrix&) {
+                const EntityRef candidate = entities->GetRef(_handle);
+                if (!hierarchy->HasPose(candidate)) {
+                    return;
+                }
+                // 自分と自分の子孫を親にすると循環するので、候補に出さない
+                for (EntityRef ancestor = candidate; ancestor.IsValid(); ancestor = hierarchy->GetParent(ancestor)) {
+                    if (ancestor == editRef) {
+                        return;
+                    }
+                }
+                const bool selected = candidate == parent;
+                if (::ImGui::Selectable(entities->GetEntities()[candidate.index_].GetUniqueID().c_str(), selected) && !selected) {
+                    select(_handle);
+                }
+            });
+            ::ImGui::EndCombo();
+        }
     }
 }
 void EntityInformationRegion::Finalize() {}

@@ -39,12 +39,22 @@ public:
     void Finalize() override;
 
     /// <summary>
-    /// 1行分(Translate + Rigidbody)の物理移動を計算し、Translateを更新する。
-    /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。
+    /// 親なしと親ありを Archetype 単位で分けて走査する。
+    /// 移動量を親基準に直す処理は親ありにしか要らず、行ごとの分岐を親なしの走査に入れないため
+    /// </summary>
+    void Update() override;
+
+    /// <summary>
+    /// 1行分(Translate + Rigidbody)の物理移動を計算し、Translateを更新する(親なし用)
     /// </summary>
     void UpdateEntity(EntityId _id, Translate& _translate, Rigidbody& _rigidbody);
 
 protected:
+    /// <summary>
+    /// Rigidbody を1フレーム進め、ワールド基準の移動量を返す(非アクティブなら 0)
+    /// </summary>
+    Vec3f Advance(const Translate& _translate, Rigidbody& _rigidbody);
+
     /// <summary>
     /// 重力加速度の設定値
     /// </summary>

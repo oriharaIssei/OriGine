@@ -11,14 +11,25 @@
 /// externals
 #include <nlohmann/json.hpp>
 
+#include "Engine.h"
+
 /// ECS
 #include "chunk/ChunkAllocator.h"
+#include "component/collision/CollisionPushBackInfo.h"
 #include "component/collision/collider/OBBCollider.h"
+#include "component/collision/collider/SphereCollider.h"
+#include "component/physics/Rigidbody.h"
 #include "component/transform/TransformComponents.h"
 #include "scene/Scene.h"
 #include "scene/SceneSerializer.h"
 #include "system/collision/CollisionCheckSystem.h"
+#include "system/collision/CollisionPushBackSystem.h"
+#include "system/movement/MoveSystemByRigidBody.h"
 #include "system/transform/TransformHierarchy.h"
+
+#ifdef ORIGINE_EDITOR_ENABLED
+#include "editor/IEditor.h"
+#endif
 
 using namespace OriGine;
 
@@ -404,7 +415,6 @@ TestCaseResult ParentedCollider_WorldShape() {
     const Quaternion expected = Quaternion::Normalize(Quaternion::Normalize(yaw) * pitch);
     Check(r, Near(world.center_, Vec3f(1.f, 0.f, 0.f) * World(scene, child)), "center uses the owner's world matrix");
     Check(r, Near(world.halfSize_, Vec3f(2.f, 4.f, 6.f)), "half size uses the world scale");
-    // 軸ベクトルの向きの規約は Orientation::UpdateAxes のもので、ここで見るのは合成したクォータニオン
     bool sameRotation = true;
     for (int i = 0; i < 4; ++i) {
         sameRotation &= std::fabs(world.orientations_.rot[i] - expected[i]) < 1e-4f;
@@ -416,8 +426,159 @@ TestCaseResult ParentedCollider_WorldShape() {
     Check(r, worldRotate && Near(worldRotate->RotateVector(Vec3f(1.f, 0.f, 0.f)), Vec3f::Normalize(Vec3f(worldMatrix[0])))
                  && Near(worldRotate->RotateVector(Vec3f(0.f, 0.f, 1.f)), Vec3f::Normalize(Vec3f(worldMatrix[2]))),
         "world rotation agrees with the world matrix");
+
+    // 形状自身も回っている場合。軸と中心が、行列で直接変換した箱と一致すること
+    const Quaternion local = Quaternion::Normalize(Quaternion(0.2f, -0.4f, 0.5f, 0.8f));
+    scene.GetComponent<OBBCollider>(child)->GetLocalShapePtr()->orientations_.SetRotation(local);
+    system.Initialize();
+    system.Update();
+    system.Finalize();
+    const Bounds::OBB& rotated  = scene.GetComponent<OBBCollider>(child)->GetWorldShape();
+    const Matrix4x4 shapeMatrix = MakeMatrix4x4::RotateQuaternion(local) * worldMatrix;
+    bool sameAxes               = true;
+    for (int i = 0; i < 3; ++i) {
+        sameAxes &= Near(rotated.orientations_.axis[i], Vec3f::Normalize(Vec3f(shapeMatrix[i])));
+    }
+    Check(r, sameAxes, "box axes agree with the matrix when the shape itself is rotated");
     return r;
 }
+
+/// <summary>回転した箱の当たり判定。軸が逆回転になる、箱の回転を無視する、のどちらでも失敗する配置</summary>
+TestCaseResult RotatedBox_Hits() {
+    TestCaseResult r;
+    // Z 軸まわり 30 度。細長い箱が (cos30, sin30, 0) の向きに伸びる
+    const Quaternion tilt = Quaternion::Normalize(Quaternion(0.f, 0.f, 0.2588190f, 0.9659258f));
+    const Vec3f along(0.8660254f, 0.5f, 0.f);
+    const Vec3f across(-0.5f, 0.8660254f, 0.f);
+
+    const auto hits = [&](const Vec3f& _position, bool _sphere) {
+        ChunkAllocator allocator(16);
+        Scene scene("box", &allocator);
+        scene.InitializeECS();
+        const CollisionCategory category("TransformTest", 1u);
+        const EntityHandle box = MakePose(scene, {}, tilt);
+        scene.AddComponent<OBBCollider>(box);
+        scene.GetComponent<OBBCollider>(box)->GetLocalShapePtr()->halfSize_ = {5.f, 0.1f, 0.1f};
+        scene.GetComponent<OBBCollider>(box)->SetCollisionCategory(category);
+        const EntityHandle other = MakePose(scene, _position);
+        if (_sphere) {
+            scene.AddComponent<SphereCollider>(other);
+            scene.GetComponent<SphereCollider>(other)->SetLocalRadius(0.1f);
+            scene.GetComponent<SphereCollider>(other)->SetCollisionCategory(category);
+        } else {
+            scene.AddComponent<OBBCollider>(other);
+            scene.GetComponent<OBBCollider>(other)->GetLocalShapePtr()->halfSize_ = {0.1f, 0.1f, 0.1f};
+            scene.GetComponent<OBBCollider>(other)->SetCollisionCategory(category);
+        }
+        scene.UpdateTransforms();
+        CollisionCheckSystem system;
+        system.SetScene(&scene);
+        system.Initialize();
+        system.Update();
+        system.Finalize();
+        return !scene.GetComponent<OBBCollider>(box)->GetCollisionStateMap().empty();
+    };
+    for (const bool sphere : {true, false}) {
+        const char* name = sphere ? "sphere" : "box";
+        Check(r, hits(along * 4.f, sphere), std::format("{} on the tilted box hits", name));
+        Check(r, !hits(across * 0.5f, sphere), std::format("{} beside the tilted box misses", name));
+        Check(r, !hits(Vec3f(4.f, 0.f, 0.f), sphere), std::format("{} where the untilted box would be misses", name));
+    }
+    return r;
+}
+
+/// <summary>親のいる Entity でも、速度と押し戻しがワールド基準で効くこと</summary>
+TestCaseResult ParentedPhysics_MovesInWorldSpace() {
+    TestCaseResult r;
+    ChunkAllocator allocator(16);
+    Scene scene("physics", &allocator);
+    scene.InitializeECS();
+
+    const Quaternion yaw      = Quaternion::Normalize(Quaternion(0.1f, 0.7f, 0.f, 0.7f));
+    const EntityHandle parent = MakePose(scene, {10.f, 0.f, 0.f}, yaw, {2.f, 3.f, 0.5f});
+    const EntityHandle child  = MakePose(scene, {0.f, 1.f, 0.f});
+    const EntityHandle lone   = MakePose(scene, {1.f, 2.f, 3.f});
+    SetParent(scene, child, parent);
+    for (const EntityHandle& handle : {child, lone}) {
+        scene.AddComponent<Rigidbody>(handle);
+        scene.GetComponent<Rigidbody>(handle)->SetVelocity(Vec3f(1.f, -2.f, 3.f));
+        scene.AddComponent<CollisionPushBackInfo>(handle);
+    }
+    scene.UpdateTransforms();
+    const Vec3f childBefore = Vec3f(World(scene, child)[3]);
+    const Vec3f loneBefore  = Vec3f(World(scene, lone)[3]);
+
+    DeltaTimer* timer = Engine::GetInstance()->GetDeltaTimer();
+    if (!timer) {
+        Check(r, false, "Engine has no DeltaTimer; MoveSystem can not run");
+        return r;
+    }
+    const float previous = timer->GetDeltaTime();
+    timer->SetDeltaTime(0.1f);
+    MoveSystemByRigidBody move;
+    move.SetScene(&scene);
+    move.Update();
+    timer->SetDeltaTime(previous);
+    scene.UpdateTransforms();
+    const Vec3f moved = scene.GetComponent<Rigidbody>(lone)->GetRealVelocity();
+    Check(r, moved.length() > 0.01f, "the body actually moved");
+    Check(r, Near(Vec3f(World(scene, lone)[3]) - loneBefore, moved), "parentless body moves by its velocity");
+    Check(r, Near(Vec3f(World(scene, child)[3]) - childBefore, moved), "parented body moves by the same amount in world space");
+
+    const Vec3f childMoved = Vec3f(World(scene, child)[3]);
+    CollisionPushBackInfo::Info info;
+    info.pushBackType = CollisionPushBackType::PushBack;
+    info.collVec      = Vec3f(0.5f, 0.25f, -1.f);
+    scene.GetComponent<CollisionPushBackInfo>(child)->AddCollisionInfo(lone, info);
+    CollisionPushBackSystem pushBack;
+    pushBack.SetScene(&scene);
+    pushBack.Update();
+    scene.UpdateTransforms();
+    Check(r, Near(Vec3f(World(scene, child)[3]) - childMoved, info.collVec), "push-back is applied in world space");
+    return r;
+}
+
+TestCaseResult SetParentKeepWorld_KeepsPose() {
+    TestCaseResult r;
+    ChunkAllocator allocator(16);
+    Scene scene("keep", &allocator);
+    scene.InitializeECS();
+    const EntityHandle parent = MakePose(scene, {10.f, 0.f, 0.f}, Quaternion::Normalize(Quaternion(0.f, 0.7f, 0.f, 0.7f)), {2.f, 2.f, 2.f});
+    const EntityHandle child  = MakePose(scene, {1.f, 2.f, 3.f}, Quaternion::Normalize(Quaternion(0.3f, 0.f, 0.f, 1.f)));
+    scene.UpdateTransforms();
+    const Matrix4x4 before = World(scene, child);
+    Check(r, scene.GetTransformHierarchyRef()->SetParentKeepWorld(RefOf(scene, child), RefOf(scene, parent)), "accepted");
+    scene.UpdateTransforms();
+    Check(r, Near(World(scene, child), before), "world pose is unchanged");
+    Check(r, !scene.GetTransformHierarchyRef()->SetParentKeepWorld(RefOf(scene, parent), RefOf(scene, child)), "cycle rejected");
+    return r;
+}
+
+#ifdef ORIGINE_EDITOR_ENABLED
+/// <summary>Undo の対象が、Chunk 内で動いた後も同じ Entity の同じ値を指すこと</summary>
+TestCaseResult EditTarget_FollowsEntity() {
+    TestCaseResult r;
+    ChunkAllocator allocator(16);
+    Scene scene("undo", &allocator);
+    scene.InitializeECS();
+    const EntityHandle first  = MakePose(scene, {1.f, 0.f, 0.f});
+    const EntityHandle second = MakePose(scene, {2.f, 0.f, 0.f});
+    float* before             = &scene.GetComponent<Translate>(second)->value[Y];
+    const EditTarget target(before, &scene);
+
+    scene.AddComponent<Rigidbody>(second); // 別の Archetype へ移る
+    float* after = &scene.GetComponent<Translate>(second)->value[Y];
+    Check(r, before != after, "the component really moved");
+    Check(r, target.Get(&scene) == after, "follows the component, including the offset");
+    Check(r, target.Get(&scene) != &scene.GetComponent<Translate>(first)->value[Y], "does not point at another entity");
+
+    float outside = 0.f;
+    Check(r, EditTarget(&outside, &scene).Get(&scene) == &outside, "pointers outside chunks are kept as they are");
+    scene.RemoveComponent<Translate>(second);
+    Check(r, target.Get(&scene) == nullptr, "null once the component is gone");
+    return r;
+}
+#endif
 
 } // namespace
 
@@ -430,6 +591,12 @@ std::vector<TestCaseEntry> MakeTransformTestCases() {
         {"LegacyTransformJson_Loads", LegacyTransformJson_Loads},
         {"Parent_SaveLoad_And_Remap", Parent_SaveLoad_And_Remap},
         {"ParentedCollider_WorldShape", ParentedCollider_WorldShape},
+        {"RotatedBox_Hits", RotatedBox_Hits},
+        {"ParentedPhysics_MovesInWorldSpace", ParentedPhysics_MovesInWorldSpace},
+        {"SetParentKeepWorld_KeepsPose", SetParentKeepWorld_KeepsPose},
+#ifdef ORIGINE_EDITOR_ENABLED
+        {"EditTarget_FollowsEntity", EditTarget_FollowsEntity},
+#endif
     };
 }
 

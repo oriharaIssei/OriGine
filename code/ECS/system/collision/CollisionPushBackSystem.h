@@ -36,6 +36,7 @@ public:
     /// <summary>
     /// 1行分(CollisionPushBackInfo + Translate)の押し戻し処理を行う。
     /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。
+    /// 親の有無は行ごとに見る(衝突した行にしか仕事が無く、走査を分けるほどの量ではない)
     /// </summary>
     void UpdateEntity(EntityId _id, CollisionPushBackInfo& _pushBackInfo, Translate& _translate);
 };
