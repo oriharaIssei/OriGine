@@ -16,6 +16,7 @@
 /// ECS
 #include "chunk/ChunkAllocator.h"
 #include "component/collision/CollisionPushBackInfo.h"
+#include "component/collision/collider/AABBCollider.h"
 #include "component/collision/collider/OBBCollider.h"
 #include "component/collision/collider/SphereCollider.h"
 #include "component/physics/Rigidbody.h"
@@ -27,6 +28,9 @@
 #include "system/collision/CollisionPushBackSystem.h"
 #include "system/movement/MoveSystemByRigidBody.h"
 #include "system/transform/TransformHierarchy.h"
+
+/// util
+#include "util/globalVariables/GlobalVariables.h"
 
 #ifdef ORIGINE_EDITOR_ENABLED
 #include "editor/IEditor.h"
@@ -621,6 +625,72 @@ TestCaseResult ParentedPhysics_MovesInWorldSpace() {
     return r;
 }
 
+/// <summary>1フレームで壁を通り抜けた球も当たりになること(判定は前フレームからの移動線分で行う)</summary>
+TestCaseResult FastSphere_HitsWallItPassed() {
+    TestCaseResult r;
+    const auto hits = [](const Vec3f& _position, const Vec3f& _moved) {
+        ChunkAllocator allocator(16);
+        Scene scene("swept", &allocator);
+        scene.InitializeECS();
+        const CollisionCategory category("TransformTest", 1u);
+        const EntityHandle wall = MakePose(scene);
+        scene.AddComponent<AABBCollider>(wall);
+        scene.GetComponent<AABBCollider>(wall)->GetLocalShapePtr()->halfSize = {0.1f, 5.f, 5.f};
+        scene.GetComponent<AABBCollider>(wall)->SetCollisionCategory(category);
+        const EntityHandle ball = MakePose(scene, _position);
+        scene.AddComponent<SphereCollider>(ball);
+        scene.GetComponent<SphereCollider>(ball)->SetLocalRadius(0.1f);
+        scene.GetComponent<SphereCollider>(ball)->SetCollisionCategory(category);
+        scene.AddComponent<Rigidbody>(ball);
+        scene.GetComponent<Rigidbody>(ball)->SetRealVelocity(_moved);
+        scene.UpdateTransforms();
+        CollisionCheckSystem system;
+        system.SetScene(&scene);
+        system.Initialize();
+        system.Update();
+        system.Finalize();
+        return !scene.GetComponent<SphereCollider>(ball)->GetCollisionStateMap().empty();
+    };
+    Check(r, hits(Vec3f(3.f, 1.f, 1.f), Vec3f(6.f, 0.f, 0.f)), "passed through the wall this frame");
+    Check(r, !hits(Vec3f(3.f, 1.f, 1.f), Vec3f(1.f, 0.f, 0.f)), "did not reach the wall");
+    return r;
+}
+
+/// <summary>重力ありの落下が、毎フレーム同じ加速度で進むこと(重力が加速度に積み上がらない)</summary>
+TestCaseResult Gravity_IsConstantAcceleration() {
+    TestCaseResult r;
+    DeltaTimer* timer = Engine::GetInstance()->GetDeltaTimer();
+    if (!timer) {
+        Check(r, false, "Engine has no DeltaTimer; MoveSystem can not run");
+        return r;
+    }
+    float* gravity              = GlobalVariables::GetInstance()->AddValue<float>("Settings", "Physics", "Gravity");
+    const float previousGravity = *gravity;
+    const float previousDelta   = timer->GetDeltaTime();
+    *gravity                    = 10.f;
+    timer->SetDeltaTime(0.1f);
+
+    ChunkAllocator allocator(16);
+    Scene scene("gravity", &allocator);
+    scene.InitializeECS();
+    const EntityHandle body = MakePose(scene);
+    scene.AddComponent<Rigidbody>(body);
+    scene.GetComponent<Rigidbody>(body)->SetUseGravity(true);
+    scene.GetComponent<Rigidbody>(body)->SetAcceleration(Vec3f(0.f, 4.f, 0.f));
+    MoveSystemByRigidBody move;
+    move.SetScene(&scene);
+    for (int i = 0; i < 10; ++i) {
+        move.Update();
+    }
+    *gravity = previousGravity;
+    timer->SetDeltaTime(previousDelta);
+
+    const Rigidbody* rigidbody = scene.GetComponent<Rigidbody>(body);
+    Check(r, std::fabs(rigidbody->GetVelocity(Y) - (-6.f)) < 1e-3f, std::format("velocity after 1s is -6 (got {})", rigidbody->GetVelocity(Y)));
+    Check(r, rigidbody->GetAcceleration(Y) == 4.f, std::format("own acceleration is untouched (got {})", rigidbody->GetAcceleration(Y)));
+    return r;
+}
+
 TestCaseResult SetParentKeepWorld_KeepsPose() {
     TestCaseResult r;
     ChunkAllocator allocator(16);
@@ -677,6 +747,8 @@ std::vector<TestCaseEntry> MakeTransformTestCases() {
         {"RotatedBox_Hits", RotatedBox_Hits},
         {"CollisionSystem_MatchesBruteForce", CollisionSystem_MatchesBruteForce},
         {"ParentedPhysics_MovesInWorldSpace", ParentedPhysics_MovesInWorldSpace},
+        {"FastSphere_HitsWallItPassed", FastSphere_HitsWallItPassed},
+        {"Gravity_IsConstantAcceleration", Gravity_IsConstantAcceleration},
         {"SetParentKeepWorld_KeepsPose", SetParentKeepWorld_KeepsPose},
 #ifdef ORIGINE_EDITOR_ENABLED
         {"EditTarget_FollowsEntity", EditTarget_FollowsEntity},

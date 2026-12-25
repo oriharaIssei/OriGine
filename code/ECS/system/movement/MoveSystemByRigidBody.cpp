@@ -77,11 +77,10 @@ Vec3f MoveSystemByRigidBody::Advance(const Translate& _translate, Rigidbody& _ri
 	Vec3f velocity     = _rigidbody.GetVelocity();
 	float maxFallSpeed = _rigidbody.MaxFallSpeed();
 
-	// 重力加速度
+	// 重力加速度。Rigidbody の加速度へは書き戻さない(毎フレーム積み上がり、保存データにも入ってしまう)
 	if(_rigidbody.GetUseGravity()){
 		acceleration[Y] -= (std::min)(gravity_ * _rigidbody.GetMass(),maxFallSpeed);
 	}
-	_rigidbody.SetAcceleration(acceleration);
 
 	// 速度の更新
 	velocity += acceleration * deltaTime;

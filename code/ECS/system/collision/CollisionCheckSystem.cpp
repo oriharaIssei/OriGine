@@ -12,6 +12,7 @@
 // component
 #include "component/collision/collider/base/Collider.h"
 #include "component/collision/CollisionPushBackInfo.h"
+#include "component/physics/Rigidbody.h"
 #include "component/transform/TransformComponents.h"
 // shape
 #include "component/BuildComponentMask.h"
@@ -187,6 +188,24 @@ void CollisionCheckSystem::Update() {
         }
     });
     }
+
+    // 動く球は前フレームの位置まで箱を広げる。AABB との判定は移動線分で行うので、
+    // 今の位置だけで絞り込むと、1フレームで通り抜けた相手が候補に残らない
+    static const ComponentMask movingSphereMask = BuildComponentMask<Rigidbody, SphereCollider>();
+    repo->ForEachArchetype(movingSphereMask, [&](Archetype& _archetype) {
+        for (Chunk* chunk : _archetype.chunks_) {
+            const Rigidbody* bodies = reinterpret_cast<const Rigidbody*>(chunk->buffer_ + _archetype.componentOffsets_[GetComponentTypeId<Rigidbody>()]);
+            auto ids                = _archetype.GetEntityIds(chunk);
+            for (uint32_t i = 0; i < chunk->entityCount_; ++i) {
+                EntityAABBAccum& acc = aabbScratch_[ids[i]];
+                const Vec3f& moved   = bodies[i].GetRealVelocity();
+                for (int axis = X; axis <= Z; ++axis) {
+                    acc.minPoint[axis] -= (std::max)(moved[axis], 0.f);
+                    acc.maxPoint[axis] -= (std::min)(moved[axis], 0.f);
+                }
+            }
+        }
+    });
 
     // SpatialHash への登録は orderedIds_ の順(Archetype 走査順なので Entity 構成が同じなら毎フレーム同じ)
     const auto& entities = entityRepo->GetEntities();
