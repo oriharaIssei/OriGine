@@ -27,7 +27,7 @@ namespace OriGine {
 ///   「自分がどう押されるか」は相手が押し返す種類で決まるため
 /// </remarks>
 template <>
-bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Capsule& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handleB, const Bounds::Capsule& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     Vec3f closest1, closest2;
     ClosestPointsBetweenSegments(
         _shapeA.segment.start, _shapeA.segment.end,
@@ -93,7 +93,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const E
 /// 押し戻し情報の組み立て方はCapsule vs Capsuleと同じ(そちらの説明を参照)。
 /// </remarks>
 template <>
-bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Capsule& _shapeA, const Bounds::Sphere& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handleB, const Bounds::Capsule& _shapeA, const Bounds::Sphere& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     Vec3f closest   = ClosestPointOnSegment(_shapeB.center_, _shapeA.segment.start, _shapeA.segment.end);
     Vec3f diff      = _shapeB.center_ - closest;
     float distSq    = diff.lengthSq();
@@ -138,7 +138,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const E
 /// Sphere vs Capsule の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Sphere& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* _scene, EntityRef _handleA, EntityRef _handleB, const Bounds::Sphere& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     // 判定は形状の順序によらず同じなので、Capsule vs Sphere 版に丸投げする。
     // その際ハンドル・形状・押し戻し情報の全てをA/B入れ替えて渡すこと。
     // 一部だけ入れ替えると、法線の向きや押し戻し先が逆のエンティティに記録されてしまう
@@ -149,7 +149,7 @@ bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const Entit
 /// Capsule vs AABB の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Capsule& _shapeA, const Bounds::AABB& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handleB, const Bounds::Capsule& _shapeA, const Bounds::AABB& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     // 反復最近接点法：線分上の点とAABB上の点を交互に更新して収束させる
     // 線分とAABBの最接近点には、線分同士のような単純な閉じた解が無い(相手の面・辺・頂点の
     // どこが最も近いかで式が変わる)。そこで「相手の現在の最接近点に最も近い点」を
@@ -214,7 +214,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const E
 /// AABB vs Capsule の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::AABB& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* _scene, EntityRef _handleA, EntityRef _handleB, const Bounds::AABB& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     return CheckCollisionPair<Bounds::Capsule, Bounds::AABB>(_scene, _handleB, _handleA, _shapeB, _shapeA, _bInfo, _aInfo);
 }
 
@@ -222,7 +222,7 @@ bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const Entit
 /// Capsule vs OBB の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Capsule& _shapeA, const Bounds::OBB& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handleB, const Bounds::Capsule& _shapeA, const Bounds::OBB& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     // 反復最近接点法：線分上の点とOBB上の点を交互に更新して収束させる
     Vec3f closestOnSeg = _shapeA.segment.Center();
     Vec3f closestOnOBB = ClosestPointOnOBB(closestOnSeg, _shapeB);
@@ -280,7 +280,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const E
 /// OBB vs Capsule の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::OBB& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* _scene, EntityRef _handleA, EntityRef _handleB, const Bounds::OBB& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     return CheckCollisionPair<Bounds::Capsule, Bounds::OBB>(_scene, _handleB, _handleA, _shapeB, _shapeA, _bInfo, _aInfo);
 }
 
@@ -288,7 +288,7 @@ bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const Entit
 /// Capsule vs Segment の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Capsule& _shapeA, const Bounds::Segment& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handleB, const Bounds::Capsule& _shapeA, const Bounds::Segment& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     Vec3f closest1, closest2;
     ClosestPointsBetweenSegments(
         _shapeA.segment.start, _shapeA.segment.end,
@@ -337,7 +337,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const E
 /// Segment vs Capsule の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Segment& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* _scene, EntityRef _handleA, EntityRef _handleB, const Bounds::Segment& _shapeA, const Bounds::Capsule& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     return CheckCollisionPair<Bounds::Capsule, Bounds::Segment>(_scene, _handleB, _handleA, _shapeB, _shapeA, _bInfo, _aInfo);
 }
 

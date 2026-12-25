@@ -1,6 +1,7 @@
 #pragma once
 
 #include "component/IComponent.h"
+#include "entity/EntityRef.h"
 /// stl
 #include <unordered_map>
 /// math
@@ -60,16 +61,16 @@ public:
 
 private:
     CollisionPushBackType pushBackType_ = CollisionPushBackType::None; // 衝突時の挙動
-    std::unordered_map<EntityHandle, Info> collisionInfoMap_; // 衝突相手エンティティごとの衝突情報
+    std::unordered_map<EntityRef, Info> collisionInfoMap_; // 衝突相手エンティティごとの衝突情報
 
 public:
     CollisionPushBackType GetPushBackType() const { return pushBackType_; }
     void SetPushBackType(CollisionPushBackType _type) { pushBackType_ = _type; }
 
-    const std::unordered_map<EntityHandle, Info>& GetCollisionInfoMap() const { return collisionInfoMap_; }
-    void SetCollisionInfoMap(const std::unordered_map<EntityHandle, Info>& _map) { collisionInfoMap_ = _map; }
-    void AddCollisionInfo(const EntityHandle& _handle, const Info& _info) {
-        collisionInfoMap_[_handle] = _info;
+    const std::unordered_map<EntityRef, Info>& GetCollisionInfoMap() const { return collisionInfoMap_; }
+    void SetCollisionInfoMap(const std::unordered_map<EntityRef, Info>& _map) { collisionInfoMap_ = _map; }
+    void AddCollisionInfo(EntityRef _other, const Info& _info) {
+        collisionInfoMap_[_other] = _info;
     }
 };
 

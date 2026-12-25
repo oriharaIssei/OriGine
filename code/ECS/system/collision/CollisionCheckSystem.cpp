@@ -262,6 +262,9 @@ void CollisionCheckSystem::Finalize() {}
 /// </summary>
 void CollisionCheckSystem::CheckEntityPair(EntityId _aId, EntityId _bId, const EntityHandle& _aEntity, const EntityHandle& _bEntity) {
     Scene* currentScene = GetScene();
+    // 判定の中で Rigidbody を引くので、uuid ではなく世代付きの参照を渡す(uuid だと組ごとにハッシュ検索になる)
+    const EntityRef aRef = GetEntityRef(_aId);
+    const EntityRef bRef = GetEntityRef(_bId);
 
     // Update で埋めたポインタ表を引くだけ(ハッシュ検索や Archetype 検索は行わない)
     const EntityColliderRefs& aRefs = colliderRefs_[_aId];
@@ -304,7 +307,7 @@ void CollisionCheckSystem::CheckEntityPair(EntityId _aId, EntityId _bId, const E
                 if (!colliderA.CanCollideWith(colliderB)) {
                     continue;
                 }
-                if (CheckCollisionPair<>(currentScene, aEntity, bEntity, colliderA.GetWorldShape(), colliderB.GetWorldShape(), _aInfo, _bInfo)) {
+                if (CheckCollisionPair<>(currentScene, aRef, bRef, colliderA.GetWorldShape(), colliderB.GetWorldShape(), _aInfo, _bInfo)) {
                     colliderA.SetCollisionState(bEntity);
                     colliderB.SetCollisionState(aEntity);
                     PROFILE_COUNT("Collision.Hits");

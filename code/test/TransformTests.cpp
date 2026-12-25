@@ -533,6 +533,8 @@ TestCaseResult CollisionSystem_MatchesBruteForce() {
         return itr == map.end() ? CollisionState::None : itr->second;
     };
 
+    const auto ref = [&](int _i) { return scene.GetEntityRepositoryRef()->GetRef(handles[_i]); };
+
     int wrong = 0, enters = 0, stays = 0, exits = 0;
     std::vector<char> previous(kCount * kCount, 0);
     for (int frame = 0; frame < 6; ++frame) {
@@ -542,11 +544,11 @@ TestCaseResult CollisionSystem_MatchesBruteForce() {
             for (int b = a + 1; b < kCount; ++b) {
                 bool hit = false;
                 if (b < kSpheres) {
-                    hit = CheckCollisionPair<>(&scene, handles[a], handles[b], scene.GetComponent<SphereCollider>(handles[a])->GetWorldShape(), scene.GetComponent<SphereCollider>(handles[b])->GetWorldShape(), nullptr, nullptr);
+                    hit = CheckCollisionPair<>(&scene, ref(a), ref(b), scene.GetComponent<SphereCollider>(handles[a])->GetWorldShape(), scene.GetComponent<SphereCollider>(handles[b])->GetWorldShape(), nullptr, nullptr);
                 } else if (a < kSpheres) {
-                    hit = CheckCollisionPair<>(&scene, handles[a], handles[b], scene.GetComponent<SphereCollider>(handles[a])->GetWorldShape(), scene.GetComponent<OBBCollider>(handles[b])->GetWorldShape(), nullptr, nullptr);
+                    hit = CheckCollisionPair<>(&scene, ref(a), ref(b), scene.GetComponent<SphereCollider>(handles[a])->GetWorldShape(), scene.GetComponent<OBBCollider>(handles[b])->GetWorldShape(), nullptr, nullptr);
                 } else {
-                    hit = CheckCollisionPair<>(&scene, handles[a], handles[b], scene.GetComponent<OBBCollider>(handles[a])->GetWorldShape(), scene.GetComponent<OBBCollider>(handles[b])->GetWorldShape(), nullptr, nullptr);
+                    hit = CheckCollisionPair<>(&scene, ref(a), ref(b), scene.GetComponent<OBBCollider>(handles[a])->GetWorldShape(), scene.GetComponent<OBBCollider>(handles[b])->GetWorldShape(), nullptr, nullptr);
                 }
                 char& before = previous[a * kCount + b];
                 const CollisionState expected = hit ? (before ? CollisionState::Stay : CollisionState::Enter)
@@ -616,12 +618,22 @@ TestCaseResult ParentedPhysics_MovesInWorldSpace() {
     CollisionPushBackInfo::Info info;
     info.pushBackType = CollisionPushBackType::PushBack;
     info.collVec      = Vec3f(0.5f, 0.25f, -1.f);
-    scene.GetComponent<CollisionPushBackInfo>(child)->AddCollisionInfo(lone, info);
+    scene.GetComponent<CollisionPushBackInfo>(child)->AddCollisionInfo(scene.GetEntityRepositoryRef()->GetRef(lone), info);
     CollisionPushBackSystem pushBack;
     pushBack.SetScene(&scene);
     pushBack.Update();
     scene.UpdateTransforms();
     Check(r, Near(Vec3f(World(scene, child)[3]) - childMoved, info.collVec), "push-back is applied in world space");
+
+    // 反射: 反発係数は自分と相手の大きいほう。相手の Rigidbody を引けていないと 0 のままになる
+    info.pushBackType = CollisionPushBackType::Reflect;
+    info.collVec      = Vec3f(0.f, 0.5f, 0.f);
+    scene.GetComponent<CollisionPushBackInfo>(child)->ClearInfo();
+    scene.GetComponent<CollisionPushBackInfo>(child)->AddCollisionInfo(scene.GetEntityRepositoryRef()->GetRef(lone), info);
+    scene.GetComponent<Rigidbody>(child)->SetVelocity(Vec3f(1.f, -2.f, 3.f));
+    scene.GetComponent<Rigidbody>(lone)->SetRestitution(1.f);
+    pushBack.Update();
+    Check(r, Near(scene.GetComponent<Rigidbody>(child)->GetVelocity(), Vec3f(1.f, 2.f, 3.f)), "reflection uses the other body's restitution");
     return r;
 }
 

@@ -34,7 +34,7 @@ void CollisionPushBackSystem::UpdateEntity(EntityId _id, CollisionPushBackInfo& 
     Vec3f pushBackSum = Vec3f(0.f, 0.f, 0.f);
 
     // PushBack処理
-    for (auto& [entityID, info] : _pushBackInfo.GetCollisionInfoMap()) {
+    for (auto& [otherRef, info] : _pushBackInfo.GetCollisionInfoMap()) {
 
         switch (info.pushBackType) {
         case CollisionPushBackType::PushBack: {
@@ -47,7 +47,7 @@ void CollisionPushBackSystem::UpdateEntity(EntityId _id, CollisionPushBackInfo& 
             pushBackSum += info.collVec;
 
             Rigidbody* rigidbody      = GetComponent<Rigidbody>(GetEntityRef(_id));
-            Rigidbody* otherRigidbody = GetComponent<Rigidbody>(EntityHandle(entityID));
+            Rigidbody* otherRigidbody = GetComponent<Rigidbody>(otherRef);
 
             if (rigidbody) {
                 Vec3f velocity = rigidbody->GetVelocity();
