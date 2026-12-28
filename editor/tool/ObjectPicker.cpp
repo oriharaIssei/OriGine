@@ -215,6 +215,7 @@ void OriGine::ObjectPicker::DispatchMeshForRaytracing() {
                 return;
             }
 
+            const Matrix* entityMatrix = scene_->GetComponent<Matrix>(owner);
             auto& meshGroup = meshRenderer.GetMeshGroup();
             for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
                 RaytracingMeshEntry entry{};
@@ -223,7 +224,10 @@ void OriGine::ObjectPicker::DispatchMeshForRaytracing() {
                     continue;
                 }
                 entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
-                entry.worldMat   = meshRenderer.GetTransform(meshIdx).worldMat;
+                // 描画側が書いた行列は当てにしない(画面外やインスタンス描画のものは更新されていない)
+                EmbeddedTransform& meshTransform = meshRenderer.GetTransformRef(meshIdx);
+                meshTransform.UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
+                entry.worldMat   = meshTransform.worldMat;
                 entry.isDynamic  = MeshIsDynamic(scene_, owner, meshRenderer.GetMeshRaytracingType(meshIdx), true);
                 meshForRaytracing_.push_back(entry);
                 entityHandles_.push_back(owner);
@@ -236,6 +240,7 @@ void OriGine::ObjectPicker::DispatchMeshForRaytracing() {
             if (!meshRenderer.IsRender()) {
                 return;
             }
+            const Matrix* entityMatrix = scene_->GetComponent<Matrix>(owner);
             auto& meshGroup = meshRenderer.GetMeshGroup();
             for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
                 RaytracingMeshEntry entry{};
@@ -245,7 +250,9 @@ void OriGine::ObjectPicker::DispatchMeshForRaytracing() {
                 }
 
                 entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
-                entry.worldMat   = meshRenderer.GetTransformBuff()->worldMat;
+                EmbeddedTransform& meshTransform = meshRenderer.GetTransformBuff().openData_;
+                meshTransform.UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
+                entry.worldMat   = meshTransform.worldMat;
                 entry.isDynamic  = MeshIsDynamic(scene_, owner, meshRenderer.GetMeshRaytracingType(meshIdx));
                 meshForRaytracing_.push_back(entry);
                 entityHandles_.push_back(owner);
@@ -276,13 +283,7 @@ void OriGine::ObjectPicker::UpdateRaytracingScene() {
         instance.mask        = 0xFF;
         instance.hitGroupIdx = 0;
         instance.flags       = 0;
-        auto* blas           = raytracingScene_->GetBlas(entry.meshHandle);
-
-        if (!blas) {
-            continue;
-        }
-
-        instance.blas = blas->GetResultResource().GetResource().Get();
+        instance.blas        = entry.blas;
 
         rayTracingInstances_.push_back(instance);
         indexToEntityMap_[instanceIdx] = entityHandles_[instanceIdx];
