@@ -22,6 +22,7 @@ class SegmentCollider;
 class RayCollider;
 class CollisionPushBackInfo;
 class ICollider;
+class Rigidbody;
 
 /// <summary>
 /// 衝突判定システム
@@ -56,11 +57,16 @@ public:
 
 protected:
     /// <summary>
-    /// エンティティペア間の衝突判定を行う
+    /// エンティティペア間の衝突判定を行う。1フレームの動きが大きければ、最初に触れた時刻まで戻して判定する
     /// </summary>
     /// <param name="_aId">Aの EntityId(colliderRefs_ の添字)</param>
     /// <param name="_bId">Bの EntityId(colliderRefs_ の添字)</param>
     void CheckEntityPair(EntityId _aId, EntityId _bId, const EntityHandle& _aEntity, const EntityHandle& _bEntity);
+
+    /// <summary>
+    /// このペアが最初に触れる時刻(0〜1)。動きが小さい、または通り道で触れないなら 1 より大きい値
+    /// </summary>
+    float FindContactTime(EntityId _aId, EntityId _bId);
 
 protected:
     /// <summary>
@@ -76,6 +82,12 @@ protected:
         SegmentCollider* segment         = nullptr;
         RayCollider* ray                 = nullptr;
         CollisionPushBackInfo* pushBack  = nullptr;
+        const Rigidbody* body            = nullptr;
+        // 高速な衝突を解決して、この後の押し戻しで動く予定の量。同じ Entity の残りの判定は、動いた後の位置で行う
+        Vec3f correction{};
+
+        /// <summary>この1フレームで動いた量(移動システムによる分と、確定した押し戻しの分)</summary>
+        Vec3f GetMoved() const;
     };
 
     /// <summary>
@@ -96,6 +108,11 @@ protected:
     /// 包含AABBが重なっているペア(SpatialHash への登録順の添字)
     /// </summary>
     std::vector<std::pair<uint32_t, uint32_t>> collisionPairs_;
+
+    /// <summary>
+    /// 高速に動いて触れたペア(触れた時刻, collisionPairs_ の添字)
+    /// </summary>
+    std::vector<std::pair<float, uint32_t>> sweptPairs_;
 
     /// <summary>
     /// スレッドごとの書き込み先。

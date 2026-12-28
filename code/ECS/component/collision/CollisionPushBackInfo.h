@@ -72,6 +72,11 @@ public:
     void AddCollisionInfo(EntityRef _other, const Info& _info) {
         collisionInfoMap_[_other] = _info;
     }
+    /// <summary>_other との衝突情報。無ければ nullptr</summary>
+    Info* FindCollisionInfo(EntityRef _other) {
+        const auto itr = collisionInfoMap_.find(_other);
+        return itr == collisionInfoMap_.end() ? nullptr : &itr->second;
+    }
 };
 
 } // namespace OriGine

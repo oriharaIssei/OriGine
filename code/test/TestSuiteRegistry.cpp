@@ -4,6 +4,7 @@
 #include "test/ArchetypeTests.h"
 #include "test/EntityRefTests.h"
 #include "test/JobSystemTests.h"
+#include "test/SweptCollisionTests.h"
 #include "test/BroadphaseOracleTests.h"
 #include "test/ComponentTypeIdTests.h"
 #include "test/DescriptorTests.h"
@@ -38,6 +39,7 @@ const std::vector<TestSuite>& GetAllTestSuites() {
         {"query-system", &MakeQuerySystemTestCases},
         {"transform", &MakeTransformTestCases},
         {"jobs", &MakeJobSystemTestCases},
+        {"swept", &MakeSweptCollisionTestCases},
     };
     return suites;
 }

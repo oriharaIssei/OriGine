@@ -70,7 +70,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handle
     aInfo.pushBackType   = _bInfo->GetPushBackType();
     aInfo.collPoint      = collPoint;
     aInfo.collFaceNormal = normal;
-    aInfo.collVec        = normal * penetration * overlapRate;
+    aInfo.collVec        = -normal * penetration * overlapRate; // normal は相手向きなので、離れる向きは逆
     _aInfo->AddCollisionInfo(_handleB, aInfo);
 
     // B側は同じ衝突を反対から見たものなので、法線と押し戻しベクトルの符号だけ反転させる
@@ -78,7 +78,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handle
     bInfo.pushBackType   = _aInfo->GetPushBackType();
     bInfo.collPoint      = collPoint;
     bInfo.collFaceNormal = -normal;
-    bInfo.collVec        = -normal * penetration * overlapRate;
+    bInfo.collVec        = normal * penetration * overlapRate;
     _bInfo->AddCollisionInfo(_handleA, bInfo);
 
     return true;
@@ -121,14 +121,14 @@ bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handle
     aInfo.pushBackType   = _bInfo->GetPushBackType();
     aInfo.collPoint      = collPoint;
     aInfo.collFaceNormal = normal;
-    aInfo.collVec        = normal * penetration * overlapRate;
+    aInfo.collVec        = -normal * penetration * overlapRate; // normal は相手向きなので、離れる向きは逆
     _aInfo->AddCollisionInfo(_handleB, aInfo);
 
     CollisionPushBackInfo::Info bInfo;
     bInfo.pushBackType   = _aInfo->GetPushBackType();
     bInfo.collPoint      = collPoint;
     bInfo.collFaceNormal = -normal;
-    bInfo.collVec        = -normal * penetration * overlapRate;
+    bInfo.collVec        = normal * penetration * overlapRate;
     _bInfo->AddCollisionInfo(_handleA, bInfo);
 
     return true;
@@ -197,14 +197,14 @@ bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handle
     aInfo.pushBackType   = _bInfo->GetPushBackType();
     aInfo.collPoint      = collPoint;
     aInfo.collFaceNormal = normal;
-    aInfo.collVec        = normal * penetration * overlapRate;
+    aInfo.collVec        = -normal * penetration * overlapRate; // normal は相手向きなので、離れる向きは逆
     _aInfo->AddCollisionInfo(_handleB, aInfo);
 
     CollisionPushBackInfo::Info bInfo;
     bInfo.pushBackType   = _aInfo->GetPushBackType();
     bInfo.collPoint      = collPoint;
     bInfo.collFaceNormal = -normal;
-    bInfo.collVec        = -normal * penetration * overlapRate;
+    bInfo.collVec        = normal * penetration * overlapRate;
     _bInfo->AddCollisionInfo(_handleA, bInfo);
 
     return true;
@@ -263,14 +263,14 @@ bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handle
     aInfo.pushBackType   = _bInfo->GetPushBackType();
     aInfo.collPoint      = collPoint;
     aInfo.collFaceNormal = normal;
-    aInfo.collVec        = normal * penetration * overlapRate;
+    aInfo.collVec        = -normal * penetration * overlapRate; // normal は相手向きなので、離れる向きは逆
     _aInfo->AddCollisionInfo(_handleB, aInfo);
 
     CollisionPushBackInfo::Info bInfo;
     bInfo.pushBackType   = _aInfo->GetPushBackType();
     bInfo.collPoint      = collPoint;
     bInfo.collFaceNormal = -normal;
-    bInfo.collVec        = -normal * penetration * overlapRate;
+    bInfo.collVec        = normal * penetration * overlapRate;
     _bInfo->AddCollisionInfo(_handleA, bInfo);
 
     return true;
@@ -320,14 +320,14 @@ bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handle
     aInfo.pushBackType   = _bInfo->GetPushBackType();
     aInfo.collPoint      = collPoint;
     aInfo.collFaceNormal = normal;
-    aInfo.collVec        = normal * penetration * overlapRate;
+    aInfo.collVec        = -normal * penetration * overlapRate; // normal は相手向きなので、離れる向きは逆
     _aInfo->AddCollisionInfo(_handleB, aInfo);
 
     CollisionPushBackInfo::Info bInfo;
     bInfo.pushBackType   = _aInfo->GetPushBackType();
     bInfo.collPoint      = collPoint;
     bInfo.collFaceNormal = -normal;
-    bInfo.collVec        = -normal * penetration * overlapRate;
+    bInfo.collVec        = normal * penetration * overlapRate;
     _bInfo->AddCollisionInfo(_handleA, bInfo);
 
     return true;

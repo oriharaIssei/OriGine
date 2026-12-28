@@ -1,8 +1,5 @@
 #include "CollisionCheckPairFunc.h"
 
-/// ECS
-#include "component/physics/Rigidbody.h"
-
 /// math
 #include "math/MathEnv.h"
 #include "math/Vector3.h"
@@ -60,19 +57,10 @@ bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handle
 /// AABB vs Sphere の衝突判定の実装
 /// </summary>
 /// <remarks>
-/// 球がRigidbodyを持つ場合は連続衝突判定(スウィープ)、持たない場合は
-/// その瞬間の位置だけを見る離散判定を行う。
-///
-/// スウィープが必要なのは、高速に動く球が1フレームで薄い壁を飛び越えてしまい、
-/// 前後どちらの位置でも重なっていない＝すり抜けが起きるため。
-/// 前フレーム位置から現在位置までの移動を線分とみなし、その途中で当たったかを調べる。
-///
-/// このとき、AABBを球の半径だけ全方向へ膨らませておくと、
-/// 「球とAABBの交差」を「球の中心(点)の移動線分と膨らませたAABBの交差」に置き換えられる
-/// (ミンコフスキー和の考え方)。これにより判定がレイ vs AABB に単純化される。
+/// その瞬間の位置だけを見る。1フレームで通り抜けた分は CollisionSweep が時刻を戻してからこれを呼ぶ
 /// </remarks>
 template <>
-bool CheckCollisionPair(Scene* _scene, EntityRef _aabbEntity, EntityRef _sphereEntity, const Bounds::AABB& _aabb, const Bounds::Sphere& _sphere, CollisionPushBackInfo* _aabbInfo, CollisionPushBackInfo* _sphereInfo) {
+bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _aabbEntity, EntityRef _sphereEntity, const Bounds::AABB& _aabb, const Bounds::Sphere& _sphere, CollisionPushBackInfo* _aabbInfo, CollisionPushBackInfo* _sphereInfo) {
     Vec3f sphereCenter = _sphere.center_;
     Vec3f closest      = {0.f, 0.f, 0.f};
     Vec3f distance     = {0.f, 0.f, 0.f};
@@ -84,134 +72,47 @@ bool CheckCollisionPair(Scene* _scene, EntityRef _aabbEntity, EntityRef _sphereE
 
     bool isCollided = false;
 
-    Rigidbody* sphereRigidbody = _scene->GetComponent<Rigidbody>(_sphereEntity);
-    bool useSwept              = false;
-    if (sphereRigidbody) {
-        Vec3f velo = sphereRigidbody->GetRealVelocity();
-        useSwept   = true;
+    // AABBの最近接点を求める
+    closest = {
+        std::clamp(sphereCenter[X], aabbMin[X], aabbMax[X]),
+        std::clamp(sphereCenter[Y], aabbMin[Y], aabbMax[Y]),
+        std::clamp(sphereCenter[Z], aabbMin[Z], aabbMax[Z])};
 
-        if (useSwept) {
-            // 交差を判定
-            // 速度を引くことで前フレームの位置を復元する(prePos→sphereCenterが今フレームの移動線分)
-            Vec3f prePos = sphereCenter - velo;
+    distance = closest - sphereCenter;
 
-            // AABBを球の半径分だけ膨らませ、球の判定を「中心点の移動」の判定に置き換える
-            aabbMin -= Vec3f(_sphere.radius_, _sphere.radius_, _sphere.radius_);
-            aabbMax += Vec3f(_sphere.radius_, _sphere.radius_, _sphere.radius_);
+    // 衝突を判定
+    if (distance.lengthSq() <= _sphere.radius_ * _sphere.radius_) {
+        isCollided = true;
 
-            // スラブ法。AABBを「3組の平行な板(スラブ)の共通部分」とみなし、
-            // 軸ごとに線分が板に入る時刻t1と出る時刻t2を求める。
-            // 全軸の「入る時刻の最大値」(t) が「出る時刻の最小値」(tMax) を超えたら、
-            // 3枚の板を同時に貫いている区間が存在しない＝交差していない。
-            // tは0〜1の比率で、そのまま移動のどの時点で当たったかを表す
-            int32_t axis = 0;
-            int32_t sign = 0;
-            float t      = -FLT_MAX;
-            float tMax   = FLT_MAX;
-            for (int32_t i = 0; i < 3; ++i) {
-                if (std::abs(velo[i]) < kEpsilon) {
-                    // 並行
-                    // この軸方向に動いていない＝板に対して平行に進んでいるため、
-                    // 出入りの時刻が計算できない(下の除算がゼロ除算になる)。
-                    // 平行な場合は「最初から板の内側にいるか」だけで判断でき、
-                    // 外にいるなら永久に交差しないので非衝突として打ち切る
-                    if (prePos[i] < aabbMin[i] || prePos[i] > aabbMax[i]) {
-                        useSwept = false;
-                        break;
-                    }
-                } else {
-                    // ood = one over direction. 3回使う除算を1回にまとめる
-                    float ood = 1.0f / velo[i];
-                    float t1  = (aabbMin[i] - prePos[i]) * ood;
-                    float t2  = (aabbMax[i] - prePos[i]) * ood;
-                    // 必ず、t1 が小さいようにする
-                    // 負の方向へ進んでいる場合はmin側とmax側で入口と出口が逆転するため、
-                    // 入替えてt1を必ず「入る時刻」、t2を「出る時刻」に揃える
-                    if (t1 > t2) {
-                        std::swap(t1, t2);
-                    }
-                    if (t1 > t) { // 各軸のAABB への侵入時間が最も遅いものを採用
-                        t    = t1;
-                        axis = i;
-                        sign = velo[i] > 0 ? -1 : 1;
-                    }
-                    if (t2 < tMax) {
-                        tMax = t2;
-                    }
-                    if (t > tMax) {
-                        useSwept = false;
-                        break;
-                    }
-                }
-            }
-
-            // tが0〜1に収まる場合だけ、この1フレームの移動区間内で衝突したことになる。
-            // 負なら前フレームより過去、1超なら次フレーム以降の交差なので今回は当たっていない
-            isCollided = t >= 0 && t <= 1.f && useSwept;
-            if (isCollided) {
-                // 各軸のAABB への侵入時間が最も遅いものを採用
-                Vec3f collPoint = prePos + velo * t;
-
-                normal[axis] = static_cast<float>(sign);
-
-                sphereCollVec[axis] += collPoint[axis] - _sphere.center_[axis]; // current から衝突点までのベクトルを加味
-            } else {
-                // スウィープでは当たらなかった場合、下の離散判定にフォールバックする
-                useSwept = false;
-                // 膨らませたままだと離散判定が実際より大きな箱で行われてしまうため、
-                // AABB の min,max を通常仕様に戻す
-                aabbMin = _aabb.Min();
-                aabbMax = _aabb.Max();
-                if (t == 0) {
-                    sphereCenter = prePos;
-                }
-            }
+        // 衝突法線の計算
+        Vec3f diff = sphereCenter - closest;
+        // 埋まっている場合、
+        if (diff.lengthSq() <= 0.f) {
+            closest = {
+                std::clamp(sphereCenter[X], aabbMin[X], aabbMax[X]),
+                std::clamp(sphereCenter[Y], aabbMin[Y], aabbMax[Y]),
+                std::clamp(sphereCenter[Z], aabbMin[Z], aabbMax[Z])};
         }
-    }
+        // 最近接点から球の中心へのベクトルのうち、最も成分が大きい軸が
+        // 「どの面に当たったか」を表す。AABBは軸に平行なので、法線は必ずいずれかの軸方向になる
+        float absX = std::abs(diff[X]);
+        float absY = std::abs(diff[Y]);
+        float absZ = std::abs(diff[Z]);
 
-    if (!useSwept) {
-        // AABBの最近接点を求める
-        closest = {
-            std::clamp(sphereCenter[X], aabbMin[X], aabbMax[X]),
-            std::clamp(sphereCenter[Y], aabbMin[Y], aabbMax[Y]),
-            std::clamp(sphereCenter[Z], aabbMin[Z], aabbMax[Z])};
-
-        distance = closest - sphereCenter;
-
-        // 衝突を判定
-        if (distance.lengthSq() <= _sphere.radius_ * _sphere.radius_) {
-            isCollided = true;
-
-            // 衝突法線の計算
-            Vec3f diff = sphereCenter - closest;
-            // 埋まっている場合、
-            if (diff.lengthSq() <= 0.f) {
-                closest = {
-                    std::clamp(sphereCenter[X], aabbMin[X], aabbMax[X]),
-                    std::clamp(sphereCenter[Y], aabbMin[Y], aabbMax[Y]),
-                    std::clamp(sphereCenter[Z], aabbMin[Z], aabbMax[Z])};
-            }
-            // 最近接点から球の中心へのベクトルのうち、最も成分が大きい軸が
-            // 「どの面に当たったか」を表す。AABBは軸に平行なので、法線は必ずいずれかの軸方向になる
-            float absX = std::abs(diff[X]);
-            float absY = std::abs(diff[Y]);
-            float absZ = std::abs(diff[Z]);
-
-            int32_t axis = 0;
-            if (absX >= absY && absX >= absZ) {
-                axis      = X;
-                normal[X] = (diff[X] > 0) ? 1.0f : -1.0f;
-            } else if (absY >= absX && absY >= absZ) {
-                axis      = Y;
-                normal[Y] = (diff[Y] > 0) ? 1.0f : -1.0f;
-            } else {
-                axis      = Z;
-                normal[Z] = (diff[Z] > 0) ? 1.0f : -1.0f;
-            }
-
-            sphereCollVec = normal * (_sphere.radius_ - distance.length());
-            sphereCollVec[axis] += sphereCenter[axis] - _sphere.center_[axis]; // current から衝突点までのベクトルを加味
+        int32_t axis = 0;
+        if (absX >= absY && absX >= absZ) {
+            axis      = X;
+            normal[X] = (diff[X] > 0) ? 1.0f : -1.0f;
+        } else if (absY >= absX && absY >= absZ) {
+            axis      = Y;
+            normal[Y] = (diff[Y] > 0) ? 1.0f : -1.0f;
+        } else {
+            axis      = Z;
+            normal[Z] = (diff[Z] > 0) ? 1.0f : -1.0f;
         }
+
+        sphereCollVec = normal * (_sphere.radius_ - distance.length());
+        sphereCollVec[axis] += sphereCenter[axis] - _sphere.center_[axis]; // current から衝突点までのベクトルを加味
     }
 
     if (!isCollided) {
@@ -241,7 +142,7 @@ bool CheckCollisionPair(Scene* _scene, EntityRef _aabbEntity, EntityRef _sphereE
     sphereInfo.pushBackType   = _aabbInfo->GetPushBackType();
     sphereInfo.collPoint      = closest;
     sphereInfo.collFaceNormal = normal;
-    sphereInfo.collVec        = sphereCollVec;
+    sphereInfo.collVec        = sphereCollVec * overlapRate;
 
     _sphereInfo->AddCollisionInfo(_aabbEntity, sphereInfo);
 
@@ -569,10 +470,11 @@ bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handle
 
     // 法線の向きを補正
     // 分離軸は外積などから作るため向きが一定せず、AからB・BからAのどちらを向くか分からない。
-    // 実際の位置関係(AのサポートからBのサポートへのベクトル)と符号を突き合わせ、
-    // 必ずAからBを向くように揃える。ここを誤ると押し戻しが逆向きになり互いを引き寄せてしまう
+    // 中心どうしの位置関係と符号を突き合わせ、必ずAからBを向くように揃える。
+    // サポート点どうしの差は、重なっている間は向きが逆になるので使えない。
+    // ここを誤ると押し戻しが逆向きになり互いを引き寄せてしまう
     Vec3f collNormal = minAxis;
-    if (Vec3f(pB - pA).dot(collNormal) < 0) {
+    if (Vec3f(_shapeB.center_ - _shapeA.center_).dot(collNormal) < 0) {
         collNormal = -collNormal;
     }
 
