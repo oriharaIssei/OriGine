@@ -1,6 +1,7 @@
 #include "InstancedMeshManager.h"
 
 #include "model/Impostor.h"
+#include "profiler/CallCounter.h"
 
 /// engine
 #include "Engine.h"
@@ -414,6 +415,9 @@ void InstancedMeshManager::Render(
                 // SV_InstanceID は常に 0 から開始するため、オフセットをルート定数で渡す
                 _cmdList->SetGraphicsRoot32BitConstant(_offsetBufferIndex, batch.startInstance, 0);
 
+                PROFILE_COUNT_ADD("Render.Triangles", uint64_t(batch.mesh->GetIndexSize()) / 3 * batch.instanceCount);
+                PROFILE_COUNT_ADD("Render.Instances", batch.instanceCount);
+                PROFILE_COUNT("Render.DrawCalls");
                 _cmdList->DrawIndexedInstanced(
                     static_cast<UINT>(batch.mesh->GetIndexSize()),
                     batch.instanceCount,

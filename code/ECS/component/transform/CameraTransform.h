@@ -55,16 +55,26 @@ public:
     Matrix4x4 projectionMat = MakeMatrix4x4::Identity();
 
 public:
+    /// <summary>
+    /// ビュー行列から平行移動を除いたもの。描画は「カメラ相対の位置」に変えてからこれを掛ける。
+    /// カメラの位置はワールド行列の側で先に引く(ViewProjection を使う頂点シェーダを参照)
+    /// </summary>
+    Matrix4x4 GetViewRotation() const {
+        Matrix4x4 rotation = viewMat;
+        rotation[3][0] = rotation[3][1] = rotation[3][2] = 0.f;
+        return rotation;
+    }
+
     struct ConstantBuffer {
-        Vec3f cameraPos;
+        Vec3f cameraPos; // カメラのワールド座標
         float padding;
-        Matrix4x4 view; // ワールド → ビュー変換行列
+        Matrix4x4 view; // カメラ相対 → ビュー変換行列(回転だけ)
         Matrix4x4 viewTranspose;
         Matrix4x4 projection; // ビュー → プロジェクション変換行列
         ConstantBuffer& operator=(const CameraTransform& _comp) {
-            cameraPos     = _comp.viewMat[3];
-            view          = _comp.viewMat;
-            viewTranspose = _comp.viewMat.transpose();
+            cameraPos     = _comp.translate;
+            view          = _comp.GetViewRotation();
+            viewTranspose = view.transpose();
             projection    = _comp.projectionMat;
             return *this;
         }

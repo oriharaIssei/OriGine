@@ -19,16 +19,9 @@ namespace OriGine {
 class Frustum {
 public:
     explicit Frustum(const CameraTransform& _camera) {
-        Matrix4x4 viewRotation = _camera.viewMat;
-        for (int axis = 0; axis < 3; ++axis) {
-            // 行ベクトル規約: view の平行移動 t = -p * R なので p = -t * R^T
-            cameraPos_[axis] = -(_camera.viewMat[3][0] * _camera.viewMat[axis][0]
-                                 + _camera.viewMat[3][1] * _camera.viewMat[axis][1]
-                                 + _camera.viewMat[3][2] * _camera.viewMat[axis][2]);
-            viewRotation[3][axis] = 0.f;
-        }
+        cameraPos_ = _camera.translate;
         projectionScale_ = _camera.projectionMat[1][1];
-        const Matrix4x4 clip = viewRotation * _camera.projectionMat;
+        const Matrix4x4 clip = _camera.GetViewRotation() * _camera.projectionMat;
 
         // -w <= x <= w、-w <= y <= w、0 <= z <= w をそのまま平面にする(clip = v * M なので列どうしの和と差)。
         // 4 の倍数に揃えるため、最後の2枠には far を重ねて入れる

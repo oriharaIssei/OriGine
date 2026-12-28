@@ -195,7 +195,8 @@ void GpuParticleRenderSystem::StartRender() {
 
     // カメラの回転行列を反転してワールド空間への変換行列を作成
     perViewBuffer_->billboardMat      = cameraRotationMat.inverse();
-    perViewBuffer_->viewProjectionMat = cameraTransform.viewMat * cameraTransform.projectionMat;
+    perViewBuffer_->viewProjectionMat = cameraRotationMat * cameraTransform.projectionMat;
+    perViewBuffer_->cameraPos         = cameraTransform.translate;
     perViewBuffer_.ConvertToBuffer();
 
     perViewBuffer_.SetForRootParameter(dxCommand_->GetCommandList(), 1);

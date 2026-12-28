@@ -149,14 +149,18 @@ struct GpuParticleEmitSphere {
 struct PerView {
     Matrix4x4 viewProjectionMat;
     Matrix4x4 billboardMat;
+    Vec3f cameraPos;
 
     struct ConstantBuffer {
         Matrix4x4 viewProjectionMat;
         Matrix4x4 billboardMat;
+        Vec3f cameraPos;
+        float padding;
 
         ConstantBuffer& operator=(const PerView& other) {
             viewProjectionMat = other.viewProjectionMat;
             billboardMat      = other.billboardMat;
+            cameraPos         = other.cameraPos;
             return *this;
         }
     };

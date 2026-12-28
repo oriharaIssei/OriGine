@@ -23,7 +23,10 @@ ConstantBuffer<ViewProjection> gViewProjection : register(b1);
 VsOutput main(ColoredVertexData input)
 {
     VsOutput output;
-    float4x4 vpvMat = mul(mul(gWorldTransform.worldMat, gViewProjection.view), gViewProjection.projection);
+    // カメラからの相対位置にしてから掛ける。遠い場所では、大きな座標どうしの足し引きで mm 単位の桁が落ちて絵が震える
+    float4x4 relativeWorld = gWorldTransform.worldMat;
+    relativeWorld[3].xyz -= gViewProjection.cameraPos;
+    float4x4 vpvMat = mul(mul(relativeWorld, gViewProjection.view), gViewProjection.projection);
     output.pos = mul(input.pos, vpvMat);
     output.color = input.color;
     return output;

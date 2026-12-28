@@ -440,6 +440,35 @@ TestCaseResult Lod_WorksWithoutInstancing() {
     return r;
 }
 
+/// <summary>原点から 90km 離れた場所でも(桁落ちを見分けやすいよう、実際に使う 10km より大きく取る)、原点の近くと同じ絵になること</summary>
+TestCaseResult CameraRelative_SameImageFarAway() {
+    TestCaseResult r;
+    // どちらも 1/128 の倍数にして、位置そのものは float で正確に表せるようにする(残る差は描画の計算の誤差だけになる)
+    const Vec3f offsets[] = {{0.f, 0.f, 0.f}, {65536.f, 512.f, -65536.f}};
+    Image images[2][2];
+    for (int place = 0; place < 2; ++place) {
+        RenderWorld world;
+        for (int i = 0; i < 12; ++i) {
+            world.AddModel(Vec3f(offsets[place] + Vec3f(float(i % 4) * 0.75f - 1.125f, float(i / 4) * 0.75f - 0.75f, float(i) * 0.25f)), 0.25f);
+        }
+        for (int step = 0; step < 2; ++step) {
+            // カメラを 1/128 (約 8mm)だけ動かす。遠くで桁落ちしていると、この動きが絵に正しく出ない
+            world.SetCamera(Vec3f(offsets[place] + Vec3f(float(step) / 128.f, 0.f, -4.f)), Quaternion::RotateAxisAngle({0.f, 1.f, 0.f}, 0.1f));
+            images[place][step] = world.Draw();
+        }
+    }
+    const size_t drawn = CountDrawnPixels(images[0][0]);
+    const size_t moved = CountDifferentPixels(images[0][0], images[0][1], 8);
+    for (int step = 0; step < 2; ++step) {
+        const size_t different = CountDifferentPixels(images[0][step], images[1][step], 8);
+        // 照明と影は絶対座標のまま計算しているので、完全には一致しない。2026-12-28 の実測でずれた画素は 4%、
+        // カメラ相対にする前の式(ビュー行列に平行移動を含める)では 17%。その間に境目を置く
+        Check(r, drawn > 10000 && different * 100 < drawn * 8, std::format("camera {}: {} of {} pixels differ far away", step, different, drawn));
+    }
+    Check(r, moved > 0, std::format("moving the camera by 8 mm changes {} pixels", moved));
+    return r;
+}
+
 } // namespace
 
 std::vector<TestCaseEntry> MakeRenderTestCases() {
@@ -451,6 +480,7 @@ std::vector<TestCaseEntry> MakeRenderTestCases() {
         {"Lod_SwitchesOnceAtEachBoundary", &Lod_SwitchesOnceAtEachBoundary},
         {"Lod_LooksLikeTheOriginal", &Lod_LooksLikeTheOriginal},
         {"Lod_WorksWithoutInstancing", &Lod_WorksWithoutInstancing},
+        {"CameraRelative_SameImageFarAway", &CameraRelative_SameImageFarAway},
     };
 }
 

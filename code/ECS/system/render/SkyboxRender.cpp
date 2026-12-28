@@ -97,10 +97,11 @@ void SkyboxRender::RenderingBy(BlendMode _blendMode, bool /*_isCulling*/) {
         IConstantBuffer<EmbeddedTransform>& meshTransform = renderer->GetTransformBuff();
         CameraTransform cameraTransform           = CameraManager::GetInstance()->GetTransform(GetScene());
 
-        meshTransform->translate = cameraTransform.translate;
+        // 空は常にカメラを中心に置くので、カメラ相対では位置が 0 になる
+        meshTransform->translate = {0.f, 0.f, 0.f};
         meshTransform->UpdateMatrix();
 
-        const Matrix4x4& viewMat = cameraTransform.viewMat;
+        const Matrix4x4 viewMat  = cameraTransform.GetViewRotation();
         const Matrix4x4& projMat = cameraTransform.projectionMat;
         meshTransform->worldMat  = meshTransform->worldMat * viewMat * projMat;
         meshTransform.ConvertToBuffer();

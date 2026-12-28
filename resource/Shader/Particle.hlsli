@@ -48,4 +48,5 @@ struct PerView
 {
     float4x4 viewProjection;
     float4x4 billboardMat;
+    float3 cameraPos;
 };
