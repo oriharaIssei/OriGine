@@ -62,7 +62,9 @@ void MoveSystemByRigidBody::Update(){
 		deltaTimes_[i] = timer->GetScaledDeltaTime(names[i]);
 	}
 
-	ParallelForEachRowFiltered<With<>, Without<Parent>, Translate, Rigidbody>(repository,16384,[this](EntityId,Translate& _translate,Rigidbody& _rigidbody){
+	// 計算だけなら 1 万行を超えるまで分けなくてよいが、フレームで最初の並列処理なので、
+	// ここで起こしておくと直後の行列計算が待たされない。それを見込んで少し早めに分ける
+	ParallelForEachRowFiltered<With<>, Without<Parent>, Translate, Rigidbody>(repository,8192,[this](EntityId,Translate& _translate,Rigidbody& _rigidbody){
 		AddXYZ(_translate.value,Advance(_rigidbody));
 	});
 
