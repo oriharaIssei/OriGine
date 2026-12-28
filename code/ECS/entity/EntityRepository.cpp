@@ -1,5 +1,7 @@
 #include "EntityRepository.h"
 
+#include "job/JobSystem.h"
+
 #include "entity/Entity.h"
 
 /// stl
@@ -43,6 +45,7 @@ void EntityRepository::Finalize() {
 /// EntityIndex の 確保
 /// </summary>
 int32_t EntityRepository::AllocateIndex() {
+    JobSystem::CheckStructuralChange("EntityRepository::AllocateIndex");
     // 生存数が容量上限に達したらプールを倍のサイズに拡張する
     if (entityActiveBits_.GetTrueCount() >= size_) {
         size_ *= 2;
@@ -184,6 +187,7 @@ bool OriGine::EntityRepository::UnregisterUniqueEntity(Entity* _entity) {
 /// Entity 削除
 /// </summary>
 bool EntityRepository::RemoveEntity(const EntityHandle& _handle) {
+    JobSystem::CheckStructuralChange("EntityRepository::RemoveEntity");
     auto it = uuidToIndex_.find(_handle.uuid);
     if (it == uuidToIndex_.end()) {
         return false;

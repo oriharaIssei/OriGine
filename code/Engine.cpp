@@ -16,6 +16,7 @@
 #include "component/material/light/LightManager.h"
 #include "imGuiManager/ImGuiManager.h"
 #include "input/InputManager.h"
+#include "job/JobSystem.h"
 #include "model/ModelManager.h"
 #include "scene/SceneManager.h"
 #include "directX12/ShaderManager.h"
@@ -90,6 +91,7 @@ void Engine::CreateDsv() {
 void Engine::Initialize() {
     // 計測基盤: メインスレッドの表示名を設定しておく(Debug/Develop構成のみ意味を持つ)
     Profiler::GetInstance()->SetCurrentThreadName("Main");
+    JobSystem::GetInstance()->Start();
 
     window_ = std::make_unique<WinApp>();
 
@@ -182,6 +184,7 @@ void Engine::Initialize() {
 
 /// <summary> エンジンの終了処理. 各システムの Finalize を逆順に呼び出し、DX12 リソースを安全に解放する. </summary>
 void Engine::Finalize() {
+    JobSystem::GetInstance()->Stop();
 
     // Initialize と逆順に破棄するのが基本方針。
 

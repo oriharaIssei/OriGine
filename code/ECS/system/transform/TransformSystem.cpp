@@ -15,7 +15,7 @@ void TransformSystem::Update(EntityRepository& _entityRepository, ComponentRepos
     PROFILE_SCOPE("TransformSystem");
 
     // 深さ 0: Parent を持たない Archetype の Chunk を直接走査する
-    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, QueryDetail::Without<Parent>, Scale, Rotate, Translate, Matrix>(
+    QueryDetail::ParallelForEachRowFiltered<QueryDetail::With<>, QueryDetail::Without<Parent>, Scale, Rotate, Translate, Matrix>(
         _componentRepository, [](EntityId, Scale& _scale, Rotate& _rotate, Translate& _translate, Matrix& _matrix) {
             // クォータニオンの長さが1からずれると拡大縮小が混ざるので、毎回正規化する
             _rotate.value = Quaternion::Normalize(_rotate.value);
@@ -23,6 +23,7 @@ void TransformSystem::Update(EntityRepository& _entityRepository, ComponentRepos
         });
 
     // 深さ 1 以上: 浅い順
+    // ponytail: 1 スレッド。親のある Entity が数千を超えて重くなったら、深さごとに手分けする(同じ深さどうしは親子にならない)
     broken_.clear();
     for (const auto& level : _hierarchy.GetLevels()) {
         for (const EntityRef ref : level) {

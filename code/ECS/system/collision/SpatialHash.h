@@ -1,6 +1,7 @@
 #pragma once
 
 /// stl
+#include <algorithm>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -73,10 +74,61 @@ public:
     void GetAllPairs(std::vector<std::pair<EntityHandle, EntityHandle>>& _outPairs);
 
     /// <summary>
-    /// 全ての衝突候補ペアを登録順の添字で取得する(確保を伴わない版。毎フレームの本線はこちら)
+    /// 全ての衝突候補ペアを登録順の添字で取得する(1 スレッド版。毎フレームの本線は Build + ForEachPair)
     /// </summary>
     /// <param name="_outPairs">結果(first &lt; second、重複なし、毎回同じ順)</param>
     void GetAllPairsIndexed(std::vector<std::pair<uint32_t, uint32_t>>& _outPairs);
+
+    /// <summary>
+    /// 件数を先に決めて、中身は SetItem で埋める登録方法。Insert を _count 回呼ぶのと同じ結果になる
+    /// </summary>
+    void Resize(uint32_t _count);
+
+    /// <summary>
+    /// _index 番目の登録を書く。別々の _index なら複数のスレッドから同時に呼んでよい
+    /// </summary>
+    void SetItem(uint32_t _index, const EntityHandle& _entity, const Bounds::AABB& _aabb) {
+        items_[_index].handle = _entity;
+        GetCellRange(_aabb, items_[_index].minCell, items_[_index].maxCell);
+    }
+
+    /// <summary>
+    /// 登録をセル順に並べる。ForEachPair の前に呼ぶこと
+    /// </summary>
+    void Build();
+
+    /// <summary>
+    /// 登録のあるセルの数(Build の後に有効)
+    /// </summary>
+    uint32_t GetCellCount() const { return cellBegins_.empty() ? 0 : static_cast<uint32_t>(cellBegins_.size() - 1); }
+
+    /// <summary>
+    /// [_cellBegin, _cellEnd) 番目のセルが受け持つ候補ペアに _fn(a, b) を呼ぶ(a &lt; b)。
+    /// 全セルを分けて呼べば全ペアがちょうど1回ずつ出るので、セルの範囲ごとに別々のスレッドで呼べる
+    /// </summary>
+    template <typename Fn>
+    void ForEachPair(uint32_t _cellBegin, uint32_t _cellEnd, Fn&& _fn) const {
+        for (uint32_t c = _cellBegin; c < _cellEnd; ++c) {
+            const CellKey cell = entries_[cellBegins_[c]].cell;
+            const uint32_t end = cellBegins_[c + 1];
+            for (uint32_t i = cellBegins_[c]; i < end; ++i) {
+                const CellKey& a = items_[entries_[i].item].minCell;
+                for (uint32_t j = i + 1; j < end; ++j) {
+                    const CellKey& b = items_[entries_[j].item].minCell;
+
+                    // 重複排除は集合(std::set)ではなく「代表セル」で行う。
+                    // 2体が共有するセルは、両者のセル範囲の交差(箱)になり、その最小隅のセルが必ず1つだけ
+                    // 存在する。このセルのときだけ出力すれば、同じペアが別のセルで見つかっても捨てられ、
+                    // ペアごとのノード確保も比較も要らない
+                    if (cell.x != (std::max)(a.x, b.x) || cell.y != (std::max)(a.y, b.y) || cell.z != (std::max)(a.z, b.z)) {
+                        continue;
+                    }
+                    // 区間内は登録順に並んでいるので a < b が保証される
+                    _fn(entries_[i].item, entries_[j].item);
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// 登録順の添字からハンドルを引く
@@ -117,11 +169,6 @@ private:
         uint32_t item;
     };
 
-    /// <summary>
-    /// entries_ をセル順 → 登録順に並べる(Insert 以降の初回だけ)
-    /// </summary>
-    void SortEntries();
-
     float cellSize_;
     float inverseCellSize_; // 除算を避けるため逆数を保持
 
@@ -132,11 +179,16 @@ private:
     // セルごとに vector を持つハッシュマップだと、毎フレームの全破棄でセル数ぶんの確保・解放が走る。
     // 平らな配列にしてセルで並べ替えれば、同じセルのものが連続し、容量も毎フレーム使い回せる
     std::vector<CellEntry> entries_;
-    bool entriesSorted_ = true;
+    std::vector<uint32_t> cellBegins_; // 登録のあるセルごとの entries_ 内の先頭。末尾に全体の件数を足してある
+    bool built_ = true;
 
-    // SortEntries の作業領域(容量を使い回すためにメンバで持つ)
-    std::vector<uint32_t> cellOffsets_;
-    std::vector<CellEntry> sortBuffer_;
+    // Build の作業領域(容量を使い回すためにメンバで持つ)
+    struct BlockRange {
+        CellKey lo, hi; // このブロックの登録が占めるセルの範囲
+        size_t entryCount;
+    };
+    std::vector<BlockRange> blocks_;
+    std::vector<uint32_t> cellOffsets_; // [ブロック][セル] の順
 };
 
 } // namespace OriGine

@@ -92,9 +92,20 @@ protected:
     SpatialHash spatialHash_;
 
     /// <summary>
-    /// 衝突候補ペア(SpatialHash への登録順の添字)
+    /// 包含AABBが重なっているペア(SpatialHash への登録順の添字)
     /// </summary>
     std::vector<std::pair<uint32_t, uint32_t>> collisionPairs_;
+
+    /// <summary>
+    /// ペアを集めるときの、スレッドごとの書き込み先。
+    /// padding は、隣のスレッドの vector の管理情報と同じキャッシュラインに載せないため(フォルスシェアリング対策)
+    /// </summary>
+    struct PairBuffer {
+        std::vector<std::pair<uint32_t, uint32_t>> pairs;
+        uint64_t candidateCount = 0; // AABB で落とす前の候補の数(計測用)
+        char padding[64]{};
+    };
+    std::vector<PairBuffer> pairBuffers_;
 
     /// <summary>
     /// SpatialHash への登録順の添字 → EntityId
@@ -122,11 +133,6 @@ protected:
     /// </summary>
     std::vector<EntityColliderRefs> colliderRefs_;
 
-    /// <summary>
-    /// 包含AABBが有効になった Entity の EntityId(SpatialHash への登録順)。
-    /// 対象はコライダーを持つ全 Entity で、並びは Archetype 走査順(決定的)。毎フレーム作り直すが容量は保持する
-    /// </summary>
-    std::vector<EntityId> orderedIds_;
     /// <summary>
     /// EntityId 添字の包含AABB作業領域
     /// </summary>

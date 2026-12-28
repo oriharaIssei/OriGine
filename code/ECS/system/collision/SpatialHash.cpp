@@ -1,5 +1,6 @@
 #include "SpatialHash.h"
 
+#include "job/JobSystem.h"
 #include "profiler/Profiler.h"
 
 #include <algorithm>
@@ -26,57 +27,93 @@ void SpatialHash::SetCellSize(float _cellSize) {
 /// </summary>
 void SpatialHash::Clear() {
     items_.clear();
-    entries_.clear();
-    entriesSorted_ = true;
+    built_ = false;
 }
 
 /// <summary>
-/// エンティティのAABBが属するセルすべてに登録する
+/// エンティティを1件登録する。またぐセルへの展開は Build でまとめて行う
 /// </summary>
 void SpatialHash::Insert(const EntityHandle& _entity, const Bounds::AABB& _aabb) {
-    Item item;
-    item.handle = _entity;
-    GetCellRange(_aabb, item.minCell, item.maxCell);
+    items_.emplace_back();
+    SetItem(static_cast<uint32_t>(items_.size() - 1), _entity, _aabb);
+    built_ = false;
+}
 
-    const uint32_t index = static_cast<uint32_t>(items_.size());
-    items_.push_back(item);
-
-    // AABBがカバーする全てのセルに登録
-    // 1つのセルにだけ入れると、セルの境界をまたぐオブジェクトが隣のセルから見えなくなり
-    // 衝突を取りこぼす。跨る全セルに重複して登録することでどのセルからでも発見できる
-    // (その代償として、同じペアが複数のセルで見つかるためGetAllPairs側で重複排除が必要)
-    for (int32_t z = item.minCell.z; z <= item.maxCell.z; ++z) {
-        for (int32_t y = item.minCell.y; y <= item.maxCell.y; ++y) {
-            for (int32_t x = item.minCell.x; x <= item.maxCell.x; ++x) {
-                entries_.push_back(CellEntry{CellKey{x, y, z}, index});
-            }
-        }
-    }
-    entriesSorted_ = false;
+void SpatialHash::Resize(uint32_t _count) {
+    items_.resize(_count);
+    built_ = false;
 }
 
 /// <summary>
-/// entries_ をセル順(x,y,z) → 登録順に並べる。
+/// 登録をセル順(x,y,z) → 登録順に並べた entries_ と、セルごとの先頭 cellBegins_ を作る。
 /// セルの番号は小さな整数に詰められるので、比較で並べ替えるよりセルごとの件数を数えて置く方が速い。
-/// entries_ は登録順に積まれていて、数えて置く方法は元の順を保つので、同じセルの中は登録順のままになる
 /// </summary>
-void SpatialHash::SortEntries() {
-    if (entriesSorted_) {
+/// <remarks>
+/// 登録を連続したブロックに分け、ブロックごとに数えて、ブロックごとの置き場所を決めてから同時に書く。
+/// 置き場所は「セル → ブロック → 登録順」の順に割り当てるので、ブロック数(スレッド数)によらず同じ並びになる。
+///
+/// AABBがカバーする全てのセルに登録するのは、1つのセルにだけ入れると、セルの境界をまたぐオブジェクトが
+/// 隣のセルから見えなくなり衝突を取りこぼすため(代償として同じペアが複数のセルで見つかるので、ForEachPair で除く)
+/// </remarks>
+void SpatialHash::Build() {
+    if (built_) {
         return;
     }
     PROFILE_SCOPE("Collision.Sort");
-    entriesSorted_ = true;
-    if (entries_.empty()) {
+    built_ = true;
+    cellBegins_.clear();
+    if (items_.empty()) {
+        entries_.clear();
         return;
     }
 
-    // 登録のある範囲だけを格子とみなして番号を振る
-    CellKey lo = items_.front().minCell;
-    CellKey hi = items_.front().maxCell;
-    for (const Item& item : items_) {
-        lo = {(std::min)(lo.x, item.minCell.x), (std::min)(lo.y, item.minCell.y), (std::min)(lo.z, item.minCell.z)};
-        hi = {(std::max)(hi.x, item.maxCell.x), (std::max)(hi.y, item.maxCell.y), (std::max)(hi.z, item.maxCell.z)};
+    JobSystem* jobs = JobSystem::GetInstance();
+    // これより少ないと、分けて数える手間の方が大きい
+    constexpr size_t kParallelItems = 1024;
+    uint32_t blockCount             = items_.size() < kParallelItems ? 1 : jobs->GetThreadCount();
+
+    // _fn(item の添字, セル) をブロック _block の全登録・全セルに呼ぶ
+    const auto forEachCell = [&](uint32_t _block, auto&& _fn) {
+        const size_t end = items_.size() * (_block + 1) / blockCount;
+        for (size_t i = items_.size() * _block / blockCount; i < end; ++i) {
+            const Item& item = items_[i];
+            for (int32_t x = item.minCell.x; x <= item.maxCell.x; ++x) {
+                for (int32_t y = item.minCell.y; y <= item.maxCell.y; ++y) {
+                    for (int32_t z = item.minCell.z; z <= item.maxCell.z; ++z) {
+                        _fn(static_cast<uint32_t>(i), CellKey{x, y, z});
+                    }
+                }
+            }
+        }
+    };
+
+    // 登録のある範囲と件数
+    blocks_.resize(blockCount);
+    jobs->ParallelFor(blockCount, 1, [&](uint32_t _begin, uint32_t _end, uint32_t) {
+        for (uint32_t block = _begin; block < _end; ++block) {
+            const size_t first = items_.size() * block / blockCount;
+            const size_t last  = items_.size() * (block + 1) / blockCount;
+            // 隣のブロックと同じキャッシュラインに書き続けないよう、手元で集計してから置く
+            BlockRange range{items_[first].minCell, items_[first].maxCell, 0};
+            for (size_t i = first; i < last; ++i) {
+                const Item& item = items_[i];
+                range.lo         = {(std::min)(range.lo.x, item.minCell.x), (std::min)(range.lo.y, item.minCell.y), (std::min)(range.lo.z, item.minCell.z)};
+                range.hi         = {(std::max)(range.hi.x, item.maxCell.x), (std::max)(range.hi.y, item.maxCell.y), (std::max)(range.hi.z, item.maxCell.z)};
+                range.entryCount += size_t(int64_t(item.maxCell.x) - item.minCell.x + 1) * size_t(int64_t(item.maxCell.y) - item.minCell.y + 1) * size_t(int64_t(item.maxCell.z) - item.minCell.z + 1);
+            }
+            blocks_[block] = range;
+        }
+    });
+    CellKey lo   = blocks_[0].lo;
+    CellKey hi   = blocks_[0].hi;
+    size_t total = 0;
+    for (const BlockRange& block : blocks_) {
+        lo = {(std::min)(lo.x, block.lo.x), (std::min)(lo.y, block.lo.y), (std::min)(lo.z, block.lo.z)};
+        hi = {(std::max)(hi.x, block.hi.x), (std::max)(hi.y, block.hi.y), (std::max)(hi.z, block.hi.z)};
+        total += block.entryCount;
     }
+    entries_.resize(total);
+
     const int64_t sizeX = int64_t(hi.x) - lo.x + 1;
     const int64_t sizeY = int64_t(hi.y) - lo.y + 1;
     const int64_t sizeZ = int64_t(hi.z) - lo.z + 1;
@@ -84,26 +121,46 @@ void SpatialHash::SortEntries() {
     // 格子が登録数に比べて広すぎる(遠くに1体だけ離れている等)と、数える表の初期化の方が重くなり、
     // メモリも際限なく増える。そのときは比較ソートに任せる。先に各軸を見るのは積の桁あふれを避けるため
     constexpr int64_t kMinCellLimit = 4096;
-    const int64_t cellLimit         = (std::max)(kMinCellLimit, int64_t(entries_.size()) * 16);
+    const int64_t cellLimit         = (std::max)(kMinCellLimit, int64_t(total) * 16);
     if (sizeX <= cellLimit && sizeY <= cellLimit && sizeX * sizeY <= cellLimit && sizeZ <= cellLimit && sizeX * sizeY * sizeZ <= cellLimit) {
+        const size_t cellCount = static_cast<size_t>(sizeX * sizeY * sizeZ);
+        if (cellCount > total) {
+            blockCount = 1; // 表はブロックの数だけ要る。ほとんど空の表を何枚も作ると、数えるより初期化が重くなる
+        }
         const auto toIndex = [&](const CellKey& _cell) {
             return static_cast<size_t>((int64_t(_cell.x - lo.x) * sizeY + (_cell.y - lo.y)) * sizeZ + (_cell.z - lo.z));
         };
-        cellOffsets_.assign(static_cast<size_t>(sizeX * sizeY * sizeZ) + 1, 0);
-        for (const CellEntry& entry : entries_) {
-            ++cellOffsets_[toIndex(entry.cell) + 1];
+        cellOffsets_.assign(cellCount * blockCount, 0);
+        jobs->ParallelFor(blockCount, 1, [&](uint32_t _begin, uint32_t _end, uint32_t) {
+            for (uint32_t block = _begin; block < _end; ++block) {
+                uint32_t* counts = cellOffsets_.data() + cellCount * block;
+                forEachCell(block, [&](uint32_t, const CellKey& _cell) { ++counts[toIndex(_cell)]; });
+            }
+        });
+        // 件数を置き場所の先頭に置き換える
+        uint32_t running = 0;
+        for (size_t cell = 0; cell < cellCount; ++cell) {
+            const uint32_t begin = running;
+            for (uint32_t block = 0; block < blockCount; ++block) {
+                running += std::exchange(cellOffsets_[cellCount * block + cell], running);
+            }
+            if (running != begin) {
+                cellBegins_.push_back(begin);
+            }
         }
-        for (size_t i = 1; i < cellOffsets_.size(); ++i) {
-            cellOffsets_[i] += cellOffsets_[i - 1];
-        }
-        sortBuffer_.resize(entries_.size());
-        for (const CellEntry& entry : entries_) {
-            sortBuffer_[cellOffsets_[toIndex(entry.cell)]++] = entry;
-        }
-        entries_.swap(sortBuffer_);
+        jobs->ParallelFor(blockCount, 1, [&](uint32_t _begin, uint32_t _end, uint32_t) {
+            for (uint32_t block = _begin; block < _end; ++block) {
+                uint32_t* offsets = cellOffsets_.data() + cellCount * block;
+                forEachCell(block, [&](uint32_t _item, const CellKey& _cell) { entries_[offsets[toIndex(_cell)]++] = CellEntry{_cell, _item}; });
+            }
+        });
+        cellBegins_.push_back(running);
         return;
     }
 
+    blockCount  = 1;
+    size_t head = 0;
+    forEachCell(0, [&](uint32_t _item, const CellKey& _cell) { entries_[head++] = CellEntry{_cell, _item}; });
     // 登録順まで比較に入れるのは、std::sort が不安定でも結果の並びを毎回同じにするため
     std::sort(entries_.begin(), entries_.end(), [](const CellEntry& _l, const CellEntry& _r) {
         if (_l.cell.x != _r.cell.x) {
@@ -117,6 +174,12 @@ void SpatialHash::SortEntries() {
         }
         return _l.item < _r.item;
     });
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        if (i == 0 || !(entries_[i].cell == entries_[i - 1].cell)) {
+            cellBegins_.push_back(static_cast<uint32_t>(i));
+        }
+    }
+    cellBegins_.push_back(static_cast<uint32_t>(entries_.size()));
 }
 
 /// <summary>
@@ -129,40 +192,12 @@ void SpatialHash::SortEntries() {
 /// </remarks>
 void SpatialHash::GetAllPairsIndexed(std::vector<std::pair<uint32_t, uint32_t>>& _outPairs) {
     _outPairs.clear();
-    SortEntries();
-
-    // 同じセルの連続区間 [begin, end) ごとに総当たりする
-    const size_t total = entries_.size();
-    size_t begin       = 0;
-    while (begin < total) {
-        const CellKey cell = entries_[begin].cell;
-        size_t end         = begin + 1;
-        while (end < total && entries_[end].cell == cell) {
-            ++end;
-        }
-
-        for (size_t i = begin; i < end; ++i) {
-            const Item& a = items_[entries_[i].item];
-            for (size_t j = i + 1; j < end; ++j) {
-                const Item& b = items_[entries_[j].item];
-
-                // 重複排除は集合(std::set)ではなく「代表セル」で行う。
-                // 2体が共有するセルは、両者のセル範囲の交差(箱)になり、その最小隅のセルが必ず1つだけ
-                // 存在する。このセルのときだけ出力すれば、同じペアが別のセルで見つかっても捨てられ、
-                // ペアごとのノード確保も比較も要らない
-                if (cell.x != (std::max)(a.minCell.x, b.minCell.x) || cell.y != (std::max)(a.minCell.y, b.minCell.y) || cell.z != (std::max)(a.minCell.z, b.minCell.z)) {
-                    continue;
-                }
-                // 区間内は登録順に並んでいるので first < second が保証される
-                _outPairs.emplace_back(entries_[i].item, entries_[j].item);
-            }
-        }
-        begin = end;
-    }
+    Build();
+    ForEachPair(0, GetCellCount(), [&](uint32_t _a, uint32_t _b) { _outPairs.emplace_back(_a, _b); });
 }
 
 /// <summary>
-/// 衝突候補ペアを EntityHandle で取得する(テストや外部利用向け。毎フレームの本線は GetAllPairsIndexed)
+/// 衝突候補ペアを EntityHandle で取得する(テストや外部利用向け。毎フレームの本線は Build + ForEachPair)
 /// </summary>
 void SpatialHash::GetAllPairs(std::vector<std::pair<EntityHandle, EntityHandle>>& _outPairs) {
     std::vector<std::pair<uint32_t, uint32_t>> indexed;

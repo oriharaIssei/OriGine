@@ -7,6 +7,7 @@
 // ecs
 #include "../component/ComponentInfoRegistry.h"
 // util
+#include "job/JobSystem.h"
 #include "logger/Logger.h"
 
 namespace OriGine{
@@ -183,6 +184,7 @@ namespace OriGine{
 	}
 
 	MovedEntityInfo Archetype::RemoveSlot(Chunk* _targetChunk,uint32_t _targetIndex,bool _destructTarget){
+		JobSystem::CheckStructuralChange("Archetype::RemoveSlot");
 		MovedEntityInfo result{};
 		result.succeeded = true;
 
@@ -249,6 +251,7 @@ namespace OriGine{
 	}
 
 	Chunk* Archetype::GetOrCreateAvailableChunk(){
+		JobSystem::CheckStructuralChange("Archetype::GetOrCreateAvailableChunk");
 		// 1. リストが空、または一番後ろのChunkが定員(chunkCapacity)に達している場合
 		if(chunks_.empty() || chunks_.back()->entityCount_ >= chunkCapacity_){
 			// 新しいChunkをAllocatorから借りて末尾に追加

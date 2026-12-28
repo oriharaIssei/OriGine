@@ -62,7 +62,7 @@ void MoveSystemByRigidBody::Update(){
 		deltaTimes_[i] = timer->GetScaledDeltaTime(names[i]);
 	}
 
-	ForEachRowFiltered<With<>, Without<Parent>, Translate, Rigidbody>(repository,[this](EntityId,Translate& _translate,Rigidbody& _rigidbody){
+	ParallelForEachRowFiltered<With<>, Without<Parent>, Translate, Rigidbody>(repository,[this](EntityId,Translate& _translate,Rigidbody& _rigidbody){
 		AddXYZ(_translate.value,Advance(_rigidbody));
 	});
 

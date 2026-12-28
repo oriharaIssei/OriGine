@@ -24,6 +24,7 @@ namespace OriGine::Benchmark {
 ///   --bench-seed=<uint>        : 乱数シード (既定値 12345)
 ///   --bench-frames=<uint>      : 計測フレーム数 (既定値 600)
 ///   --bench-warmup=<uint>      : 集計から除外する先頭フレーム数 (既定値 60)
+///   --bench-threads=<uint>     : 並列処理のスレッド数。メインスレッドを含む。0 は自動 (既定値 0)
 ///   --bench-csv=<path>         : CSV出力先のベースパス (既定値 "./generated/benchmark/result.csv")
 ///
 /// 対応するCLI引数(保存・読み込みだけの計測。Phase 3 D-2。"--bench-serialize" が必須):

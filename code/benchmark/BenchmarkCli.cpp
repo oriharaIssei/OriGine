@@ -13,6 +13,7 @@
 #include "benchmark/BenchmarkSerializeRunner.h"
 #include "benchmark/BenchmarkTypes.h"
 #include "input/InputManager.h"
+#include "job/JobSystem.h"
 #include "scene/Scene.h"
 #include "scene/SceneManager.h"
 
@@ -32,6 +33,7 @@ constexpr const char* kRadiusPrefix   = "--bench-radius=";
 constexpr const char* kSeedPrefix     = "--bench-seed=";
 constexpr const char* kFramesPrefix   = "--bench-frames=";
 constexpr const char* kWarmupPrefix   = "--bench-warmup=";
+constexpr const char* kThreadsPrefix  = "--bench-threads=";
 constexpr const char* kCsvPrefix      = "--bench-csv=";
 
 constexpr const char* kDefaultCsvPath = "./generated/benchmark/result.csv";
@@ -94,6 +96,11 @@ void ParseBenchmarkArgs(const std::vector<std::string>& _commandLines, Benchmark
             uint32_t v{};
             if (ParseNumber(arg.substr(std::strlen(kWarmupPrefix)), v)) {
                 _config.warmup = v;
+            }
+        } else if (StartsWith(arg, kThreadsPrefix)) {
+            uint32_t v{};
+            if (ParseNumber(arg.substr(std::strlen(kThreadsPrefix)), v)) {
+                JobSystem::GetInstance()->Start(v);
             }
         } else if (StartsWith(arg, kCsvPrefix)) {
             _csvPath = arg.substr(std::strlen(kCsvPrefix));
