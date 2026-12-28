@@ -27,6 +27,7 @@ void SpatialHash::SetCellSize(float _cellSize) {
 /// </summary>
 void SpatialHash::Clear() {
     items_.clear();
+    handles_.clear();
     built_ = false;
 }
 
@@ -35,7 +36,8 @@ void SpatialHash::Clear() {
 /// </summary>
 void SpatialHash::Insert(const EntityHandle& _entity, const Bounds::AABB& _aabb) {
     items_.emplace_back();
-    SetItem(static_cast<uint32_t>(items_.size() - 1), _entity, _aabb);
+    handles_.push_back(_entity);
+    SetItem(static_cast<uint32_t>(items_.size() - 1), _aabb);
     built_ = false;
 }
 
@@ -206,7 +208,7 @@ void SpatialHash::GetAllPairs(std::vector<std::pair<EntityHandle, EntityHandle>>
     _outPairs.clear();
     _outPairs.reserve(indexed.size());
     for (const auto& [a, b] : indexed) {
-        _outPairs.emplace_back(items_[a].handle, items_[b].handle);
+        _outPairs.emplace_back(handles_[a], handles_[b]);
     }
 }
 

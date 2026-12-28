@@ -33,14 +33,15 @@ public:
     /// <summary>
     /// _fn(begin, end, worker) を、[0, _count) を重なりなく分けて呼び、全部終わるまで待つ。
     /// worker は 0..GetThreadCount()-1 で、スレッドごとの作業領域の添字に使う。
-    /// _count が _minGrain 以下なら、分けるほうが高くつくので呼び出し元だけで処理する。
+    /// _count が _minParallelCount 以下なら、呼び出し元だけで処理する。眠っているスレッドを起こすのに
+    /// 数十マイクロ秒かかるので、1 スレッドで 50 マイクロ秒ほどで終わる件数までは分けないほうが速い
     /// _fn から例外を投げてはいけない。_fn の中で呼んだ ParallelFor は、そのスレッドだけで処理する
     /// </summary>
     template <typename Fn>
-    void ParallelFor(uint32_t _count, uint32_t _minGrain, Fn&& _fn) {
+    void ParallelFor(uint32_t _count, uint32_t _minParallelCount, Fn&& _fn) {
         using Body = std::remove_reference_t<Fn>;
         // std::function は確保が起きうるので、関数ポインタと実体のアドレスで渡す
-        Run(_count, _minGrain, [](void* _body, uint32_t _begin, uint32_t _end, uint32_t _worker) { (*static_cast<Body*>(_body))(_begin, _end, _worker); }, const_cast<void*>(static_cast<const void*>(std::addressof(_fn))));
+        Run(_count, _minParallelCount, [](void* _body, uint32_t _begin, uint32_t _end, uint32_t _worker) { (*static_cast<Body*>(_body))(_begin, _end, _worker); }, const_cast<void*>(static_cast<const void*>(std::addressof(_fn))));
     }
 
     /// <summary>
@@ -59,7 +60,7 @@ private:
     JobSystem()  = default;
     ~JobSystem() = default;
 
-    void Run(uint32_t _count, uint32_t _minGrain, RangeFn _fn, void* _body);
+    void Run(uint32_t _count, uint32_t _minParallelCount, RangeFn _fn, void* _body);
 
     struct State;
     static void Drain(State& _state, uint32_t _worker);

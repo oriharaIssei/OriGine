@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <type_traits>
+#include <utility>
 
 /// util
 #include "util/globalVariables/GlobalVariables.h"
@@ -58,15 +59,15 @@ void CollisionCheckSystem::Initialize() {
 namespace {
 
 /// <summary>
-/// _mask を持つ全 Archetype の全 Chunk に _fn(archetype, chunk) を呼ぶ。Chunk 単位で全スレッドに手分けする
+/// _mask を持つ全 Archetype の全 Chunk に _fn(archetype, chunk, worker) を呼ぶ。Chunk 単位で全スレッドに手分けする
 /// </summary>
 template <typename Fn>
 void ParallelForEachChunk(ComponentRepository& _repo, const ComponentMask& _mask, Fn&& _fn) {
     _repo.ForEachArchetype(_mask, [&](Archetype& _archetype) {
-        constexpr uint32_t kMinChunks = 2;
-        JobSystem::GetInstance()->ParallelFor(static_cast<uint32_t>(_archetype.chunks_.size()), kMinChunks, [&](uint32_t _begin, uint32_t _end, uint32_t) {
+        const uint32_t minChunks = 1024 / (std::max)(_archetype.chunkCapacity_, 1u); // 1024 行までは分けない
+        JobSystem::GetInstance()->ParallelFor(static_cast<uint32_t>(_archetype.chunks_.size()), minChunks, [&](uint32_t _begin, uint32_t _end, uint32_t _worker) {
             for (uint32_t i = _begin; i < _end; ++i) {
-                _fn(_archetype, _archetype.chunks_[i]);
+                _fn(_archetype, _archetype.chunks_[i], _worker);
             }
         });
     });
@@ -86,7 +87,7 @@ void ForEachTargetCollider(Scene* _scene, const ComponentMask& _mask, Fn&& _fn) 
     const ComponentTypeId parentId = GetComponentTypeId<Parent>();
     const EntityRepository* entityRepo   = _scene->GetEntityRepository();
     const TransformHierarchy* hierarchy = _scene->GetTransformHierarchy();
-    ParallelForEachChunk(*_scene->GetComponentRepositoryRef(), _mask, [&](Archetype& _archetype, Chunk* _chunk) {
+    ParallelForEachChunk(*_scene->GetComponentRepositoryRef(), _mask, [&](Archetype& _archetype, Chunk* _chunk, uint32_t _worker) {
         const bool hasPose   = (_archetype.componentMask_ & PoseComponentMask()) == PoseComponentMask();
         const bool hasParent = _archetype.componentMask_.test(parentId);
         T* colliders         = reinterpret_cast<T*>(_chunk->buffer_ + _archetype.componentOffsets_[typeId]);
@@ -99,7 +100,7 @@ void ForEachTargetCollider(Scene* _scene, const ComponentMask& _mask, Fn&& _fn) 
                 // 親なしは Rotate がそのままワールド回転。親ありは TransformSystem が合成した値を引く
                 worldRotate = hasParent ? hierarchy->GetWorldRotate(entityRepo->GetRef(ids[i])) : &rotates[i].value;
             }
-            _fn(colliders[i], ids[i], matrices ? &matrices[i].value : nullptr, worldRotate);
+            _fn(colliders[i], ids[i], matrices ? &matrices[i].value : nullptr, worldRotate, _worker);
         }
     });
 }
@@ -142,7 +143,7 @@ void CollisionCheckSystem::Update() {
     };
 
     // 押し戻し情報のクリア
-    ParallelForEachChunk(*repo, collPushbackInfoMask, [&](Archetype& _archetype, Chunk* _chunk) {
+    ParallelForEachChunk(*repo, collPushbackInfoMask, [&](Archetype& _archetype, Chunk* _chunk, uint32_t) {
         const ComponentTypeId id     = GetComponentTypeId<CollisionPushBackInfo>();
         CollisionPushBackInfo* infos = reinterpret_cast<CollisionPushBackInfo*>(_chunk->buffer_ + _archetype.componentOffsets_[id]);
         auto ids                     = _archetype.GetEntityIds(_chunk);
@@ -158,9 +159,18 @@ void CollisionCheckSystem::Update() {
     // EntityId 添字の作業領域に溜める
     {
     PROFILE_SCOPE("Collision.WorldShape");
-    forAllColliders([&](auto& _collider, EntityId _id, const Matrix4x4* _world, const Quaternion* _worldRotate) {
+    workerBuffers_.resize(jobs->GetThreadCount());
+    for (WorkerBuffer& buffer : workerBuffers_) {
+        buffer.touched.clear();
+        buffer.pairs.clear();
+        buffer.candidateCount = 0;
+    }
+    forAllColliders([&](auto& _collider, EntityId _id, const Matrix4x4* _world, const Quaternion* _worldRotate, uint32_t _worker) {
         _collider.SetParent(_world, _worldRotate);
         _collider.StartCollision();
+        if (_collider.HasPreviousCollision()) {
+            workerBuffers_[_worker].touched.push_back(&_collider);
+        }
 
         // 型ごとのポインタ表に登録(CheckEntityPair が GetComponent を引き直さずに済むように)
         using ColliderT = std::remove_reference_t<decltype(_collider)>;
@@ -204,7 +214,7 @@ void CollisionCheckSystem::Update() {
     // 動く球は前フレームの位置まで箱を広げる。AABB との判定は移動線分で行うので、
     // 今の位置だけで絞り込むと、1フレームで通り抜けた相手が候補に残らない
     static const ComponentMask movingSphereMask = BuildComponentMask<Rigidbody, SphereCollider>();
-    ParallelForEachChunk(*repo, movingSphereMask, [&](Archetype& _archetype, Chunk* _chunk) {
+    ParallelForEachChunk(*repo, movingSphereMask, [&](Archetype& _archetype, Chunk* _chunk, uint32_t) {
         const Rigidbody* bodies = reinterpret_cast<const Rigidbody*>(_chunk->buffer_ + _archetype.componentOffsets_[GetComponentTypeId<Rigidbody>()]);
         auto ids                = _archetype.GetEntityIds(_chunk);
         for (uint32_t i = 0; i < _chunk->entityCount_; ++i) {
@@ -218,30 +228,48 @@ void CollisionCheckSystem::Update() {
     });
 
     // SpatialHash への登録は EntityId の順。走査したスレッドや順番によらず、毎フレーム同じ並びになる
-    const auto& entities = entityRepo->GetEntities();
     {
     PROFILE_SCOPE("Collision.Insert");
-    insertedIds_.clear();
-    for (EntityId id = 0; id < capacity; ++id) {
-        const EntityAABBAccum& acc = aabbScratch_[id];
-        if (acc.hasCollider && (acc.maxPoint - acc.minPoint).lengthSq() > 0.0f) {
-            insertedIds_.push_back(id);
+    // 区間ごとに登録する数を数えて書き込む先頭を決めてから、全区間を同時に埋める
+    constexpr EntityId kBlockSize = 1024;
+    const uint32_t blockCount     = (capacity + kBlockSize - 1) / kBlockSize;
+    const auto isInserted         = [](const EntityAABBAccum& _acc) {
+        return _acc.hasCollider && (_acc.maxPoint - _acc.minPoint).lengthSq() > 0.0f;
+    };
+    insertOffsets_.resize(blockCount);
+    jobs->ParallelFor(blockCount, 1, [&](uint32_t _begin, uint32_t _end, uint32_t) {
+        for (uint32_t block = _begin; block < _end; ++block) {
+            const auto first      = aabbScratch_.begin() + block * kBlockSize;
+            const auto last       = aabbScratch_.begin() + (std::min)((block + 1) * kBlockSize, capacity);
+            insertOffsets_[block] = static_cast<uint32_t>(std::count_if(first, last, isInserted));
         }
+    });
+    uint32_t insertedCount = 0;
+    for (uint32_t& offset : insertOffsets_) {
+        insertedCount += std::exchange(offset, insertedCount);
     }
-    const uint32_t insertedCount = static_cast<uint32_t>(insertedIds_.size());
-    spatialHash_.Resize(insertedCount);
+    insertedIds_.resize(insertedCount);
     insertedBounds_.resize(insertedCount);
-    jobs->ParallelFor(insertedCount, 512, [&](uint32_t _begin, uint32_t _end, uint32_t) {
-        for (uint32_t i = _begin; i < _end; ++i) {
-            const EntityAABBAccum& acc = aabbScratch_[insertedIds_[i]];
-            Bounds::AABB entityAABB;
-            entityAABB.center   = (acc.minPoint + acc.maxPoint) * 0.5f;
-            entityAABB.halfSize = (acc.maxPoint - acc.minPoint) * 0.5f;
-            spatialHash_.SetItem(i, entities[insertedIds_[i]].GetHandle(), entityAABB);
-            // 中心 ± 半径の丸めで、ぎりぎり触れているペアを捨てないための余白[m]
-            constexpr float kSlack = 0.001f;
-            const Vec3f slack(kSlack, kSlack, kSlack);
-            insertedBounds_[i] = {acc.minPoint - slack, acc.maxPoint + slack};
+    spatialHash_.Resize(insertedCount);
+    jobs->ParallelFor(blockCount, 1, [&](uint32_t _begin, uint32_t _end, uint32_t) {
+        for (uint32_t block = _begin; block < _end; ++block) {
+            uint32_t slot = insertOffsets_[block];
+            for (EntityId id = block * kBlockSize; id < (std::min)((block + 1) * kBlockSize, capacity); ++id) {
+                const EntityAABBAccum& acc = aabbScratch_[id];
+                if (!isInserted(acc)) {
+                    continue;
+                }
+                Bounds::AABB entityAABB;
+                entityAABB.center   = (acc.minPoint + acc.maxPoint) * 0.5f;
+                entityAABB.halfSize = (acc.maxPoint - acc.minPoint) * 0.5f;
+                spatialHash_.SetItem(slot, entityAABB);
+                // 中心 ± 半径の丸めで、ぎりぎり触れているペアを捨てないための余白[m]
+                constexpr float kSlack = 0.001f;
+                const Vec3f slack(kSlack, kSlack, kSlack);
+                insertedBounds_[slot] = {acc.minPoint - slack, acc.maxPoint + slack};
+                insertedIds_[slot]    = id;
+                ++slot;
+            }
         }
     });
     }
@@ -252,18 +280,13 @@ void CollisionCheckSystem::Update() {
     PROFILE_SCOPE("Collision.Pairs"); // 並べ替えは中の Collision.Sort に分かれる
     spatialHash_.Build();
 
-    pairBuffers_.resize(jobs->GetThreadCount());
-    for (PairBuffer& buffer : pairBuffers_) {
-        buffer.pairs.clear();
-        buffer.candidateCount = 0;
-    }
     const uint32_t cellCount = spatialHash_.GetCellCount();
     // 少数が狭い所に固まることもあるので、分けるかどうかはセルの数ではなく登録数で決める
     // ponytail: 1 つのセルは 1 スレッドが受け持つ。1 セルに数千体集まって偏るなら、セルを小さくする
     constexpr size_t kParallelItems = 256;
     const uint32_t minCells         = insertedIds_.size() < kParallelItems ? cellCount : 1;
     jobs->ParallelFor(cellCount, minCells, [&](uint32_t _begin, uint32_t _end, uint32_t _worker) {
-        PairBuffer& buffer      = pairBuffers_[_worker];
+        WorkerBuffer& buffer    = workerBuffers_[_worker];
         uint64_t candidateCount = 0; // 1 組ごとに共有の配列へ書かないよう、手元で数えてから足す
         spatialHash_.ForEachPair(_begin, _end, [&](uint32_t _a, uint32_t _b) {
             ++candidateCount;
@@ -277,7 +300,7 @@ void CollisionCheckSystem::Update() {
     // どのスレッドがどのセルを取ったかは毎回変わるので、並べ直して判定の順番を固定する
     collisionPairs_.clear();
     [[maybe_unused]] uint64_t candidateCount = 0;
-    for (const PairBuffer& buffer : pairBuffers_) {
+    for (const WorkerBuffer& buffer : workerBuffers_) {
         collisionPairs_.insert(collisionPairs_.end(), buffer.pairs.begin(), buffer.pairs.end());
         candidateCount += buffer.candidateCount;
     }
@@ -289,15 +312,20 @@ void CollisionCheckSystem::Update() {
     // 1 スレッドなのは、当たると両方のコライダーと押し戻し情報の表に書くため(同じ Entity が複数のペアに出てくる)
     {
     PROFILE_SCOPE("Collision.Narrow");
+    // ハンドルは Entity 本体にある。登録時に全員ぶん読むとキャッシュミスが並ぶので、残ったペアの分だけここで引く
+    const auto& entities = entityRepo->GetEntities();
     for (const auto& [a, b] : collisionPairs_) {
-        CheckEntityPair(insertedIds_[a], insertedIds_[b], spatialHash_.GetHandle(a), spatialHash_.GetHandle(b));
+        CheckEntityPair(insertedIds_[a], insertedIds_[b], entities[insertedIds_[a]].GetHandle(), entities[insertedIds_[b]].GetHandle());
     }
     }
 
-    // 衝突判定の記録終了処理
-    forAllColliders([](auto& _collider, EntityId, const Matrix4x4*, const Quaternion*) {
-        _collider.EndCollision();
-    });
+    // 衝突判定の記録終了処理。前フレームに誰かと当たっていたコライダーだけでよいので、
+    // 全コライダーをメモリから読み直さず、開始処理で控えた分だけを回る
+    for (const WorkerBuffer& buffer : workerBuffers_) {
+        for (ICollider* collider : buffer.touched) {
+            collider->EndCollision();
+        }
+    }
 }
 
 /// <summary>

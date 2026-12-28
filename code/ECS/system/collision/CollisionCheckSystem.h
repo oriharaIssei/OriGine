@@ -21,6 +21,7 @@ class CapsuleCollider;
 class SegmentCollider;
 class RayCollider;
 class CollisionPushBackInfo;
+class ICollider;
 
 /// <summary>
 /// 衝突判定システム
@@ -97,15 +98,21 @@ protected:
     std::vector<std::pair<uint32_t, uint32_t>> collisionPairs_;
 
     /// <summary>
-    /// ペアを集めるときの、スレッドごとの書き込み先。
+    /// スレッドごとの書き込み先。
     /// padding は、隣のスレッドの vector の管理情報と同じキャッシュラインに載せないため(フォルスシェアリング対策)
     /// </summary>
-    struct PairBuffer {
+    struct WorkerBuffer {
+        std::vector<ICollider*> touched; // 前フレームに誰かと当たっていたコライダー(終了処理が要るもの)
         std::vector<std::pair<uint32_t, uint32_t>> pairs;
         uint64_t candidateCount = 0; // AABB で落とす前の候補の数(計測用)
         char padding[64]{};
     };
-    std::vector<PairBuffer> pairBuffers_;
+    std::vector<WorkerBuffer> workerBuffers_;
+
+    /// <summary>
+    /// EntityId の区間ごとの、SpatialHash への登録先の先頭
+    /// </summary>
+    std::vector<uint32_t> insertOffsets_;
 
     /// <summary>
     /// SpatialHash への登録順の添字 → EntityId

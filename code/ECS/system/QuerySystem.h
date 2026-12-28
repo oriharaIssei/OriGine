@@ -1,6 +1,7 @@
 #pragma once
 
 /// stl
+#include <algorithm>
 #include <tuple>
 #include <type_traits>
 
@@ -51,13 +52,13 @@ namespace OriGine {
 
 		/// <summary>
 		/// ForEachRowInArchetype を Chunk 単位で手分けする版。Chunk は別々の 64KB なので、書き込みがスレッド間でぶつからない。
-		/// _fn が触ってよいのは渡された行と、読むだけのデータに限る
+		/// _fn が触ってよいのは渡された行と、読むだけのデータに限る。
+		/// 行数が _minRows 以下なら分けない(1 行が軽い処理ほど大きくする。目安は JobSystem::ParallelFor)
 		/// </summary>
 		// ponytail: 手分けは Archetype ごと。小さな Archetype が大量にあると並列にならないので、そのときは全 Chunk を1本に集める
 		template <typename... Ts,typename Fn>
-		inline void ParallelForEachRowInArchetype(Archetype& _archetype,Fn& _fn){
-			constexpr uint32_t kMinChunks = 2;
-			JobSystem::GetInstance()->ParallelFor(static_cast<uint32_t>(_archetype.chunks_.size()),kMinChunks,[&](uint32_t _begin,uint32_t _end,uint32_t){
+		inline void ParallelForEachRowInArchetype(Archetype& _archetype,uint32_t _minRows,Fn& _fn){
+			JobSystem::GetInstance()->ParallelFor(static_cast<uint32_t>(_archetype.chunks_.size()),_minRows / (std::max)(_archetype.chunkCapacity_,1u),[&](uint32_t _begin,uint32_t _end,uint32_t){
 				for(uint32_t i = _begin; i < _end; ++i){
 					ForEachRowInChunk<Ts...>(_archetype,_archetype.chunks_[i],_fn);
 				}
@@ -100,14 +101,14 @@ namespace OriGine {
 
 		/// <summary>ForEachRowFiltered を Chunk 単位で手分けする版(_fn の制約は ParallelForEachRowInArchetype と同じ)</summary>
 		template <typename WithList,typename WithoutList,typename... Ts,typename Fn>
-		inline void ParallelForEachRowFiltered(ComponentRepository& _repo,Fn&& _fn){
+		inline void ParallelForEachRowFiltered(ComponentRepository& _repo,uint32_t _minRows,Fn&& _fn){
 			static const ComponentMask required = BuildComponentMask<Ts...>() | WithList::Mask();
 			static const ComponentMask excluded = WithoutList::Mask();
 			_repo.ForEachArchetype(required,[&](Archetype& _archetype){
 				if((_archetype.componentMask_ & excluded).any()){
 					return;
 				}
-				ParallelForEachRowInArchetype<Ts...>(_archetype,_fn);
+				ParallelForEachRowInArchetype<Ts...>(_archetype,_minRows,_fn);
 			});
 		}
 

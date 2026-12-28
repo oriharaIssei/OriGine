@@ -64,7 +64,7 @@ public:
     /// </summary>
     /// <param name="_entity">エンティティハンドル</param>
     /// <param name="_aabb">オブジェクトのAABB</param>
-    /// <remarks>登録順に 0,1,2... の添字が振られる(GetAllPairsIndexed / GetHandle で使う)</remarks>
+    /// <remarks>登録順に 0,1,2... の添字が振られる(GetAllPairsIndexed / ForEachPair が返す番号)</remarks>
     void Insert(const EntityHandle& _entity, const Bounds::AABB& _aabb);
 
     /// <summary>
@@ -80,15 +80,14 @@ public:
     void GetAllPairsIndexed(std::vector<std::pair<uint32_t, uint32_t>>& _outPairs);
 
     /// <summary>
-    /// 件数を先に決めて、中身は SetItem で埋める登録方法。Insert を _count 回呼ぶのと同じ結果になる
+    /// 件数を先に決めて、中身は SetItem で埋める登録方法。ハンドルは持たないので、結果は添字で受け取る
     /// </summary>
     void Resize(uint32_t _count);
 
     /// <summary>
     /// _index 番目の登録を書く。別々の _index なら複数のスレッドから同時に呼んでよい
     /// </summary>
-    void SetItem(uint32_t _index, const EntityHandle& _entity, const Bounds::AABB& _aabb) {
-        items_[_index].handle = _entity;
+    void SetItem(uint32_t _index, const Bounds::AABB& _aabb) {
         GetCellRange(_aabb, items_[_index].minCell, items_[_index].maxCell);
     }
 
@@ -131,11 +130,6 @@ public:
     }
 
     /// <summary>
-    /// 登録順の添字からハンドルを引く
-    /// </summary>
-    const EntityHandle& GetHandle(uint32_t _index) const { return items_[_index].handle; }
-
-    /// <summary>
     /// 登録されているエンティティ数を取得
     /// </summary>
     size_t GetEntityCount() const { return items_.size(); }
@@ -156,7 +150,6 @@ private:
     /// 登録1件ぶん。セル範囲を持つのは、GetAllPairs で「ペアが共有する最小のセル」を割り出すため
     /// </summary>
     struct Item {
-        EntityHandle handle;
         CellKey minCell;
         CellKey maxCell;
     };
@@ -174,6 +167,7 @@ private:
 
     // 登録されたエンティティ(登録順)
     std::vector<Item> items_;
+    std::vector<EntityHandle> handles_; // Insert で登録したときだけ埋まる(GetAllPairs 用)
 
     // セルごとの登録を1本の配列に平らに並べたもの。
     // セルごとに vector を持つハッシュマップだと、毎フレームの全破棄でセル数ぶんの確保・解放が走る。

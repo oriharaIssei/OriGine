@@ -16,7 +16,7 @@ void TransformSystem::Update(EntityRepository& _entityRepository, ComponentRepos
 
     // 深さ 0: Parent を持たない Archetype の Chunk を直接走査する
     QueryDetail::ParallelForEachRowFiltered<QueryDetail::With<>, QueryDetail::Without<Parent>, Scale, Rotate, Translate, Matrix>(
-        _componentRepository, [](EntityId, Scale& _scale, Rotate& _rotate, Translate& _translate, Matrix& _matrix) {
+        _componentRepository, 1024, [](EntityId, Scale& _scale, Rotate& _rotate, Translate& _translate, Matrix& _matrix) {
             // クォータニオンの長さが1からずれると拡大縮小が混ざるので、毎回正規化する
             _rotate.value = Quaternion::Normalize(_rotate.value);
             _matrix.value = MakeMatrix4x4::Affine(_scale.value, _rotate.value, _translate.value);

@@ -128,6 +128,9 @@ public: // accessor
     const CollisionCategory& GetCollisionCategory() const { return collisionCategory_; }
     void SetCollisionCategory(const CollisionCategory& _category) { collisionCategory_ = _category; }
 
+    /// <summary>前フレームに誰かと当たっていたか(StartCollision の後に有効)。false なら EndCollision は何もしない</summary>
+    bool HasPreviousCollision() const { return !preCollisionStateMap_.empty(); }
+
     // 衝突状態の操作
     /// <summary>
     /// 相手エンティティとの衝突状態を更新する（前フレームに離れていたならEnter、それ以外はStayにする）

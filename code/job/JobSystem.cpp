@@ -120,13 +120,13 @@ void JobSystem::WorkerMain(State& _state, uint32_t _worker) {
     }
 }
 
-void JobSystem::Run(uint32_t _count, uint32_t _minGrain, RangeFn _fn, void* _body) {
+void JobSystem::Run(uint32_t _count, uint32_t _minParallelCount, RangeFn _fn, void* _body) {
     if (_count == 0) {
         return;
     }
     const bool nested = tInParallel;
     std::unique_lock<std::mutex> lock;
-    if (state_ && !nested && _count > _minGrain) {
+    if (state_ && !nested && _count > _minParallelCount) {
         lock = std::unique_lock<std::mutex>(state_->runMutex, std::try_to_lock);
     }
     tInParallel = true;
@@ -142,7 +142,7 @@ void JobSystem::Run(uint32_t _count, uint32_t _minGrain, RangeFn _fn, void* _bod
     state.fn                           = _fn;
     state.body                         = _body;
     state.count                        = _count;
-    state.grain                        = (std::max)({_minGrain, _count / (GetThreadCount() * kSplitPerThread), 1u});
+    state.grain                        = (std::max)(_count / (GetThreadCount() * kSplitPerThread), 1u);
     state.next.value                   = 0;
     state.open.value                   = 1;
     ++state.generation.value;
