@@ -1,5 +1,7 @@
 #include "RenderTexture.h"
 
+#include "profiler/GpuTimer.h"
+
 /// engine
 #include "Engine.h"
 // directX12
@@ -325,6 +327,7 @@ void RenderTexture::PostDraw() {
     ///===============================================================
 
     // コマンドの受付終了 -----------------------------------
+    GpuTimer::GetInstance().Resolve(dxCommand_->GetCommandList().Get());
     hr = dxCommand_->Close();
     if (FAILED(hr)) {
         LOG_ERROR("Failed to close command list. HRESULT: {}", std::to_string(hr));
@@ -343,6 +346,7 @@ void RenderTexture::PostDraw() {
     ///===============================================================
     UINT64 fenceVal = fence->Signal(dxCommand_->GetCommandQueue());
     fence->WaitForFence(fenceVal);
+    GpuTimer::GetInstance().Collect(dxCommand_->GetCommandQueue().Get());
     ///===============================================================
 
     ///===============================================================

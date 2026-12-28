@@ -1,5 +1,7 @@
 #include "Engine.h"
 
+#include "profiler/GpuTimer.h"
+
 /// engine
 #include "asset/AssetSystem.h"
 
@@ -222,6 +224,7 @@ void Engine::Finalize() {
     // 各種グローバルディスクリプタヒープの解放（ヒープを参照しているリソース側は既に片付いている前提）
     dsvHeap_->Finalize();
     rtvHeap_->Finalize();
+    GpuTimer::GetInstance().Finalize();
     srvHeap_->Finalize();
 
     // 上記すべてのDX12オブジェクトが依存していたデバイスは最後に解放する

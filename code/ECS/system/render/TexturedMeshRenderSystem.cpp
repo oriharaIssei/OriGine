@@ -1,5 +1,6 @@
 #include "TexturedMeshRenderSystem.h"
 #include "SkyboxRender.h"
+#include "profiler/GpuTimer.h"
 
 /// engine
 #include "Engine.h"
@@ -109,6 +110,7 @@ void OriGine::TexturedMeshRenderSystem::Update() {
     // だけど、メッシュのTransformをここで更新しているので、暫定対応としておく
     {
         PROFILE_SCOPE("Render.Raytracing");
+        PROFILE_GPU_SCOPE(dxCommand_->GetCommandList().Get(), "GpuNs.Raytracing");
         GetScene()->UpdateRaytracingScene();
     }
     // インスタンシング描画のバッファ更新
@@ -119,6 +121,7 @@ void OriGine::TexturedMeshRenderSystem::Update() {
 
     // レンダリング実行
     PROFILE_SCOPE("Render.Record");
+    PROFILE_GPU_SCOPE(dxCommand_->GetCommandList().Get(), "GpuNs.Draw");
     Rendering();
 }
 
