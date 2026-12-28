@@ -160,8 +160,11 @@ public:
     /// <param name="_raytracingScene">影を落とす形を登録する先。無ければ nullptr</param>
     void RecordCulling(ID3D12GraphicsCommandList6* _commandList, const Frustum& _frustum, bool _isCullingEnabled, RaytracingScene* _raytracingScene);
 
-    /// <summary>TLAS に入れるインスタンスの数。使っていない番号も(影を落とさない形で)含む</summary>
-    uint32_t GetTlasInstanceCount() const { return parts_.Size(); }
+    /// <summary>
+    /// TLAS に入れるインスタンスの数。使っていない番号も(影を落とさない形で)含む。
+    /// 影を落とす物が1つも無ければ 0(5 万体分の構築は GPU で 3 ms 以上かかるので、無駄に作らない)
+    /// </summary>
+    uint32_t GetTlasInstanceCount() const { return litPartCount_.load(std::memory_order_relaxed) > 0 ? parts_.Size() : 0; }
     /// <summary>TLAS のインスタンスを書く計算を積む。_target は UAV として書ける状態であること</summary>
     void RecordTlasInstances(ID3D12GraphicsCommandList* _commandList, D3D12_GPU_VIRTUAL_ADDRESS _target);
 
@@ -217,6 +220,11 @@ private:
     /// <summary>設定を写す。まとめ方が変わる変化を見つけたら false(_canRestructure なら、それも写して true)</summary>
     template <typename PartOf>
     bool Write(uint32_t _index, const Source& _source, PartOf&& _partOf, bool _isNew, bool _canRestructure);
+    /// <summary>materials_ を書き、ライティングが有効な部品の数を合わせる。違う部品なら複数スレッドから呼んでよい</summary>
+    void SetMaterial(uint32_t _part, const Material::ConstantBuffer& _material) {
+        litPartCount_.fetch_add((_material.enableLighting ? 1 : 0) - (materials_[_part].enableLighting ? 1 : 0), std::memory_order_relaxed);
+        materials_.Set(_part, _material);
+    }
     uint32_t Allocate(ModelMeshData* _model);
     uint32_t FindOrAddModel(ModelMeshData* _model);
     /// <summary>描画のまとめ方(slots_ と candidates_)を作り直す</summary>
@@ -233,6 +241,7 @@ private:
     std::vector<PartData> partData_;
     std::unordered_map<uint32_t, std::vector<uint32_t>> freeInstances_; // メッシュの数 → 空いた番号(部品の並びごと使い回す)
     uint32_t aliveCount_ = 0;
+    std::atomic<int32_t> litPartCount_ = 0;
     uint32_t frame_      = 0;
     bool isSlotsDirty_   = false;
 
@@ -335,7 +344,7 @@ bool InstancedMeshManager::Write(uint32_t _index, const Source& _source, PartOf&
             buffer.specularColor          = source.material->specularColor_;
             buffer.environmentCoefficient = source.material->environmentCoefficient_;
             if (_isNew || std::memcmp(&buffer, &materials_[part], sizeof(buffer)) != 0) {
-                materials_.Set(part, buffer);
+                SetMaterial(part, buffer);
             }
         }
 

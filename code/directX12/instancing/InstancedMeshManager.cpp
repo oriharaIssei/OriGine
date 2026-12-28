@@ -131,6 +131,7 @@ void InstancedMeshManager::Finalize() {
     slots_.clear();
     ranges_     = {};
     aliveCount_ = 0;
+    litPartCount_ = 0;
     areBlasesRegistered_ = false;
 
     for (auto& [name, model] : primitiveTemplates_) {
@@ -219,7 +220,7 @@ uint32_t InstancedMeshManager::Allocate(ModelMeshData* _model) {
         parts_.Set(part, gpuPart);
         Material::ConstantBuffer material{};
         material = i < defaults.size() ? static_cast<const Material&>(defaults[i].material.openData_) : Material{};
-        materials_.Set(part, material);
+        SetMaterial(part, material);
     }
     return index;
 }
@@ -235,6 +236,9 @@ void InstancedMeshManager::RemoveUnsynced() {
         GpuDriven::Instance gpu = gpuInstances_[i];
         gpu.flags               = 0; // 番号が使い回されるまで、GPU 側では「描かないもの」として残る
         gpuInstances_.Set(i, gpu);
+        for (uint32_t part = data.firstPart; part < data.firstPart + data.partCount; ++part) {
+            SetMaterial(part, {});
+        }
         freeInstances_[data.partCount].push_back(i);
         --aliveCount_;
         isSlotsDirty_ = true;

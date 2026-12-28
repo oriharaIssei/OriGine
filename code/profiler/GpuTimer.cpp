@@ -44,7 +44,7 @@ int32_t GpuTimer::Begin(ID3D12GraphicsCommandList* _commandList, CallCounter::Ha
         return -1;
     }
     if (count_ == 0) {
-        // 0 番は「最初の区間からコマンドリストの終わりまで」。加速構造の構築などはドライバが後ろへずらすことがあり、区間の合計では漏れる
+        // 0 番は「最初の区間からコマンドリストの終わりまで」。区間に入れ忘れた仕事が無いかを確かめるためのもの
         static const CallCounter::Handle total = CallCounter::Register("GpuNs.Total");
         counters_[count_++]                    = total;
         _commandList->EndQuery(heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
