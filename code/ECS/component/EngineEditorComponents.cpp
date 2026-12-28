@@ -2,11 +2,22 @@
 
 #include "component/ComponentRegistry.h"
 
+#include "component/material/light/DirectionalLight.h"
+#include "component/material/light/PointLight.h"
+#include "component/material/light/SpotLight.h"
 #include "component/material/Material.h"
 #include "component/renderer/ModelMeshRenderer.h"
 #include "component/renderer/NoRaytracingTag.h"
 #include "component/renderer/OverlayTag.h"
+#include "component/renderer/primitive/BoxRenderer.h"
+#include "component/renderer/primitive/CylinderRenderer.h"
+#include "component/renderer/primitive/PlaneRenderer.h"
+#include "component/renderer/primitive/RingRenderer.h"
+#include "component/renderer/primitive/SphereRenderer.h"
 #include "component/transform/Transform2d.h"
+#include "system/render/TexturedMeshRenderSystem.h"
+#include "system/render/TexturedMeshRenderSystemWithoutRaytracing.h"
+#include "system/SystemRegistry.h"
 
 namespace OriGine {
 
@@ -24,6 +35,21 @@ void RegisterEngineEditorComponents() {
     // 描画システムの対象を振り分けるタグ(フィールド無し)。エディタで付け外しできるように登録する
     componentRegistry->RegisterComponent<OverlayTag>();
     componentRegistry->RegisterComponent<NoRaytracingTag>();
+    // モデル描画の2システムが読む残りの型
+    componentRegistry->RegisterComponent<BoxRenderer>();
+    componentRegistry->RegisterComponent<SphereRenderer>();
+    componentRegistry->RegisterComponent<PlaneRenderer>();
+    componentRegistry->RegisterComponent<RingRenderer>();
+    componentRegistry->RegisterComponent<CylinderRenderer>();
+    componentRegistry->RegisterComponent<DirectionalLight>();
+    componentRegistry->RegisterComponent<PointLight>();
+    componentRegistry->RegisterComponent<SpotLight>();
+}
+
+void RegisterEngineRenderSystems() {
+    SystemRegistry* systemRegistry = SystemRegistry::GetInstance();
+    systemRegistry->RegisterSystem<TexturedMeshRenderSystem>();
+    systemRegistry->RegisterSystem<TexturedMeshRenderSystemWithoutRaytracing>();
 }
 
 } // namespace OriGine

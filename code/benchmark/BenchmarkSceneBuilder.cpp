@@ -3,9 +3,15 @@
 /// stl
 #include <random>
 
+#define RESOURCE_DIRECTORY
+#include "EngineInclude.h"
+#include "camera/CameraManager.h"
+
 /// ECS
 #include "component/collision/collider/SphereCollider.h"
 #include "component/physics/Rigidbody.h"
+#include "component/renderer/ModelMeshRenderer.h"
+#include "component/transform/CameraTransform.h"
 #include "component/transform/TransformComponents.h"
 #include "scene/Scene.h"
 #include "system/ISystem.h"
@@ -32,6 +38,26 @@ constexpr float kMaxInitialSpeed = 2.0f;
 // 未登録のカテゴリ(ビット 0)のままだと CanCollideWith が全ペアを弾き、形状どうしの判定が計測に入らない。
 // CollisionCategoryManager から取らないのは、設定ファイルのマスク編集でベンチの負荷が変わるのを避けるため
 constexpr uint32_t kBenchmarkCategoryBits = 1u;
+
+/// <summary>全ての球にモデルを持たせ、原点から +Z を見るカメラを置く(画角 45 度なので、画面に入るのは一部だけ)</summary>
+void AddRenderers(Scene* _scene) {
+    std::vector<EntityHandle> bodies;
+    _scene->ForEachComponent<SphereCollider>([&](const EntityHandle& _entity, SphereCollider&) { bodies.push_back(_entity); });
+    for (const EntityHandle& body : bodies) {
+        _scene->AddComponent<ModelMeshRenderer>(body);
+        ModelMeshRenderer* renderer = _scene->GetComponent<ModelMeshRenderer>(body);
+        renderer->SetSingleModel(kEngineResourceDirectory + "/Models/LodSample", "sphere.obj");
+        renderer->Initialize(_scene, body);
+        InitializeMaterialFromModelFile(renderer, _scene, body);
+    }
+
+    CameraTransform camera;
+    camera.farZ = 5000.f;
+    camera.UpdateMatrix();
+    CameraManager::GetInstance()->SetTransform(_scene, camera);
+    CameraManager::GetInstance()->DataConvertToBuffer(_scene);
+    _scene->RegisterSystem("TexturedMeshRenderSystem", 0, true);
+}
 
 } // namespace
 
@@ -80,6 +106,10 @@ void BuildBenchmarkScene(Scene* _scene, const BenchmarkConfig& _config) {
             sphere->SetLocalRadius(_config.radius);
             sphere->SetCollisionCategory(CollisionCategory("Benchmark", kBenchmarkCategoryBits));
         }
+    }
+
+    if (_config.render) {
+        AddRenderers(_scene);
     }
 
     LOG_INFO("BuildBenchmarkScene: generated {} entities (extent={}, radius={}, seed={}).",

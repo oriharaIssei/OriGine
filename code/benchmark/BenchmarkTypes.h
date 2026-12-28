@@ -28,6 +28,7 @@ struct BenchmarkConfig {
     float extent          = 500.0f; // 配置する立方体の一辺(ワールド単位)。ブロードフェーズ負荷を左右する最重要パラメータ
     float radius           = 1.0f; // SphereColliderの半径
     uint32_t seed           = 12345; // 乱数シード(std::mt19937固定シード。決定性を担保する)
+    bool render             = false; // 各 Entity にモデルを持たせ、描画(Scene::Render)も計測に含める
     uint32_t frames         = 600; // 計測フレーム数(CLIベンチのみ使用。到達したら自動終了する)
     uint32_t warmup         = 60; // 集計から除外する先頭フレーム数(CLIベンチのみ使用)
 };

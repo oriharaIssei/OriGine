@@ -40,4 +40,10 @@ namespace OriGine {
 /// </summary>
 ORIGINE_API void RegisterEngineEditorComponents();
 
+/// <summary>
+/// モデルを描く2システムを SystemRegistry へ登録する。システムのクラスも非exportなので、同じ理由で DLL 側に置く。
+/// 登録するだけでは動かない(シーンが RegisterSystem で名前を指定して初めて生成される)
+/// </summary>
+ORIGINE_API void RegisterEngineRenderSystems();
+
 } // namespace OriGine

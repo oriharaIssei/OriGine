@@ -33,6 +33,7 @@ constexpr const char* kRadiusPrefix   = "--bench-radius=";
 constexpr const char* kSeedPrefix     = "--bench-seed=";
 constexpr const char* kFramesPrefix   = "--bench-frames=";
 constexpr const char* kWarmupPrefix   = "--bench-warmup=";
+constexpr const char* kRenderFlag     = "--bench-render";
 constexpr const char* kThreadsPrefix  = "--bench-threads=";
 constexpr const char* kCsvPrefix      = "--bench-csv=";
 
@@ -97,6 +98,8 @@ void ParseBenchmarkArgs(const std::vector<std::string>& _commandLines, Benchmark
             if (ParseNumber(arg.substr(std::strlen(kWarmupPrefix)), v)) {
                 _config.warmup = v;
             }
+        } else if (arg == kRenderFlag) {
+            _config.render = true;
         } else if (StartsWith(arg, kThreadsPrefix)) {
             uint32_t v{};
             if (ParseNumber(arg.substr(std::strlen(kThreadsPrefix)), v)) {

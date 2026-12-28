@@ -9,6 +9,7 @@
 #include "directX12/DxDevice.h"
 // module
 #include "camera/CameraManager.h"
+#include "profiler/Profiler.h"
 #include "asset/AssetSystem.h"
 
 /// ECS
@@ -67,6 +68,7 @@ void OriGine::TexturedMeshRenderSystem::Update() {
     // Archetype 化の後は死んだ Entity のコンポーネントを引けず何もしない処理になっていたため、entities_ 廃止に合わせて削除した。
     // 削除済み Entity のインスタンスが残る問題自体は未解決(InstancedMeshManager が owner の生死を見て掃除する必要がある)
 
+    PROFILE_SCOPE("Render.Total");
     // カウントプレパス: 同一モデルのエンティティ数を集計
     // DispatchRenderers側で「インスタンシングする価値があるか(kAutoInstanceThreshold以上か)」を
     // 判定するために、先に全レンダラーを1回走査してモデルごとの出現数を数えておく
@@ -79,7 +81,10 @@ void OriGine::TexturedMeshRenderSystem::Update() {
     });
 
     // レンダラー登録
-    DispatchRenderers();
+    {
+        PROFILE_SCOPE("Render.Dispatch");
+        DispatchRenderers();
+    }
 
     // レンダリングスキップ判定
     if (ShouldSkipRender()) {
@@ -89,11 +94,18 @@ void OriGine::TexturedMeshRenderSystem::Update() {
     // RaytracingSceneの更新
     ///! TODO: シーン側で更新するべき
     // だけど、メッシュのTransformをここで更新しているので、暫定対応としておく
-    GetScene()->UpdateRaytracingScene();
+    {
+        PROFILE_SCOPE("Render.Raytracing");
+        GetScene()->UpdateRaytracingScene();
+    }
     // インスタンシング描画のバッファ更新
-    instancedMeshManager_.UpdateBuffers(GetScene());
+    {
+        PROFILE_SCOPE("Render.Instances");
+        instancedMeshManager_.UpdateBuffers(GetScene());
+    }
 
     // レンダリング実行
+    PROFILE_SCOPE("Render.Record");
     Rendering();
 }
 

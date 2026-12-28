@@ -140,6 +140,9 @@ BenchmarkResult RunBenchmarkLoop(Engine* _engine, Scene* _scene, const Benchmark
         if (frameIndex < _config.frames) {
             const uint64_t allocBefore = AllocationCounter::GetCumulativeStats().allocCount_;
             _scene->Update();
+            if (_config.render) {
+                _scene->Render();
+            }
             prevSceneAllocCount = AllocationCounter::GetCumulativeStats().allocCount_ - allocBefore;
         }
 
