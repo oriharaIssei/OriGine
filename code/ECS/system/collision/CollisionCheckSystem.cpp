@@ -128,6 +128,7 @@ void CollisionCheckSystem::Update() {
     const uint32_t capacity = static_cast<uint32_t>(entityRepo->GetCapacity());
     aabbScratch_.resize(capacity);
     colliderRefs_.resize(capacity);
+    corrections_.resize(capacity, Vec3f(0.f, 0.f, 0.f));
     jobs->ParallelFor(capacity, 4096, [&](uint32_t _begin, uint32_t _end, uint32_t) {
         std::fill(aabbScratch_.begin() + _begin, aabbScratch_.begin() + _end, EntityAABBAccum{});
         std::fill(colliderRefs_.begin() + _begin, colliderRefs_.begin() + _end, EntityColliderRefs{});
@@ -343,6 +344,10 @@ void CollisionCheckSystem::Update() {
             checkPair(i);
         }
     }
+    for (const EntityId id : correctedIds_) {
+        corrections_[id] = Vec3f(0.f, 0.f, 0.f);
+    }
+    correctedIds_.clear();
     }
 
     // 衝突判定の記録終了処理。前フレームに誰かと当たっていたコライダーだけでよいので、
@@ -359,8 +364,9 @@ void CollisionCheckSystem::Update() {
 /// </summary>
 void CollisionCheckSystem::Finalize() {}
 
-Vec3f CollisionCheckSystem::EntityColliderRefs::GetMoved() const {
-    return body ? Vec3f(body->GetRealVelocity() + correction) : correction;
+Vec3f CollisionCheckSystem::GetMoved(EntityId _id) const {
+    const Rigidbody* body = colliderRefs_[_id].body;
+    return body ? Vec3f(body->GetRealVelocity() + corrections_[_id]) : corrections_[_id];
 }
 
 namespace {
@@ -437,8 +443,9 @@ bool Sweep(Scene* _scene, const ShapeA& _a, const ShapeB& _b, const Vec3f& _move
 /// </summary>
 /// <param name="_aAtContact">触れた時刻の A の形</param>
 /// <param name="_overshoot">触れた後に進んだ量(B から見た A)</param>
+/// <param name="_correctionA">A がこの押し戻しで動く予定の量を足す先</param>
 template <typename Refs, typename ShapeA, typename ShapeB>
-void HitAtContact(Scene* _scene, EntityRef _aRef, EntityRef _bRef, Refs& _a, Refs& _b, const ShapeA& _aAtContact, const ShapeB& _shapeB, const Vec3f& _overshoot) {
+void HitAtContact(Scene* _scene, EntityRef _aRef, EntityRef _bRef, Refs& _a, Refs& _b, const ShapeA& _aAtContact, const ShapeB& _shapeB, const Vec3f& _overshoot, Vec3f& _correctionA, Vec3f& _correctionB) {
     // 同じ相手と別のコライダーですでに当たっていれば、その押し戻しに足し合わせる
     const auto previousOf = [](CollisionPushBackInfo* _info, EntityRef _other) {
         const CollisionPushBackInfo::Info* info = _info ? _info->FindCollisionInfo(_other) : nullptr;
@@ -464,12 +471,12 @@ void HitAtContact(Scene* _scene, EntityRef _aRef, EntityRef _bRef, Refs& _a, Ref
     const Vec3f back   = normal * ((std::max)(-_overshoot.dot(normal), 0.f) * share);
     if (pushesA) {
         const Vec3f push = infoA->collVec + back;
-        _a.correction += push;
+        _correctionA += push;
         infoA->collVec = previousA + push;
     }
     if (pushesB) {
         const Vec3f push = infoB->collVec - back;
-        _b.correction += push;
+        _correctionB += push;
         infoB->collVec = previousB + push;
     }
 }
@@ -483,7 +490,7 @@ float CollisionCheckSystem::FindContactTime(EntityId _aId, EntityId _bId) {
     if (!a.body && !b.body) {
         return first;
     }
-    const Vec3f moved = a.GetMoved() - b.GetMoved();
+    const Vec3f moved = GetMoved(_aId) - GetMoved(_bId);
     ForEachColliderPair(a, b, [&](auto& _colliderA, auto& _colliderB) {
         if constexpr (kIsSweepable<decltype(_colliderA.GetWorldShape())> && kIsSweepable<decltype(_colliderB.GetWorldShape())>) {
             if (float time = 0.f; Sweep(GetScene(), _colliderA.GetWorldShape(), _colliderB.GetWorldShape(), moved, time)) {
@@ -512,12 +519,14 @@ void CollisionCheckSystem::CheckEntityPair(EntityId _aId, EntityId _bId, const E
         const auto& shapeB = _colliderB.GetWorldShape();
         bool isHit         = false;
         if constexpr (kIsSweepable<decltype(shapeA)> && kIsSweepable<decltype(shapeB)>) {
-            const Vec3f moved  = a.GetMoved() - b.GetMoved();
-            const Vec3f offset = a.correction - b.correction;
+            const Vec3f moved  = GetMoved(_aId) - GetMoved(_bId);
+            const Vec3f offset = corrections_[_aId] - corrections_[_bId];
             const auto current = CollisionSweep::Translated(shapeA, offset);
             if (float time = 0.f; Sweep(scene, current, shapeB, moved, time)) {
                 isHit = true;
-                HitAtContact(scene, aRef, bRef, a, b, CollisionSweep::Translated(current, moved * (time - 1.f)), shapeB, moved * (1.f - time));
+                HitAtContact(scene, aRef, bRef, a, b, CollisionSweep::Translated(current, moved * (time - 1.f)), shapeB, moved * (1.f - time), corrections_[_aId], corrections_[_bId]);
+                correctedIds_.push_back(_aId);
+                correctedIds_.push_back(_bId);
             } else {
                 isHit = CheckCollisionPair<>(scene, aRef, bRef, current, shapeB, a.pushBack, b.pushBack);
             }

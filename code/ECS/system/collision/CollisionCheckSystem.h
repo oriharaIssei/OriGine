@@ -83,12 +83,12 @@ protected:
         RayCollider* ray                 = nullptr;
         CollisionPushBackInfo* pushBack  = nullptr;
         const Rigidbody* body            = nullptr;
-        // 高速な衝突を解決して、この後の押し戻しで動く予定の量。同じ Entity の残りの判定は、動いた後の位置で行う
-        Vec3f correction{};
-
-        /// <summary>この1フレームで動いた量(移動システムによる分と、確定した押し戻しの分)</summary>
-        Vec3f GetMoved() const;
     };
+    // 毎フレーム全 Entity 分を消すので、キャッシュライン1本に収める(80 バイトだと 5 万体で衝突全体が 1 割遅くなった)
+    static_assert(sizeof(EntityColliderRefs) == 64);
+
+    /// <summary>この1フレームで動いた量(移動システムによる分と、確定した押し戻しの分)</summary>
+    Vec3f GetMoved(EntityId _id) const;
 
     /// <summary>
     /// Entity ごとの包含AABBの作業領域(コライダー型ごとの走査結果を合成する)
@@ -156,6 +156,13 @@ protected:
     /// EntityId 添字のコンポーネントポインタ表。毎フレーム作り直すが容量は保持する
     /// </summary>
     std::vector<EntityColliderRefs> colliderRefs_;
+
+    /// <summary>
+    /// 高速な衝突を解決して、この後の押し戻しで動く予定の量(EntityId 添字)。同じ Entity の残りの判定は、動いた後の位置で行う。
+    /// 書いた欄だけを correctedIds_ に控えて消すので、フレームの始めは常に全て 0
+    /// </summary>
+    std::vector<Vec3f> corrections_;
+    std::vector<EntityId> correctedIds_;
 
     /// <summary>
     /// EntityId 添字の包含AABB作業領域
