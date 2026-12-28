@@ -12,6 +12,7 @@
 #include "test/LayoutTests.h"
 #include "test/ModelHierarchyTests.h"
 #include "test/QuerySystemTests.h"
+#include "test/RenderTests.h"
 #include "test/SerializeGoldenTests.h"
 #include "test/TransformTests.h"
 
@@ -40,6 +41,7 @@ const std::vector<TestSuite>& GetAllTestSuites() {
         {"transform", &MakeTransformTestCases},
         {"jobs", &MakeJobSystemTestCases},
         {"swept", &MakeSweptCollisionTestCases},
+        {"render", &MakeRenderTestCases},
     };
     return suites;
 }

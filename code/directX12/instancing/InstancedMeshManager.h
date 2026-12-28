@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 /// engine
@@ -49,6 +50,8 @@ struct InstanceEntry {
     BlendMode blendMode = BlendMode::Alpha;
     /// <summary>描画時のカリング設定</summary>
     bool isCulling = true;
+    Matrix4x4 world; // このフレームのワールド行列(振り分け時に写す。描くときに Entity を引き直さないため)
+    bool isDrawn = false; // このフレームに描くか。振り分けで立て、UpdateBuffers が下ろす
 };
 
 /// <summary>
@@ -125,6 +128,22 @@ public:
     void RemoveInstance(const InstanceHandle& _handle);
 
     /// <summary>
+    /// ハンドルの指すインスタンスを返す。持ち主やモデルが違えば nullptr。
+    /// ハンドルの番号は使い回されるので、番号が生きているだけでは自分のものとは限らない
+    /// (レンダラーを複製した場合、モデルを差し替えた場合、いちど掃除された場合に食い違う)
+    /// </summary>
+    InstanceEntry* FindInstance(const InstanceHandle& _handle, const ModelMeshData* _modelData, const EntityHandle& _owner);
+
+    /// <summary>全グループのインスタンス数の合計</summary>
+    uint32_t CountInstances() const;
+
+    /// <summary>
+    /// 渡したハンドル以外のインスタンスを全て取り除く。
+    /// Entity の削除やコンポーネントの取り外しはここへ通知されないので、描画側が数の食い違いに気づいたときに呼ぶ
+    /// </summary>
+    void RemoveInstancesExcept(const std::unordered_set<InstanceHandle>& _live);
+
+    /// <summary>
     /// ハンドルからインスタンスデータへの参照を取得する.
     /// マテリアルやテクスチャの変更に使用する.
     /// </summary>
@@ -143,7 +162,7 @@ public:
     /// StructuredBuffer に転送する.
     /// </summary>
     /// <param name="_scene">Transform 取得用のシーン</param>
-    void UpdateBuffers(Scene* _scene);
+    void UpdateBuffers();
 
     /// <summary>
     /// 指定された BlendMode / Culling に一致するインスタンスのみ描画する.

@@ -7,6 +7,7 @@
 // module
 #include "camera/CameraManager.h"
 #include "asset/AssetSystem.h"
+#include "system/render/RenderCulling.h"
 
 /// ECS
 // component
@@ -63,14 +64,14 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderers() {
 template <typename WithList, typename WithoutList>
 void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
     ComponentRepository& repo = *GetComponentRepository();
-
+    RenderCulling::UpdateVisibility<WithList, WithoutList>(GetScene(), repo, [](const auto&) -> const ModelMeshData* { return nullptr; });
 
     //==============================
     // ModelMeshRenderer の振り分け
     //==============================
     QueryDetail::ForEachRowFiltered<WithList, WithoutList, ModelMeshRenderer>(repo, [&](EntityId _id, ModelMeshRenderer& renderer) {
         const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
-        if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
+        if (renderer.GetMeshGroup()->empty() || !renderer.IsRender() || (entityMatrix && !renderer.IsVisible())) {
             return;
         }
 
@@ -104,7 +105,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
     // 種類ごとにコンポーネント型が異なるが、振り分け方は共通のため1つの汎用ラムダにまとめている
     auto dispatchPrimitive = [&](EntityId _id, auto& renderer) {
         const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
-        if (!renderer.IsRender()) {
+        if (!renderer.IsRender() || (entityMatrix && !renderer.IsVisible())) {
             return;
         }
 

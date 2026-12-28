@@ -150,6 +150,41 @@ void InstancedMeshManager::RemoveInstance(const InstanceHandle& _handle) {
     }
 }
 
+InstanceEntry* InstancedMeshManager::FindInstance(const InstanceHandle& _handle, const ModelMeshData* _modelData, const EntityHandle& _owner) {
+    if (_handle.group != _modelData || !_handle.IsValid()) {
+        return nullptr;
+    }
+    auto itr = modelGroups_.find(_handle.group);
+    if (itr == modelGroups_.end() || !itr->second.instances.IsValid(_handle.id)) {
+        return nullptr;
+    }
+    InstanceEntry& entry = itr->second.instances.At(_handle.id);
+    return entry.owner == _owner ? &entry : nullptr;
+}
+
+uint32_t InstancedMeshManager::CountInstances() const {
+    size_t count = 0;
+    for (const auto& [key, group] : modelGroups_) {
+        count += group.instances.Size();
+    }
+    return static_cast<uint32_t>(count);
+}
+
+void InstancedMeshManager::RemoveInstancesExcept(const std::unordered_set<InstanceHandle>& _live) {
+    std::vector<InstanceHandle> dead;
+    for (auto& [key, group] : modelGroups_) {
+        for (uint32_t i = 0; i < static_cast<uint32_t>(group.instances.Size()); ++i) {
+            const InstanceHandle handle{key, group.instances.IdOf(i)};
+            if (!_live.contains(handle)) {
+                dead.push_back(handle);
+            }
+        }
+    }
+    for (const InstanceHandle& handle : dead) {
+        RemoveInstance(handle);
+    }
+}
+
 InstanceEntry& InstancedMeshManager::GetInstance(const InstanceHandle& _handle) {
     return modelGroups_.at(_handle.group).instances.At(_handle.id);
 }
@@ -169,7 +204,7 @@ bool InstancedMeshManager::IsEmpty() const {
     return modelGroups_.empty();
 }
 
-void InstancedMeshManager::UpdateBuffers(Scene* _scene) {
+void InstancedMeshManager::UpdateBuffers() {
     if (modelGroups_.empty()) {
         return;
     }
@@ -182,8 +217,19 @@ void InstancedMeshManager::UpdateBuffers(Scene* _scene) {
         uint32_t instanceCount = static_cast<uint32_t>(group.instances.Size());
         uint32_t submeshCount  = static_cast<uint32_t>(group.submeshOrder.size());
 
+        // このフレームに描くものだけを集める
+        std::vector<uint32_t> drawn;
+        for (uint32_t i = 0; i < instanceCount; ++i) {
+            InstanceEntry& entry = group.instances.DataAt(i);
+            if (entry.isDrawn) {
+                drawn.push_back(i);
+                entry.isDrawn = false;
+            }
+        }
+        const uint32_t drawnCount = static_cast<uint32_t>(drawn.size());
+
         // 容量チェック
-        EnsureCapacity(group, instanceCount);
+        EnsureCapacity(group, drawnCount);
 
         // テクスチャバッチ情報をリサイズ
         group.textureBatches.resize(submeshCount);
@@ -204,13 +250,13 @@ void InstancedMeshManager::UpdateBuffers(Scene* _scene) {
 
             transformBuffer.openData_.clear();
             materialBuffer.openData_.clear();
-            transformBuffer.openData_.reserve(instanceCount);
-            materialBuffer.openData_.reserve(instanceCount);
+            transformBuffer.openData_.reserve(drawnCount);
+            materialBuffer.openData_.reserve(drawnCount);
 
             // ソート用インデックスを構築
             std::vector<InstanceSortEntry> sortEntries;
-            sortEntries.reserve(instanceCount);
-            for (uint32_t i = 0; i < instanceCount; ++i) {
+            sortEntries.reserve(drawnCount);
+            for (uint32_t i : drawn) {
                 auto& entry = group.instances.DataAt(i);
 
                 // customTextureHandles があればそれを使用、なければ textureIndex から解決
@@ -236,36 +282,22 @@ void InstancedMeshManager::UpdateBuffers(Scene* _scene) {
             auto& batches = group.textureBatches[j];
             batches.clear();
 
-            for (uint32_t sortIdx = 0; sortIdx < instanceCount; ++sortIdx) {
+            for (uint32_t sortIdx = 0; sortIdx < drawnCount; ++sortIdx) {
                 auto& sortEntry = sortEntries[sortIdx];
                 auto& entry = group.instances.DataAt(sortEntry.originalIndex);
 
-                // エンティティのワールド行列を取得
-                const Matrix* entityMatrix = _scene->GetComponent<Matrix>(entry.owner);
-                if (!entityMatrix) {
-                    EmbeddedTransform identity;
-                    identity.UpdateMatrix();
-                    transformBuffer.openData_.push_back(identity);
-                    materialBuffer.openData_.emplace_back();
-                } else {
-                    // インスタンス固有のローカル Transform を使用
-                    EmbeddedTransform combined;
-                    if (j < entry.localTransforms.size()) {
-                        combined = entry.localTransforms[j];
-                    } else {
-                        combined = group.submeshLocalTransforms[j];
-                    }
-                    combined.UpdateMatrix(&entityMatrix->value);
-                    transformBuffer.openData_.push_back(combined);
+                // インスタンス固有のローカル Transform に、持ち主のワールド行列を掛ける
+                EmbeddedTransform combined = j < entry.localTransforms.size() ? entry.localTransforms[j] : group.submeshLocalTransforms[j];
+                combined.UpdateMatrix(&entry.world);
+                transformBuffer.openData_.push_back(combined);
 
-                    // マテリアル
-                    if (j < entry.materials.size()) {
-                        Material mat = entry.materials[j];
-                        mat.UpdateUvMatrix();
-                        materialBuffer.openData_.push_back(mat);
-                    } else {
-                        materialBuffer.openData_.emplace_back();
-                    }
+                // マテリアル
+                if (j < entry.materials.size()) {
+                    Material mat = entry.materials[j];
+                    mat.UpdateUvMatrix();
+                    materialBuffer.openData_.push_back(mat);
+                } else {
+                    materialBuffer.openData_.emplace_back();
                 }
 
                 // バッチの記録（カリング・ブレンドモード・テクスチャが同一のものをまとめる）
@@ -420,6 +452,7 @@ ModelMeshData* InstancedMeshManager::GetOrCreatePrimitiveTemplate(
 
     // ルートノードの Transform はデフォルト（単位）
     meshData->rootNode.transform = EmbeddedTransform();
+    meshData->PrepareForRendering();
 
     auto* ptr = meshData.get();
     primitiveTemplates_.emplace(_typeName, std::move(meshData));

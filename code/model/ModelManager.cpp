@@ -99,6 +99,9 @@ ModelMeshData* ModelManager::GetModelMeshData(const std::string& _directoryPath,
     if (index == kInvalidAssetIndex) {
         LOG_TRACE("Load Model \n Path : {}", assetPath);
         index = manager->LoadAsset(assetPath);
+        if (ModelAsset* loaded = manager->GetMutableAsset(index)) {
+            loaded->meshData.PrepareForRendering();
+        }
     }
 
     ModelAsset* asset = manager->GetMutableAsset(index);

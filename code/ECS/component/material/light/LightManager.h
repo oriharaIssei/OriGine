@@ -67,9 +67,10 @@ public:
     void SetForRootParameter(Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _cmdList, int32_t _lightCountIndex, int32_t _directionalLightIndex, int32_t _pointLightIndex, int32_t _spotLightIndex);
 
 private:
-    SerializedField<int32_t> directionalLightSize_{"LightManager", "LightCounts", "directionalLightSize"};
-    SerializedField<int32_t> pointLightSize_{"LightManager", "LightCounts", "pointLightSize"};
-    SerializedField<int32_t> spotLightSize_{"LightManager", "LightCounts", "spotLightSize"};
+    // 既定値は設定ファイルに無いときの上限。0 だとバッファが作られず、置いたライトが黙って無視される
+    SerializedField<int32_t> directionalLightSize_{"LightManager", "LightCounts", "directionalLightSize", 4};
+    SerializedField<int32_t> pointLightSize_{"LightManager", "LightCounts", "pointLightSize", 64};
+    SerializedField<int32_t> spotLightSize_{"LightManager", "LightCounts", "spotLightSize", 64};
 
     IConstantBuffer<LightCounts> lightCounts_;
 

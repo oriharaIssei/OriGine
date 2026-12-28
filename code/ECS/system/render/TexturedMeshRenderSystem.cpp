@@ -10,6 +10,7 @@
 // module
 #include "camera/CameraManager.h"
 #include "profiler/Profiler.h"
+#include "system/render/RenderCulling.h"
 #include "asset/AssetSystem.h"
 
 /// ECS
@@ -66,7 +67,7 @@ void TexturedMeshRenderSystem::Initialize() {
 void OriGine::TexturedMeshRenderSystem::Update() {
     // 注: 以前はここで「死んだ Entity のインスタンスハンドルを instancedMeshManager_ から取り除く」処理があったが、
     // Archetype 化の後は死んだ Entity のコンポーネントを引けず何もしない処理になっていたため、entities_ 廃止に合わせて削除した。
-    // 削除済み Entity のインスタンスが残る問題自体は未解決(InstancedMeshManager が owner の生死を見て掃除する必要がある)
+    // 今は DispatchRenderers の最後に、数の食い違いを見て掃除している
 
     PROFILE_SCOPE("Render.Total");
     // カウントプレパス: 同一モデルのエンティティ数を集計
@@ -79,6 +80,17 @@ void OriGine::TexturedMeshRenderSystem::Update() {
             modelInstanceCounts_[modelData]++;
         }
     });
+
+    {
+        PROFILE_SCOPE("Render.Culling");
+        RenderCulling::UpdateVisibility<QueryDetail::With<>, kExcluded>(GetScene(), *GetComponentRepository(), [this]<typename Renderer>(const Renderer& _renderer) -> const ModelMeshData* {
+            if constexpr (std::is_same_v<Renderer, ModelMeshRenderer>) {
+                return ShouldInstance(_renderer) ? _renderer.GetModelData() : nullptr;
+            } else {
+                return _renderer.IsInstancing() && _renderer.GetInstanceHandle().IsValid() ? _renderer.GetInstanceHandle().group : nullptr;
+            }
+        });
+    }
 
     // レンダラー登録
     {
@@ -101,7 +113,7 @@ void OriGine::TexturedMeshRenderSystem::Update() {
     // インスタンシング描画のバッファ更新
     {
         PROFILE_SCOPE("Render.Instances");
-        instancedMeshManager_.UpdateBuffers(GetScene());
+        instancedMeshManager_.UpdateBuffers();
     }
 
     // レンダリング実行
@@ -115,38 +127,40 @@ void OriGine::TexturedMeshRenderSystem::Update() {
 /// </summary>
 void TexturedMeshRenderSystem::DispatchRenderers() {
     ComponentRepository& repo = *GetComponentRepository();
-
+    uint32_t liveInstances = 0; // インスタンスを持つレンダラーの数。画面外のものも数える
 
     //==============================
     // ModelMeshRenderer の振り分け
     //==============================
     QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, ModelMeshRenderer>(repo, [&](EntityId _id, ModelMeshRenderer& renderer) {
-        const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
+        if (renderer.GetInstanceHandle().IsValid()) {
+            ++liveInstances;
+        }
         if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
             return;
         }
+        const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
+        if (entityMatrix && !renderer.IsVisible()) {
+            return;
+        }
 
-        ModelMeshData* modelData = renderer.GetModelData();
-        auto countItr = modelData ? modelInstanceCounts_.find(modelData) : modelInstanceCounts_.end();
-        // 同一モデルを使うエンティティがkAutoInstanceThreshold体以上いる場合のみインスタンシングする。
-        // 少数しかいないモデルまでインスタンシング用バッファを確保すると、
-        // 1回のDrawIndexedInstancedで済ませられる効果よりバッファ管理コストの方が大きくなるため
-        bool shouldInstance = modelData
-            && !renderer.IsForceNonInstanced()
-            && countItr != modelInstanceCounts_.end()
-            && countItr->second >= kAutoInstanceThreshold;
-
-        if (shouldInstance) {
+        if (ShouldInstance(renderer)) {
+            ModelMeshData* modelData = renderer.GetModelData();
             // インスタンシング描画パス
-            if (!renderer.GetInstanceHandle().IsValid()) {
+            InstanceEntry* found = instancedMeshManager_.FindInstance(renderer.GetInstanceHandle(), modelData, GetEntityHandle(_id));
+            if (!found) {
+                liveInstances += renderer.GetInstanceHandle().IsValid() ? 0 : 1;
                 renderer.SetInstanceHandle(
                     instancedMeshManager_.AddInstance(modelData, GetEntityHandle(_id)));
+                found = &instancedMeshManager_.GetInstance(renderer.GetInstanceHandle());
             }
 
             // Material / Texture / BlendMode / Culling 同期
             // インスタンスは複数エンティティで実体を共有するGPUバッファ上のエントリなので、
             // 描画のたびにこのエンティティ固有のマテリアル・テクスチャ設定を都度書き戻して同期する
-            InstanceEntry& entry = instancedMeshManager_.GetInstance(renderer.GetInstanceHandle());
+            InstanceEntry& entry = *found;
+            entry.isDrawn    = true;
+            entry.world      = entityMatrix ? entityMatrix->value : MakeMatrix4x4::Identity();
             entry.blendMode  = renderer.GetCurrentBlend();
             entry.isCulling  = renderer.IsCulling();
             uint32_t submeshCount = static_cast<uint32_t>(renderer.GetMeshGroup()->size());
@@ -174,7 +188,8 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
             // (同一モデルのエンティティが減った、または個別描画が強制された場合、
             //  インスタンシング用バッファに残っていた分を解放し、通常の個別描画パスへ戻す)
             if (renderer.GetInstanceHandle().IsValid()) {
-                instancedMeshManager_.RemoveInstance(renderer.GetInstanceHandle());
+                // 実体は数の食い違いとして最後の掃除で消える(他人の番号になっているハンドルで消すと、相手を消してしまう)
+                --liveInstances;
                 renderer.SetInstanceHandle(InstanceHandle{});
             }
 
@@ -198,14 +213,22 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
     //==============================
     // 種類ごとにコンポーネント型が異なるが、振り分け方は共通のため1つの汎用ラムダにまとめている
     auto dispatchPrimitive = [&](EntityId _id, auto& renderer) {
-        const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
+        if (renderer.GetInstanceHandle().IsValid()) {
+            ++liveInstances;
+        }
         if (!renderer.IsRender()) {
+            return;
+        }
+        const Matrix* entityMatrix = GetComponent<Matrix>(GetEntityRef(_id));
+        if (entityMatrix && !renderer.IsVisible()) {
             return;
         }
 
         // インスタンシング描画判定
         if (renderer.IsInstancing()) {
-            if (!renderer.GetInstanceHandle().IsValid()) {
+            InstanceEntry* found = instancedMeshManager_.FindInstance(renderer.GetInstanceHandle(), renderer.GetInstanceHandle().group, GetEntityHandle(_id));
+            if (!found) {
+                liveInstances += renderer.GetInstanceHandle().IsValid() ? 0 : 1;
                 // テンプレートメッシュを取得し、インスタンスを追加
                 auto templateMesh = instancedMeshManager_.GetOrCreatePrimitiveTemplate(
                     typeid(renderer).name(),
@@ -214,10 +237,13 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
                     });
                 renderer.SetInstanceHandle(
                     instancedMeshManager_.AddInstance(templateMesh, GetEntityHandle(_id)));
+                found = &instancedMeshManager_.GetInstance(renderer.GetInstanceHandle());
             }
 
             // Material / Texture / LocalTransform / BlendMode / Culling 同期
-            InstanceEntry& entry = instancedMeshManager_.GetInstance(renderer.GetInstanceHandle());
+            InstanceEntry& entry = *found;
+            entry.isDrawn    = true;
+            entry.world      = entityMatrix ? entityMatrix->value : MakeMatrix4x4::Identity();
             entry.blendMode  = renderer.GetCurrentBlend();
             entry.isCulling  = renderer.IsCulling();
             if (!entry.materials.empty()) {
@@ -269,6 +295,33 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
     QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, BoxRenderer>(repo, dispatchPrimitive);
     QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, SphereRenderer>(repo, dispatchPrimitive);
     QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, CylinderRenderer>(repo, dispatchPrimitive);
+
+    if (liveInstances != instancedMeshManager_.CountInstances()) {
+        SweepDeadInstances();
+    }
+}
+
+bool TexturedMeshRenderSystem::ShouldInstance(const ModelMeshRenderer& _renderer) const {
+    if (!_renderer.GetModelData() || _renderer.IsForceNonInstanced()) {
+        return false;
+    }
+    // 少数しかいないモデルまでインスタンシング用バッファを確保すると、
+    // 1回のDrawIndexedInstancedで済ませられる効果よりバッファ管理コストの方が大きくなるため
+    auto itr = modelInstanceCounts_.find(_renderer.GetModelData());
+    return itr != modelInstanceCounts_.end() && itr->second >= kAutoInstanceThreshold;
+}
+
+void TexturedMeshRenderSystem::SweepDeadInstances() {
+    std::unordered_set<InstanceHandle> live;
+    auto collect = [&](EntityId, auto& _renderer) { live.insert(_renderer.GetInstanceHandle()); };
+    ComponentRepository& repo = *GetComponentRepository();
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, ModelMeshRenderer>(repo, collect);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, PlaneRenderer>(repo, collect);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, RingRenderer>(repo, collect);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, BoxRenderer>(repo, collect);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, SphereRenderer>(repo, collect);
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, CylinderRenderer>(repo, collect);
+    instancedMeshManager_.RemoveInstancesExcept(live);
 }
 
 /// <summary>

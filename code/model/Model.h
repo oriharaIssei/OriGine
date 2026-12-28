@@ -210,6 +210,9 @@ struct ModelMeshData {
     /// <summary>メッシュ名とスキンクラスター（GPUバッファ）のマップ</summary>
     std::map<std::string, SkinCluster> skinClusterDataMap;
 
+    /// <summary>ノードの変換まで含めた、モデル全体を包む球(PrepareForRendering が作る)</summary>
+    BoundingSphere bounds;
+
     /// <summary>ノード構成のルート</summary>
     ModelNode rootNode;
     /// <summary>ボーン構造データ（任意）</summary>
@@ -222,6 +225,9 @@ struct ModelMeshData {
     /// GPU バッファはインスタンス側で作成する
     /// </summary>
     std::vector<TexturedMaterial> defaultMaterials;
+
+    /// <summary>読み込み直後に1度だけ呼び、描画に使う派生データ(bounds)を作る</summary>
+    void PrepareForRendering();
 };
 
 /// <summary>

@@ -134,6 +134,12 @@ protected:
     /// </summary>
     void LightUpdate();
 
+    /// <summary>同じモデルを使う Entity が kAutoInstanceThreshold 体以上いて、まとめて描くべきか</summary>
+    bool ShouldInstance(const ModelMeshRenderer& _renderer) const;
+
+    /// <summary>持ち主のいなくなったインスタンスを取り除く</summary>
+    void SweepDeadInstances();
+
 protected:
     bool currentCulling_        = true; // 現在のカリング設定
     BlendMode currentBlendMode_ = BlendMode::Alpha; // 現在のブレンドモード

@@ -5,6 +5,7 @@
 #include <vector>
 
 /// engine
+#include "directX12/mesh/BoundingSphere.h"
 #include "Engine.h"
 // directX12
 #include "../DxDevice.h"
@@ -77,6 +78,9 @@ protected:
     /// <summary>バッファに書き込まれた有効なインデックス数</summary>
     uint32_t indexSize_ = 0;
 
+    /// <summary>頂点を包む球(ローカル空間)。TransferData で作り直す</summary>
+    BoundingSphere bounds_;
+
     /// <summary>頂点リソース</summary>
     DxResource vertBuff_;
     /// <summary>インデックスリソース</summary>
@@ -104,6 +108,9 @@ public:
     const std::string& GetName() const {
         return name_;
     }
+
+    /// <summary>頂点を包む球(ローカル空間)を取得する. 一度も転送していなければ「不明」.</summary>
+    const BoundingSphere& GetBounds() const { return bounds_; }
 
     /// <summary>テンプレートメッシュかどうかを取得する.</summary>
     bool IsTemplated() const { return isTemplated_; }
@@ -267,6 +274,11 @@ inline void Mesh<VertexDataType>::Finalize() {
 
 template <typename VertexDataType>
 inline void Mesh<VertexDataType>::TransferData() {
+    // メッシュの作成も編集も必ずここを通るので、GPU の中身と球が食い違わない
+    // (2D のスプライトなど、位置を pos で持たない頂点は「不明」のまま。カリングの対象にしないので要らない)
+    if constexpr (requires(const VertexDataType& _vertex) { _vertex.pos[2]; }) {
+        bounds_ = BoundingSphere::FromVertices(vertexes_);
+    }
     if (this->vertexSize_ != 0) {
         size_t validSize = vertexes_.size();
         size_t totalSize = this->vertexSize_;

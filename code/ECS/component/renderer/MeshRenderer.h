@@ -88,6 +88,7 @@ protected:
 
     bool isRender_  = true; // 描画を行うかどうか
     bool isCulling_ = true; // カリングを行うかどうか
+    bool isVisible_ = true; // 今フレーム画面に入る可能性があるか(毎フレーム計算し直す。保存しない)
 
     std::shared_ptr<std::vector<MeshTemplate>> meshGroup_; // 描画対象のメッシュ群
     std::vector<RaytracingMeshType> meshRaytracingTypes_; // 各メッシュのレイトレーシング種別
@@ -119,6 +120,11 @@ public: // ↓ Accessor
     void SetIsCulling(bool _isCulling) {
         isCulling_ = _isCulling;
     }
+
+    //------------------------------ isVisible ------------------------------//
+    /// <summary>今フレーム画面に入る可能性があるか(RenderCulling::UpdateVisibility が書く)</summary>
+    bool IsVisible() const { return isVisible_; }
+    void SetVisible(bool _isVisible) { isVisible_ = _isVisible; }
 
     //------------------------------ MeshGroup ------------------------------//
     int32_t GetMeshGroupSize() const {
