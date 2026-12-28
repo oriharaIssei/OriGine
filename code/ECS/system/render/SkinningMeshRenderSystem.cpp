@@ -1,4 +1,5 @@
 #include "SkinningMeshRenderSystem.h"
+#include "SkyboxRender.h"
 
 /// engine
 #include "Engine.h"
@@ -372,15 +373,7 @@ void SkinningMeshRenderSystem::StartRender() {
     commandList->SetDescriptorHeaps(1, ppHeaps);
 
     /// 環境テクスチャ
-    EntityHandle skyboxEntityHandle = GetUniqueEntity("Skybox");
-    if (skyboxEntityHandle.IsValid()) {
-        return;
-    }
-
-    SkyboxRenderer* skybox = GetComponent<SkyboxRenderer>(skyboxEntityHandle);
-    commandList->SetGraphicsRootDescriptorTable(
-        environmentTextureBufferIndex_,
-        AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(skybox->GetTextureIndex()).srv.GetGpuHandle());
+    commandList->SetGraphicsRootDescriptorTable(environmentTextureBufferIndex_, GetEnvironmentTexture(GetScene()));
 }
 
 /// <summary>

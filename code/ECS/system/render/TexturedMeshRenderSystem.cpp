@@ -1,4 +1,5 @@
 #include "TexturedMeshRenderSystem.h"
+#include "SkyboxRender.h"
 
 /// engine
 #include "Engine.h"
@@ -391,13 +392,7 @@ void TexturedMeshRenderSystem::RenderingBy(BlendMode _blendMode, bool _isCulling
         }
 
         // 環境テクスチャ
-        EntityHandle skyboxEntity = GetUniqueEntity("Skybox");
-        if (skyboxEntity.IsValid()) {
-            SkyboxRenderer* skybox = GetComponent<SkyboxRenderer>(skyboxEntity);
-            commandList->SetGraphicsRootDescriptorTable(
-                environmentTextureBufferIndex_,
-                AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(skybox->GetTextureIndex()).srv.GetGpuHandle());
-        }
+        commandList->SetGraphicsRootDescriptorTable(environmentTextureBufferIndex_, GetEnvironmentTexture(GetScene()));
 
         // インスタンシング描画
         instancedMeshManager_.Render(
@@ -746,14 +741,7 @@ void TexturedMeshRenderSystem::StartRender() {
     }
 
     /// 環境テクスチャ
-    EntityHandle skyboxEntity = GetUniqueEntity("Skybox");
-    if (!skyboxEntity.IsValid()) {
-        return;
-    }
-    SkyboxRenderer* skybox = GetComponent<SkyboxRenderer>(skyboxEntity);
-    commandList->SetGraphicsRootDescriptorTable(
-        environmentTextureBufferIndex_,
-        AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(skybox->GetTextureIndex()).srv.GetGpuHandle());
+    commandList->SetGraphicsRootDescriptorTable(environmentTextureBufferIndex_, GetEnvironmentTexture(GetScene()));
 }
 
 /// <summary>

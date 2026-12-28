@@ -1,4 +1,5 @@
 #include "TexturedMeshRenderSystemWithoutRaytracing.h"
+#include "SkyboxRender.h"
 
 /// engine
 #include "Engine.h"
@@ -491,15 +492,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::StartRender() {
         commandList, lightCountBufferIndex_, directionalLightBufferIndex_, pointLightBufferIndex_, spotLightBufferIndex_);
 
     /// 環境テクスチャ
-    // Skyboxが存在しないシーンでは環境マップ用テクスチャを取得できないため、その場合はここで処理を打ち切る
-    EntityHandle skyboxEntity = GetUniqueEntity("Skybox");
-    if (!skyboxEntity.IsValid()) {
-        return;
-    }
-    SkyboxRenderer* skybox = GetComponent<SkyboxRenderer>(skyboxEntity);
-    commandList->SetGraphicsRootDescriptorTable(
-        environmentTextureBufferIndex_,
-        AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(skybox->GetTextureIndex()).srv.GetGpuHandle());
+    commandList->SetGraphicsRootDescriptorTable(environmentTextureBufferIndex_, GetEnvironmentTexture(GetScene()));
 }
 
 /// <summary>

@@ -9,8 +9,30 @@
 #include "directX12/DxDevice.h"
 // ecs
 #include "component/renderer/SkyboxRenderer.h"
+#include "scene/Scene.h"
 
 using namespace OriGine;
+
+D3D12_GPU_DESCRIPTOR_HANDLE OriGine::GetEnvironmentTexture(Scene* _scene) {
+    if (_scene->GetEntityRepository()->HasUniqueEntity("Skybox")) {
+        const EntityHandle skyboxEntity = _scene->GetUniqueEntity("Skybox");
+        if (const SkyboxRenderer* skybox = _scene->GetComponent<SkyboxRenderer>(skyboxEntity)) {
+            return AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(skybox->GetTextureIndex()).srv.GetGpuHandle();
+        }
+    }
+    // SRV ヒープは起動から終了まで1つなので、枠も1度だけ取って使い回す
+    static const D3D12_GPU_DESCRIPTOR_HANDLE emptyCube = [] {
+        D3D12_SHADER_RESOURCE_VIEW_DESC desc{};
+        desc.Format                  = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURECUBE;
+        desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        desc.TextureCube.MipLevels   = 1;
+        auto descriptor              = Engine::GetInstance()->GetSrvHeap()->AllocateDescriptor();
+        Engine::GetInstance()->GetDxDevice()->device_->CreateShaderResourceView(nullptr, &desc, descriptor.GetCpuHandle());
+        return descriptor.GetGpuHandle();
+    }();
+    return emptyCube;
+}
 
 /// <summary>
 /// コンストラクタ

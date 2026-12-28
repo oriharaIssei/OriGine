@@ -77,6 +77,8 @@ public:
     /// <param name="_dataType">UniqueEntityの名前</param>
     /// <returns>UniqueEntityにアクセスするハンドル</returns>
     EntityHandle GetUniqueEntity(const std::string& _dataType);
+    /// <summary>居なくてもよいものを毎フレーム調べる用。GetUniqueEntity は居ないとエラーログを出す</summary>
+    bool HasUniqueEntity(const std::string& _dataType) const { return uniqueEntities_.contains(_dataType); }
 
     /// <summary>
     /// Unique Entity 登録

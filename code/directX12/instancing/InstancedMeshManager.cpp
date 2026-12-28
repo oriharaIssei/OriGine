@@ -416,7 +416,7 @@ void InstancedMeshManager::Render(
                 _cmdList->SetGraphicsRoot32BitConstant(_offsetBufferIndex, batch.startInstance, 0);
 
                 PROFILE_COUNT_ADD("Render.Triangles", uint64_t(batch.mesh->GetIndexSize()) / 3 * batch.instanceCount);
-                PROFILE_COUNT_ADD("Render.Instances", batch.instanceCount);
+                PROFILE_COUNT_ADD("Render.DrawnInstances", batch.instanceCount);
                 PROFILE_COUNT("Render.DrawCalls");
                 _cmdList->DrawIndexedInstanced(
                     static_cast<UINT>(batch.mesh->GetIndexSize()),

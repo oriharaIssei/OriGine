@@ -17,6 +17,12 @@
 namespace OriGine {
 
 /// <summary>
+/// 映り込みに使う環境マップを返す。Skybox が居ないシーンでは、読むと黒になる空のキューブマップを返す。
+/// 設定しないまま描くと、シェーダが未初期化の番地を読んで結果が不定になる(環境に応じて落ちる)
+/// </summary>
+D3D12_GPU_DESCRIPTOR_HANDLE GetEnvironmentTexture(Scene* _scene);
+
+/// <summary>
 /// Skybox描画システム
 /// </summary>
 class SkyboxRender
