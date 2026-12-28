@@ -3,6 +3,7 @@
 /// engine
 #include "camera/CameraManager.h"
 #include "camera/Frustum.h"
+#include "model/LodSelector.h"
 
 /// ECS
 #include "component/ComponentRepository.h"
@@ -63,7 +64,13 @@ void UpdateVisibility(Scene* _scene, ComponentRepository& _repo, SharedModelOf&&
     auto update = [&]<typename Renderer>() {
         QueryDetail::ParallelForEachRowFiltered<WithList, WithoutList, Renderer, Matrix>(_repo, kMinParallelRows,
             [&](EntityId, Renderer& _renderer, Matrix& _matrix) {
-                _renderer.SetVisible(!isEnabled || frustum.Intersects(CalculateWorldBounds(_renderer, _sharedModelOf(_renderer), _matrix.value)));
+                const BoundingSphere bounds = CalculateWorldBounds(_renderer, _sharedModelOf(_renderer), _matrix.value);
+                _renderer.SetVisible(!isEnabled || frustum.Intersects(bounds));
+                if constexpr (std::is_same_v<Renderer, ModelMeshRenderer>) {
+                    // 画面外でも決める。影を落とす形(レイトレ)にも同じ段を使うため
+                    const ModelMeshData* model = _renderer.GetModelData();
+                    _renderer.SetLod(model && bounds.IsKnown() ? SelectLod(frustum.ProjectedSize(bounds), _renderer.GetLod(), model->lodSwitchSizes) : 0);
+                }
             });
     };
     update.template operator()<ModelMeshRenderer>();

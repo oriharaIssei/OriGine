@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <numbers>
 #include <random>
 #include <string>
 
@@ -24,6 +25,7 @@
 #include "Engine.h"
 #include "EngineInclude.h"
 #include "logger/Logger.h"
+#include "model/LodSelector.h"
 #include "scene/Scene.h"
 
 /// ECS
@@ -317,6 +319,127 @@ TestCaseResult Instances_FollowTheirOwners() {
     return r;
 }
 
+/// <summary>画素の成分の差の平均(0〜255)。数え方が画面全体だと小さな物の違いが埋もれるので、どちらかに何か描かれた画素だけで割る</summary>
+double MeanDifference(const Image& _a, const Image& _b) {
+    double sum   = 0.0;
+    size_t count = 0;
+    for (size_t i = 0; i + 3 < _a.size() && _a.size() == _b.size(); i += 4) {
+        if (_a[i + 3] == 0 && _b[i + 3] == 0) {
+            continue;
+        }
+        ++count;
+        for (size_t c = 0; c < 3; ++c) {
+            sum += std::abs(int(_a[i + c]) * _a[i + 3] - int(_b[i + c]) * _b[i + 3]) / (255.0 * 3.0);
+        }
+    }
+    return count > 0 ? sum / static_cast<double>(count) : 255.0;
+}
+
+/// <summary>描かれた面積(画素)。縁の半透明の画素は、不透明度の分だけ数える</summary>
+double DrawnArea(const Image& _image) {
+    double sum = 0.0;
+    for (size_t i = 3; i < _image.size(); i += 4) {
+        sum += _image[i] / 255.0;
+    }
+    return sum;
+}
+
+/// <summary>境目の前後でだけ段が変わり、境目の上では行き来しないこと</summary>
+TestCaseResult Lod_SwitchesOnceAtEachBoundary() {
+    TestCaseResult r;
+    const std::vector<float> sizes = {0.25f, 0.06f, 0.02f};
+    uint32_t lod = 0, switches = 0;
+    for (float size = 1.f; size > 0.001f; size *= 0.99f) {
+        const uint32_t next = SelectLod(size, lod, sizes);
+        switches += next != lod ? 1 : 0;
+        r.passed &= next == lod || next == lod + 1;
+        lod = next;
+    }
+    Check(r, lod == 3 && switches == 3, std::format("moving away: ends at {} after {} switches", lod, switches));
+    for (float size = 0.001f; size < 1.f; size *= 1.01f) {
+        const uint32_t next = SelectLod(size, lod, sizes);
+        switches += next != lod ? 1 : 0;
+        lod = next;
+    }
+    Check(r, lod == 0 && switches == 6, std::format("coming back: ends at {} after {} switches", lod, switches));
+
+    switches = 0;
+    for (int i = 0; i < 1000; ++i) {
+        const uint32_t next = SelectLod(0.25f * (1.f + 0.05f * std::sin(static_cast<float>(i))), lod, sizes);
+        switches += next != lod ? 1 : 0;
+        lod = next;
+    }
+    Check(r, switches <= 1, std::format("trembling at a boundary: {} switches in 1000 frames", switches));
+    Check(r, SelectLod(1.f, 7, sizes) == 0 && SelectLod(0.f, 7, {}) == 0, "an out-of-range level is brought back");
+    return r;
+}
+
+/// <summary>LOD のファイルが読まれ、距離どおりの段で描かれ、絵が元のモデルから大きく外れないこと</summary>
+TestCaseResult Lod_LooksLikeTheOriginal() {
+    TestCaseResult r;
+    RenderWorld world;
+    for (int i = 0; i < 9; ++i) {
+        // 回転で模様の向きも変え、板の方位の選び間違い・左右の裏返りを差として拾う
+        EntityHandle entity = world.AddModel({float(i % 3 - 1) * 3.f, float(i / 3 - 1) * 3.f, 0.f});
+        world.scene.GetComponent<Rotate>(entity)->value = Quaternion::RotateAxisAngle({0.f, 1.f, 0.f}, 0.7f * static_cast<float>(i));
+    }
+    ModelMeshData* model = world.scene.GetComponent<ModelMeshRenderer>(world.models[0])->GetModelData();
+    Check(r, model->lods.size() == 2 && model->hasImpostor, std::format("{} coarser meshes, impostor {}", model->lods.size(), model->hasImpostor));
+
+    const std::vector<float> switchSizes = model->lodSwitchSizes;
+    const uint32_t triangles[] = {model->GetLodMesh(0, 0)->GetIndexSize() / 3, model->GetLodMesh(1, 0)->GetIndexSize() / 3, model->GetLodMesh(2, 0)->GetIndexSize() / 3};
+    Check(r, triangles[0] > triangles[1] && triangles[1] > triangles[2], std::format("{} -> {} -> {} triangles", triangles[0], triangles[1], triangles[2]));
+
+    // 大きさ = 半径 / tan(22.5度) / 距離
+    const float distances[] = {8.f, 20.f, 60.f, 160.f};
+    for (uint32_t expected = 0; expected < 4; ++expected) {
+        world.SetCamera({0.f, 0.f, -distances[expected]});
+        world.Draw();
+        uint32_t matched = 0;
+        for (const EntityHandle& entity : world.models) {
+            matched += world.scene.GetComponent<ModelMeshRenderer>(entity)->GetLod() == expected ? 1 : 0;
+        }
+        const Image selected  = world.Draw();
+        model->lodSwitchSizes = {};
+        const Image original  = world.Draw();
+        model->lodSwitchSizes = switchSizes;
+        const double difference = MeanDifference(selected, original);
+        const double coverage   = DrawnArea(selected) / (std::max)(DrawnArea(original), 1.0);
+        Check(r, matched == world.models.size() && difference < 40.0 && std::fabs(coverage - 1.0) < 0.2,
+            std::format("{:.0f} m: {} of 9 at level {}, covers {:.2f} of the original, mean difference {:.1f} / 255", distances[expected], matched, expected, coverage, difference));
+    }
+
+    // 板どうしの向き: 近づいて大きく描き、方位が1つずれた絵より正しい絵のほうが元に近いことを確かめる
+    world.SetCamera({0.f, 0.f, -14.f});
+    model->lodSwitchSizes = {};
+    const Image original  = world.Draw();
+    model->lodSwitchSizes = {100.f, 100.f, 100.f};
+    const Image impostor  = world.Draw();
+    for (const EntityHandle& entity : world.models) {
+        Quaternion& rotate = world.scene.GetComponent<Rotate>(entity)->value;
+        rotate             = Quaternion(rotate * Quaternion::RotateAxisAngle({0.f, 1.f, 0.f}, std::numbers::pi_v<float> * 0.5f));
+    }
+    const Image turned    = world.Draw();
+    model->lodSwitchSizes = switchSizes;
+    const double right = MeanDifference(original, impostor);
+    const double wrong = MeanDifference(original, turned);
+    Check(r, right < wrong * 0.8, std::format("impostor direction: difference {:.1f} with the right view, {:.1f} with a view turned by 90 degrees", right, wrong));
+    return r;
+}
+
+/// <summary>3体未満で個別に描くときも、粗いメッシュに替わること(板は使わない)</summary>
+TestCaseResult Lod_WorksWithoutInstancing() {
+    TestCaseResult r;
+    RenderWorld world;
+    world.AddModel({0.f, 0.f, 0.f});
+    ModelMeshRenderer* renderer = world.scene.GetComponent<ModelMeshRenderer>(world.models[0]);
+    world.SetCamera({0.f, 0.f, -160.f});
+    const Image image = world.Draw();
+    Check(r, renderer->GetLod() == 3 && CountDrawnPixels(image) > 50, std::format("level {}, {} pixels drawn", renderer->GetLod(), CountDrawnPixels(image)));
+    Check(r, &renderer->GetLodMesh(0) == renderer->GetModelData()->lods[1]->submeshes[0].mesh, "the coarsest mesh is used instead of the impostor");
+    return r;
+}
+
 } // namespace
 
 std::vector<TestCaseEntry> MakeRenderTestCases() {
@@ -325,6 +448,9 @@ std::vector<TestCaseEntry> MakeRenderTestCases() {
         {"Bounds_ContainEveryVertex", &Bounds_ContainEveryVertex},
         {"Culling_KeepsTheImage", &Culling_KeepsTheImage},
         {"Instances_FollowTheirOwners", &Instances_FollowTheirOwners},
+        {"Lod_SwitchesOnceAtEachBoundary", &Lod_SwitchesOnceAtEachBoundary},
+        {"Lod_LooksLikeTheOriginal", &Lod_LooksLikeTheOriginal},
+        {"Lod_WorksWithoutInstancing", &Lod_WorksWithoutInstancing},
     };
 }
 

@@ -113,7 +113,7 @@ void OriGine::TexturedMeshRenderSystem::Update() {
     // インスタンシング描画のバッファ更新
     {
         PROFILE_SCOPE("Render.Instances");
-        instancedMeshManager_.UpdateBuffers();
+        instancedMeshManager_.UpdateBuffers(CameraManager::GetInstance()->GetTransform(GetScene()).translate);
     }
 
     // レンダリング実行
@@ -163,6 +163,7 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
             entry.world      = entityMatrix ? entityMatrix->value : MakeMatrix4x4::Identity();
             entry.blendMode  = renderer.GetCurrentBlend();
             entry.isCulling  = renderer.IsCulling();
+            entry.lod = renderer.GetLod();
             uint32_t submeshCount = static_cast<uint32_t>(renderer.GetMeshGroup()->size());
             for (uint32_t i = 0; i < submeshCount; ++i) {
                 Material* material = renderer.FindMaterial(GetScene(), static_cast<int32_t>(i)); // メッシュごとの子 Entity の Material
@@ -174,6 +175,8 @@ void TexturedMeshRenderSystem::DispatchRenderers() {
                     if (i < entry.customTextureHandles.size()) {
                         if (material->hasCustomTexture()) {
                             entry.customTextureHandles[i] = material->GetCustomTexture()->srv_.GetGpuHandle();
+                            // 板の絵には差し替え後のテクスチャが入っていないので、一番粗いメッシュで止める
+                            entry.lod = (std::min)(entry.lod, static_cast<uint32_t>(modelData->lods.size()));
                         } else {
                             entry.customTextureHandles[i] = D3D12_GPU_DESCRIPTOR_HANDLE{0};
                         }
@@ -826,7 +829,8 @@ void TexturedMeshRenderSystem::RenderModelMesh(Microsoft::WRL::ComPtr<ID3D12Grap
     uint32_t index = 0;
 
     auto& meshGroup = _renderer->GetMeshGroup();
-    for (auto& mesh : *meshGroup) {
+    for (size_t meshIndex = 0; meshIndex < meshGroup->size(); ++meshIndex) {
+        const TextureColorMesh& mesh = _renderer->GetLodMesh(meshIndex);
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle       = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex(index)).srv.GetGpuHandle();
         const IConstantBuffer<EmbeddedTransform>& meshTransform = _renderer->GetTransformBuff(index);
         auto& materialBuff                              = _renderer->GetMaterialBuff(index);

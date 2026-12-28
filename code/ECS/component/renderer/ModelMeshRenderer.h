@@ -108,6 +108,7 @@ private:
     InstanceHandle instanceHandle_;
     /// <summary>true のとき常に個別描画を使用する</summary>
     bool forceNonInstanced_ = false;
+    uint32_t lod_ = 0; // 今フレームの LOD の段(RenderCulling::UpdateVisibility が書く。保存しない)
 
 public:
     //------------------------------ Models ------------------------------//
@@ -220,6 +221,13 @@ public:
     void SetInstanceHandle(const InstanceHandle& _handle) { instanceHandle_ = _handle; }
 
     /// <summary>強制個別描画フラグを取得する</summary>
+    uint32_t GetLod() const { return lod_; }
+    void SetLod(uint32_t _lod) { lod_ = _lod; }
+    /// <summary>今の段で描くメッシュ。段 0 は自分のメッシュ(エディタで差し替えられていることがある)</summary>
+    TextureColorMesh& GetLodMesh(size_t _meshIndex) {
+        return lod_ == 0 || !modelData_ ? (*meshGroup_)[_meshIndex] : *modelData_->GetLodMesh(lod_, _meshIndex);
+    }
+
     bool IsForceNonInstanced() const { return forceNonInstanced_; }
     /// <summary>強制個別描画フラグを設定する</summary>
     void SetForceNonInstanced(bool _force) { forceNonInstanced_ = _force; }

@@ -51,6 +51,7 @@ struct InstanceEntry {
     /// <summary>描画時のカリング設定</summary>
     bool isCulling = true;
     Matrix4x4 world; // このフレームのワールド行列(振り分け時に写す。描くときに Entity を引き直さないため)
+    uint32_t lod = 0; // このフレームの LOD の段
     bool isDrawn = false; // このフレームに描くか。振り分けで立て、UpdateBuffers が下ろす
 };
 
@@ -59,6 +60,7 @@ struct InstanceEntry {
 /// 同一テクスチャのインスタンスをまとめて1回の DrawIndexedInstanced で描画する.
 /// </summary>
 struct TextureBatch {
+    TextureColorMesh* mesh = nullptr; // このバッチで描くメッシュ(LOD の段で変わる)
     D3D12_GPU_DESCRIPTOR_HANDLE textureHandle = {}; // このバッチが参照するテクスチャのGPUハンドル
     uint32_t startInstance = 0; // StructuredBuffer内でのバッチ開始インスタンス番号
     uint32_t instanceCount = 0; // このバッチに含まれるインスタンス数
@@ -162,7 +164,7 @@ public:
     /// StructuredBuffer に転送する.
     /// </summary>
     /// <param name="_scene">Transform 取得用のシーン</param>
-    void UpdateBuffers();
+    void UpdateBuffers(const Vec3f& _cameraPos);
 
     /// <summary>
     /// 指定された BlendMode / Culling に一致するインスタンスのみ描画する.
@@ -209,6 +211,10 @@ private:
 
     /// <summary>[culling(0/1)][blendMode] 該当バッチが存在するかのキャッシュ（UpdateBuffers で構築）</summary>
     std::array<std::array<bool, kBlendNum>, 2> hasInstanceFlags_{};
+
+    /// <summary>インポスタの板(最初に使うときに作る)</summary>
+    TextureColorMesh impostorQuad_;
+    TextureColorMesh* GetImpostorQuad();
 
     /// <summary>
     /// ModelNode を再帰走査して submesh の順序とローカル Transform を構築する.

@@ -233,6 +233,12 @@ void Scene::DispatchMeshForRaytracing() {
             meshTransform.UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
             entry.worldMat  = meshRenderer.GetTransform(meshIdx).worldMat;
             entry.isDynamic = MeshIsDynamic(this, owner, meshRenderer.GetMeshRaytracingType(meshIdx), true);
+            if (!entry.isDynamic) {
+                // 描いている形と影の形を揃える。粗いメッシュは元の形の内側に入るので、元の形のままだと自分の影で黒くなる
+                entry.mesh = &meshRenderer.GetLodMesh(meshIdx);
+            }
+            // 板で描いている間は影を落とさない(板の中に元の形があると、板全体が影になる)
+            entry.castsShadow = !(meshRenderer.GetInstanceHandle().IsValid() && meshRenderer.GetModelData() && meshRenderer.GetModelData()->IsImpostor(meshRenderer.GetLod()));
             meshForRaytracing_.push_back(entry);
         }
     });
@@ -296,16 +302,10 @@ void Scene::UpdateRaytracingScene() {
         RayTracingInstance instance{};
         instance.matrix      = entry.worldMat;
         instance.instanceID  = 0; // インラインレイトレにはいらない
-        instance.mask        = 0xFF; // TODO : on/off
+        instance.mask        = entry.castsShadow ? 0xFF : 0;
         instance.hitGroupIdx = 0;
         instance.flags       = 0;
-        auto* blas           = raytracingScene_->GetBlas(entry.meshHandle);
-
-        if (!blas) {
-            continue;
-        }
-
-        instance.blas = blas->GetResultResource().GetResource().Get();
+        instance.blas        = entry.blas;
 
         rayTracingInstances_.push_back(instance);
     }

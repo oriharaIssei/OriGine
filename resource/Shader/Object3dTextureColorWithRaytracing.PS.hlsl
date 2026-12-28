@@ -131,7 +131,7 @@ PixelShaderOutput main(VertexShaderOutput input)
         discard;
     }
     
-    float3 objectColor = textureColor.rgb * input.color.rbg;
+    float3 objectColor = textureColor.rgb * input.color.rgb;
     
     // ToDo
     // if の削除

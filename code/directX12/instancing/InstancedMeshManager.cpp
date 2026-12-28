@@ -1,5 +1,7 @@
 #include "InstancedMeshManager.h"
 
+#include "model/Impostor.h"
+
 /// engine
 #include "Engine.h"
 #include "scene/Scene.h"
@@ -69,6 +71,22 @@ void InstancedMeshManager::Finalize() {
         }
     }
     primitiveTemplates_.clear();
+    impostorQuad_.Finalize();
+    impostorQuad_ = {};
+}
+
+TextureColorMesh* InstancedMeshManager::GetImpostorQuad() {
+    if (impostorQuad_.GetIndexSize() == 0) {
+        impostorQuad_.Initialize(4, 6);
+        for (int i = 0; i < 4; ++i) {
+            const float x = i % 2 == 0 ? -1.f : 1.f;
+            const float y = i < 2 ? 1.f : -1.f;
+            impostorQuad_.vertexes_[i] = {Vec4f(x, y, 0.f, 1.f), Vec2f((x + 1.f) * 0.5f, (1.f - y) * 0.5f), Vec3f(0.f, 0.f, 1.f)};
+        }
+        impostorQuad_.indexes_ = {0, 1, 2, 2, 1, 3};
+        impostorQuad_.TransferData();
+    }
+    return &impostorQuad_;
 }
 
 InstanceHandle InstancedMeshManager::AddInstance(ModelMeshData* _modelData, const EntityHandle& _owner) {
@@ -204,7 +222,7 @@ bool InstancedMeshManager::IsEmpty() const {
     return modelGroups_.empty();
 }
 
-void InstancedMeshManager::UpdateBuffers() {
+void InstancedMeshManager::UpdateBuffers(const Vec3f& _cameraPos) {
     if (modelGroups_.empty()) {
         return;
     }
@@ -237,6 +255,7 @@ void InstancedMeshManager::UpdateBuffers() {
         // ソート用の一時データ
         struct InstanceSortEntry {
             uint32_t originalIndex;
+            TextureColorMesh* mesh;
             D3D12_GPU_DESCRIPTOR_HANDLE textureHandle;
             BlendMode blendMode;
             bool isCulling;
@@ -259,6 +278,14 @@ void InstancedMeshManager::UpdateBuffers() {
             for (uint32_t i : drawn) {
                 auto& entry = group.instances.DataAt(i);
 
+                if (group.modelData->IsImpostor(entry.lod)) {
+                    // モデル全体で板1枚なので、最初のサブメッシュの分だけ描く。板は常に正面を向くので裏面を気にしない
+                    if (j == 0) {
+                        sortEntries.push_back({i, GetImpostorQuad(), texAssetMgr->GetAsset(group.modelData->impostorTexture).srv.GetGpuHandle(), entry.blendMode, false});
+                    }
+                    continue;
+                }
+
                 // customTextureHandles があればそれを使用、なければ textureIndex から解決
                 D3D12_GPU_DESCRIPTOR_HANDLE handle = {};
                 if (j < entry.customTextureHandles.size() && entry.customTextureHandles[j].ptr != 0) {
@@ -267,41 +294,44 @@ void InstancedMeshManager::UpdateBuffers() {
                     size_t texIdx = (j < entry.textureIndices.size()) ? entry.textureIndices[j] : 0;
                     handle = texAssetMgr->GetAsset(texIdx).srv.GetGpuHandle();
                 }
-                sortEntries.push_back({i, handle, entry.blendMode, entry.isCulling});
+                sortEntries.push_back({i, group.modelData->GetLodMesh(entry.lod, j), handle, entry.blendMode, entry.isCulling});
             }
 
-            // (カリング, ブレンドモード, テクスチャ) の順でソート
+            // (カリング, ブレンドモード, テクスチャ, メッシュ) の順でソート
             std::sort(sortEntries.begin(), sortEntries.end(),
                 [](const InstanceSortEntry& a, const InstanceSortEntry& b) {
                     if (a.isCulling != b.isCulling)     return a.isCulling > b.isCulling; // culling=true を先に
                     if (a.blendMode != b.blendMode)     return a.blendMode < b.blendMode;
-                    return a.textureHandle.ptr < b.textureHandle.ptr;
+                    if (a.textureHandle.ptr != b.textureHandle.ptr) return a.textureHandle.ptr < b.textureHandle.ptr;
+                    return std::less<>{}(a.mesh, b.mesh);
                 });
 
             // ソート順に Transform / Material を構築 & バッチを記録
             auto& batches = group.textureBatches[j];
             batches.clear();
 
-            for (uint32_t sortIdx = 0; sortIdx < drawnCount; ++sortIdx) {
+            for (uint32_t sortIdx = 0; sortIdx < static_cast<uint32_t>(sortEntries.size()); ++sortIdx) {
                 auto& sortEntry = sortEntries[sortIdx];
                 auto& entry = group.instances.DataAt(sortEntry.originalIndex);
 
-                // インスタンス固有のローカル Transform に、持ち主のワールド行列を掛ける
-                EmbeddedTransform combined = j < entry.localTransforms.size() ? entry.localTransforms[j] : group.submeshLocalTransforms[j];
-                combined.UpdateMatrix(&entry.world);
-                transformBuffer.openData_.push_back(combined);
-
-                // マテリアル
-                if (j < entry.materials.size()) {
-                    Material mat = entry.materials[j];
-                    mat.UpdateUvMatrix();
-                    materialBuffer.openData_.push_back(mat);
+                EmbeddedTransform combined;
+                Material mat = j < entry.materials.size() ? entry.materials[j] : Material{};
+                if (group.modelData->IsImpostor(entry.lod)) {
+                    int view          = 0;
+                    combined.worldMat = Impostor::MakeBillboard(group.modelData->bounds, entry.world, _cameraPos, view);
+                    mat.uvMat_        = Impostor::MakeCellUv(view);
                 } else {
-                    materialBuffer.openData_.emplace_back();
+                    // インスタンス固有のローカル Transform に、持ち主のワールド行列を掛ける
+                    combined = j < entry.localTransforms.size() ? entry.localTransforms[j] : group.submeshLocalTransforms[j];
+                    combined.UpdateMatrix(&entry.world);
+                    mat.UpdateUvMatrix();
                 }
+                transformBuffer.openData_.push_back(combined);
+                materialBuffer.openData_.push_back(mat);
 
                 // バッチの記録（カリング・ブレンドモード・テクスチャが同一のものをまとめる）
                 bool sameBatch = !batches.empty()
+                    && batches.back().mesh == sortEntry.mesh
                     && batches.back().textureHandle.ptr == sortEntry.textureHandle.ptr
                     && batches.back().blendMode == sortEntry.blendMode
                     && batches.back().isCulling == sortEntry.isCulling;
@@ -310,6 +340,7 @@ void InstancedMeshManager::UpdateBuffers() {
                     batches.back().instanceCount++;
                 } else {
                     TextureBatch batch;
+                    batch.mesh          = sortEntry.mesh;
                     batch.textureHandle = sortEntry.textureHandle;
                     batch.startInstance = sortIdx;
                     batch.instanceCount = 1;
@@ -362,12 +393,6 @@ void InstancedMeshManager::Render(
                 continue;
             }
 
-            TextureColorMesh* mesh = group.submeshOrder[j];
-
-            // VB / IB セット
-            _cmdList->IASetVertexBuffers(0, 1, &mesh->GetVBView());
-            _cmdList->IASetIndexBuffer(&mesh->GetIBView());
-
             // Transform StructuredBuffer セット
             group.transformBuffers[j].SetForRootParameter(_cmdList, _transformBufferIndex);
 
@@ -375,11 +400,14 @@ void InstancedMeshManager::Render(
             group.materialBuffers[j].SetForRootParameter(_cmdList, _materialBufferIndex);
 
             // 一致するバッチのみ描画
-            UINT indexCount = static_cast<UINT>(mesh->GetIndexSize());
             for (auto& batch : batches) {
                 if (batch.blendMode != _blendMode || batch.isCulling != _isCulling) {
                     continue;
                 }
+
+                // VB / IB セット
+                _cmdList->IASetVertexBuffers(0, 1, &batch.mesh->GetVBView());
+                _cmdList->IASetIndexBuffer(&batch.mesh->GetIBView());
 
                 _cmdList->SetGraphicsRootDescriptorTable(_textureBufferIndex, batch.textureHandle);
 
@@ -387,7 +415,7 @@ void InstancedMeshManager::Render(
                 _cmdList->SetGraphicsRoot32BitConstant(_offsetBufferIndex, batch.startInstance, 0);
 
                 _cmdList->DrawIndexedInstanced(
-                    indexCount,
+                    static_cast<UINT>(batch.mesh->GetIndexSize()),
                     batch.instanceCount,
                     0, 0, 0);
             }

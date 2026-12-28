@@ -27,6 +27,7 @@ public:
                                  + _camera.viewMat[3][2] * _camera.viewMat[axis][2]);
             viewRotation[3][axis] = 0.f;
         }
+        projectionScale_ = _camera.projectionMat[1][1];
         const Matrix4x4 clip = viewRotation * _camera.projectionMat;
 
         // -w <= x <= w、-w <= y <= w、0 <= z <= w をそのまま平面にする(clip = v * M なので列どうしの和と差)。
@@ -60,6 +61,15 @@ public:
     const Vec3f& GetCameraPos() const { return cameraPos_; }
 
     /// <summary>
+    /// 球の画面上の大きさ(画面の高さに対する直径の割合)。奥行きではなくカメラからの距離で割る。
+    /// 奥行きで割ると、同じ場所で首を振っただけで LOD が変わってしまう
+    /// </summary>
+    float ProjectedSize(const BoundingSphere& _sphere) const {
+        const float distance = Vec3f(_sphere.center - cameraPos_).length();
+        return _sphere.radius * projectionScale_ / (std::max)(distance, _sphere.radius);
+    }
+
+    /// <summary>
     /// 球が視錐台に触れている可能性があるか。平面ごとの判定なので、角の外側にある球は「触れている」と答えることがある
     /// (描かなくてよいものを描くだけで、見えるものを消すことはない)
     /// </summary>
@@ -83,6 +93,7 @@ public:
 private:
     __m128 planes_[4][2]; // [x, y, z, 定数項][前半4平面, 後半4平面]
     Vec3f cameraPos_;
+    float projectionScale_ = 1.f; // 1 / tan(縦の画角 / 2)
 };
 
 } // namespace OriGine
