@@ -92,7 +92,9 @@ void DxDevice::Initialize() {
         //=========================================
         D3D12_MESSAGE_ID denyIds[] = {
             // Windows11 でのDXGIデバッグレイヤーとDx12デバッグレイヤーの相互作用によるエラーメッセージ
-            D3D12_MESSAGE_ID_RESOURCE_BARRIER_MISMATCHING_COMMAND_LIST_TYPE};
+            D3D12_MESSAGE_ID_RESOURCE_BARRIER_MISMATCHING_COMMAND_LIST_TYPE,
+            // 「ExecuteIndirect が頂点バッファを差し替えると、GPU 側の検査は不正確になる」という検査自身の断り。誤用の指摘ではない
+            D3D12_MESSAGE_ID_GPU_BASED_VALIDATION_RESOURCE_STATE_IMPRECISE};
         // 抑制するレベル
         D3D12_MESSAGE_SEVERITY severities[] = {D3D12_MESSAGE_SEVERITY_INFO};
         D3D12_INFO_QUEUE_FILTER filter{};

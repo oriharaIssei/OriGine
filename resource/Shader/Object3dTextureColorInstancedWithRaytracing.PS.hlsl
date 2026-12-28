@@ -67,7 +67,14 @@ struct LightCounts
 ///========================================
 StructuredBuffer<Material> gInstanceMaterials : register(t7);
 
-Texture2D<float4> gTexture : register(t0);
+// 描画ごとにテクスチャを差し替えると ExecuteIndirect を分けることになるので、ヒープ全体を番号で引く
+Texture2D<float4> gTextures[] : register(t0, space1);
+cbuffer DrawConstants : register(b6)
+{
+    uint gStart;
+    uint gTextureIndex;
+};
+static const float kImpostorViewCount = 8.0f; // C++ の Impostor::kViewCount
 TextureCube<float4> gEnvironmentTexture : register(t1);
 SamplerState gSampler : register(s0);
 
@@ -123,11 +130,16 @@ PixelShaderOutput main(InstancedVertexShaderOutput input)
 {
     PixelShaderOutput output;
 
-    Material mat = gInstanceMaterials[input.instanceId];
+    Material mat = gInstanceMaterials[input.material];
 
     // texcoord を z=0 の (3+1)次元 として考える
     float4 transformedUV = mul(float4(input.texCoord, 0.0f, 1.0f), mat.uvTransform);
-    float4 textureColor = mat.color * gTexture.Sample(gSampler, transformedUV.xy);
+    if (input.cell >= 0)
+    {
+        // 板は、横に並んだ絵から自分の方位の分だけを使う
+        transformedUV.xy = float2((input.texCoord.x + input.cell) / kImpostorViewCount, input.texCoord.y);
+    }
+    float4 textureColor = mat.color * gTextures[gTextureIndex].Sample(gSampler, transformedUV.xy);
 
     if (textureColor.a <= 0.0f)
     {

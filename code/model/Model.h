@@ -241,6 +241,9 @@ struct ModelMeshData {
     size_t impostorTexture = 0;
     bool hasImpostor       = false;
 
+    /// <summary>描画システムが、まとめて描くかを決めるために数える欄。1フレームの中だけで使い、終わったら 0 に戻す(検索表を引かずに済ませるため)</summary>
+    uint32_t rendererCount = 0;
+
     bool IsImpostor(uint32_t _lod) const { return _lod > lods.size(); }
     /// <summary>その段で描くメッシュ。インポスタの段を渡すと、一番粗いメッシュを返す(板で描けない経路のため)</summary>
     TextureColorMesh* GetLodMesh(uint32_t _lod, size_t _index) const {

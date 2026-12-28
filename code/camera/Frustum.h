@@ -52,6 +52,17 @@ public:
     }
 
     const Vec3f& GetCameraPos() const { return cameraPos_; }
+    float GetProjectionScale() const { return projectionScale_; }
+    /// <summary>平面(カメラ相対、内側が正)。0〜5: 左右下上、near、far</summary>
+    Vec4f GetPlane(int _index) const {
+        Vec4f plane;
+        for (int row = 0; row < 4; ++row) {
+            alignas(16) float values[4];
+            _mm_store_ps(values, planes_[row][_index / 4]);
+            plane[row] = values[_index % 4];
+        }
+        return plane;
+    }
 
     /// <summary>
     /// 球の画面上の大きさ(画面の高さに対する直径の割合)。奥行きではなくカメラからの距離で割る。

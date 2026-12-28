@@ -137,8 +137,15 @@ protected:
     /// <summary>同じモデルを使う Entity が kAutoInstanceThreshold 体以上いて、まとめて描くべきか</summary>
     bool ShouldInstance(const ModelMeshRenderer& _renderer) const;
 
-    /// <summary>持ち主のいなくなったインスタンスを取り除く</summary>
-    void SweepDeadInstances();
+    /// <summary>
+    /// 全レンダラーの設定を GPU 側へ写す。写しきれないもの(個別に描く、描き方が変わった)だけを1体ずつ _dispatch に渡す
+    /// </summary>
+    template <typename Renderer, typename SourceOf, typename Dispatch>
+    void SyncRenderers(SourceOf&& _sourceOf, Dispatch&& _dispatch);
+    template <typename Renderer>
+    ModelMeshData* SharedModelOf(Renderer& _renderer);
+    InstancedMeshManager::PartSource PartSourceOf(EntityRef _owner, const ModelMeshRenderer& _renderer, uint32_t _part);
+    InstancedMeshManager::PartSource PartSourceOf(EntityRef _owner, const PrimitiveMeshRendererBase& _renderer, uint32_t _part);
 
 protected:
     bool currentCulling_        = true; // 現在のカリング設定
@@ -173,8 +180,8 @@ protected:
     // インスタンシング描画管理
     InstancedMeshManager instancedMeshManager_;
 
-    // Model 自動インスタンシング用：ModelMeshData* 別のエンティティカウント（フレーム毎に再構築）
-    std::unordered_map<ModelMeshData*, uint32_t> modelInstanceCounts_;
+    // 今フレームに rendererCount を使っているモデル(終わったら 0 に戻す)
+    std::vector<ModelMeshData*> countedModels_;
 
 public:
     /// <summary>

@@ -37,6 +37,27 @@ void RaytracingScene::Finalize() {
     tlas_.Finalize();
 }
 
+static void CreateBlas(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, BottomLevelAccelerationStructure& _blas, TextureColorMesh& _mesh, bool _isDynamic) {
+    _blas.CreateResource(
+        _device,
+        _commandList,
+        _mesh.GetVertexBuffer().GetResource()->GetGPUVirtualAddress(),
+        _mesh.GetVertexSize(),
+        _mesh.GetIndexBuffer().GetResource()->GetGPUVirtualAddress(),
+        _mesh.GetIndexSize(),
+        _isDynamic);
+}
+
+ID3D12Resource* RaytracingScene::GetOrCreateSharedBlas(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, TextureColorMesh& _mesh) {
+    const auto& buffer = _mesh.GetVertexBuffer().GetResource();
+    auto [it, isNew]   = sharedBlasMap_.try_emplace(buffer.Get());
+    if (isNew) {
+        it->second.vertexBuffer = buffer;
+        CreateBlas(_device, _commandList, it->second.blas, _mesh, false);
+    }
+    return it->second.blas.GetResultResource().GetResource().Get();
+}
+
 /// <summary>
 /// BLAS (Bottom Level Acceleration Structure) を更新する。
 /// </summary>
@@ -50,43 +71,18 @@ void RaytracingScene::UpdateBlases(
     ID3D12Device8* _device,
     ID3D12GraphicsCommandList6* _commandList,
     std::vector<RaytracingMeshEntry>& _entries) {
-    auto create = [&](BottomLevelAccelerationStructure& _blas, const RaytracingMeshEntry& _entry) {
-        _blas.CreateResource(
-            _device,
-            _commandList,
-            _entry.mesh->GetVertexBuffer().GetResource()->GetGPUVirtualAddress(),
-            _entry.mesh->GetVertexSize(),
-            _entry.mesh->GetIndexBuffer().GetResource()->GetGPUVirtualAddress(),
-            _entry.mesh->GetIndexSize(),
-            _entry.isDynamic);
-    };
-
-    // 同じモデルは続けて並ぶことが多いので、直前の結果を使い回して検索を省く
-    ID3D12Resource* previousBuffer = nullptr;
-    ID3D12Resource* previousBlas   = nullptr;
     for (auto& entry : _entries) {
-        if (entry.isDynamic) {
-            auto [it, isNew] = blasMap_.try_emplace(entry.meshHandle);
-            if (isNew) {
-                create(it->second, entry);
-            } else {
-                it->second.Update(_commandList);
-            }
-            entry.blas = it->second.GetResultResource().GetResource().Get();
+        if (!entry.isDynamic) {
+            entry.blas = GetOrCreateSharedBlas(_device, _commandList, *entry.mesh);
             continue;
         }
-
-        const auto& buffer = entry.mesh->GetVertexBuffer().GetResource();
-        if (buffer.Get() != previousBuffer) {
-            auto [it, isNew] = sharedBlasMap_.try_emplace(buffer.Get());
-            if (isNew) {
-                it->second.vertexBuffer = buffer;
-                create(it->second.blas, entry);
-            }
-            previousBuffer = buffer.Get();
-            previousBlas   = it->second.blas.GetResultResource().GetResource().Get();
+        auto [it, isNew] = blasMap_.try_emplace(entry.meshHandle);
+        if (isNew) {
+            CreateBlas(_device, _commandList, it->second, *entry.mesh, true);
+        } else {
+            it->second.Update(_commandList);
         }
-        entry.blas = previousBlas;
+        entry.blas = it->second.GetResultResource().GetResource().Get();
     }
 }
 
@@ -100,8 +96,9 @@ void RaytracingScene::UpdateBlases(
 /// オブジェクトの位置やBLASの中身が変わるたびに再構築・更新する必要がある。
 /// 初回のみCreateResource(フル構築)し、以降は差分更新(Update)で済ませることでコストを抑える。
 /// </remarks>
-void RaytracingScene::UpdateTlas(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, const std::vector<RayTracingInstance>& _instances) {
-    if (_instances.empty()) {
+void RaytracingScene::UpdateTlas(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, const std::vector<RayTracingInstance>& _instances,
+    uint32_t _gpuCount, const std::function<void(D3D12_GPU_VIRTUAL_ADDRESS)>& _recordGpuInstances) {
+    if (_instances.empty() && _gpuCount == 0) {
         // 前のフレームの TLAS を残すと、もう居ない物の影が落ち続ける
         if (tlasIsCreated_) {
             tlas_.Finalize();
@@ -109,13 +106,8 @@ void RaytracingScene::UpdateTlas(ID3D12Device8* _device, ID3D12GraphicsCommandLi
         }
         return;
     }
-
-    if (!tlasIsCreated_) {
-        tlas_.CreateResource(_device, _commandList, _instances, true);
-        tlasIsCreated_ = true;
-    } else {
-        tlas_.Update(_device, _commandList, _instances);
-    }
+    tlas_.Build(_device, _commandList, _instances, _gpuCount, _recordGpuInstances);
+    tlasIsCreated_ = true;
 }
 
 /// <summary>

@@ -1,5 +1,7 @@
 #include "Scene.h"
 
+#include "directX12/instancing/InstancedMeshManager.h"
+
 /// engine
 #define ENGINE_INCLUDE
 #define RESOURCE_DIRECTORY
@@ -204,10 +206,13 @@ void Scene::ExecuteDeleteEntities() {
     deleteEntities_.clear();
 }
 
-void Scene::DispatchMeshForRaytracing() {
+void Scene::DispatchMeshForRaytracing(const InstancedMeshManager* _instancing) {
+    // まとめて描いている物は、描く側が GPU 上で TLAS に登録する
+    auto isOnGpu = [_instancing](const auto& _renderer) { return _instancing && _instancing->IsUsed(_renderer.GetInstanceHandle()); };
+
     // ModelMeshRendererを持つエンティティのメッシュをレイトレーシング用リストへ収集する
     ForEachComponent<ModelMeshRenderer>([&](const EntityHandle& owner, ModelMeshRenderer& meshRenderer) {
-        if (!meshRenderer.IsRender()) {
+        if (!meshRenderer.IsRender() || isOnGpu(meshRenderer)) {
             return;
         }
 
@@ -237,16 +242,14 @@ void Scene::DispatchMeshForRaytracing() {
                 // 描いている形と影の形を揃える。粗いメッシュは元の形の内側に入るので、元の形のままだと自分の影で黒くなる
                 entry.mesh = &meshRenderer.GetLodMesh(meshIdx);
             }
-            // 板で描いている間は影を落とさない(板の中に元の形があると、板全体が影になる)
-            entry.castsShadow = !(meshRenderer.GetInstanceHandle().IsValid() && meshRenderer.GetModelData() && meshRenderer.GetModelData()->IsImpostor(meshRenderer.GetLod()));
             meshForRaytracing_.push_back(entry);
         }
     });
 
     // プリミティブ形状(Box/Cylinder/Plane/Ring/Sphere)は型ごとに処理内容が同一のため、共通処理をラムダ化して使い回す
-    auto dispatchPrimitiveRenderers = [this]<typename RendererType>() {
+    auto dispatchPrimitiveRenderers = [this, &isOnGpu]<typename RendererType>() {
         ForEachComponent<RendererType>([&](const EntityHandle& owner, RendererType& meshRenderer) {
-            if (!meshRenderer.IsRender()) {
+            if (!meshRenderer.IsRender() || isOnGpu(meshRenderer)) {
                 return;
             }
 
@@ -283,11 +286,11 @@ void Scene::DispatchMeshForRaytracing() {
     dispatchPrimitiveRenderers.operator()<SphereRenderer>();
 }
 
-void Scene::UpdateRaytracingScene() {
+void Scene::UpdateRaytracingScene(InstancedMeshManager* _instancing) {
     if (!raytracingScene_) {
         return;
     }
-    DispatchMeshForRaytracing();
+    DispatchMeshForRaytracing(_instancing);
 
     auto& device = Engine::GetInstance()->GetDxDevice()->device_;
 
@@ -302,7 +305,7 @@ void Scene::UpdateRaytracingScene() {
         RayTracingInstance instance{};
         instance.matrix      = entry.worldMat;
         instance.instanceID  = 0; // インラインレイトレにはいらない
-        instance.mask        = entry.castsShadow ? 0xFF : 0;
+        instance.mask        = 0xFF;
         instance.hitGroupIdx = 0;
         instance.flags       = 0;
         instance.blas        = entry.blas;
@@ -312,7 +315,9 @@ void Scene::UpdateRaytracingScene() {
     raytracingScene_->UpdateTlas(
         device.Get(),
         dxCommand_->GetCommandList().Get(),
-        rayTracingInstances_);
+        rayTracingInstances_,
+        _instancing && !_instancing->IsEmpty() ? _instancing->GetTlasInstanceCount() : 0,
+        [&](D3D12_GPU_VIRTUAL_ADDRESS _target) { _instancing->RecordTlasInstances(dxCommand_->GetCommandList().Get(), _target); });
 
     meshForRaytracing_.clear();
 }

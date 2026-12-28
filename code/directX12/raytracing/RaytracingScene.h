@@ -1,6 +1,7 @@
 #pragma once
 
 /// stl
+#include <functional>
 #include <unordered_map>
 
 /// engine
@@ -26,7 +27,6 @@ struct RaytracingMeshEntry {
     TextureColorMesh* mesh; // 頂点・インデックスバッファを持つメッシュ本体へのポインタ
     bool isDynamic     = false; // 毎フレームBLASを更新する必要があるか
     Matrix4x4 worldMat = MakeMatrix4x4::Identity(); // インスタンスのワールド変換行列
-    bool castsShadow   = true; // 影のレイに当てるか。数を変えずに隠すためのもの(数が変わると TLAS を作り直すことになる)
     ID3D12Resource* blas = nullptr; // UpdateBlases が書く
 };
 
@@ -68,7 +68,12 @@ public:
     void UpdateTlas(
         ID3D12Device8* _device,
         ID3D12GraphicsCommandList6* _commandList,
-        const std::vector<RayTracingInstance>& _instances);
+        const std::vector<RayTracingInstance>& _instances,
+        uint32_t _gpuCount = 0,
+        const std::function<void(D3D12_GPU_VIRTUAL_ADDRESS)>& _recordGpuInstances = {});
+
+    /// <summary>頂点が動かないメッシュの BLAS を返す。無ければ構築を積んでから返す</summary>
+    ID3D12Resource* GetOrCreateSharedBlas(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, TextureColorMesh& _mesh);
 
     /// <summary>
     /// シーンが空かどうか

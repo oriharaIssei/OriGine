@@ -65,7 +65,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderers() {
 template <typename WithList, typename WithoutList>
 void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
     ComponentRepository& repo = *GetComponentRepository();
-    RenderCulling::UpdateVisibility<WithList, WithoutList>(GetScene(), repo, [](const auto&) -> const ModelMeshData* { return nullptr; });
+    RenderCulling::UpdateVisibility<WithList, WithoutList>(GetScene(), repo, [](const auto&) { return false; });
 
     //==============================
     // ModelMeshRenderer の振り分け

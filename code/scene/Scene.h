@@ -21,6 +21,7 @@
 #include "OriGineApi.h"
 
 namespace OriGine {
+class InstancedMeshManager;
 
 /// engine
 class SceneManager;
@@ -100,7 +101,7 @@ public:
     /// レイトレーシングシーンの更新を行う.
     /// 1フレーム中に一度だけ呼ばれる.
     /// </summary>
-    void UpdateRaytracingScene();
+    void UpdateRaytracingScene(InstancedMeshManager* _instancing = nullptr);
 
     /// <summary>全 Entity のワールド行列を作り直す。Update 内の2回の他に、Update を通らず姿勢が変わる所で呼ぶ</summary>
     void UpdateTransforms();
@@ -109,7 +110,7 @@ protected:
     /// <summary>
     /// レイトレーシングで使用するメッシュを登録する.
     /// </summary>
-    void DispatchMeshForRaytracing();
+    void DispatchMeshForRaytracing(const InstancedMeshManager* _instancing);
 
 protected:
     /// <summary>このシーンを管理しているシーンマネージャーへのポインタ</summary>

@@ -34,6 +34,7 @@
 #include "component/renderer/primitive/BoxRenderer.h"
 #include "component/transform/TransformComponents.h"
 #include "system/render/RenderCulling.h"
+#include "system/render/TexturedMeshRenderSystem.h"
 
 using namespace OriGine;
 
@@ -50,11 +51,12 @@ using Image = std::vector<uint8_t>;
 
 /// <summary>モデル描画システムだけを持つシーン。1枚描いて、画素を読み戻せる</summary>
 struct RenderWorld {
-    ChunkAllocator allocator{64};
+    ChunkAllocator allocator;
     Scene scene{"__RenderTest__", &allocator};
     std::vector<EntityHandle> models;
 
-    RenderWorld() {
+    explicit RenderWorld(uint32_t _chunkCount = 64) : allocator(_chunkCount) {
+        InstancedMeshManager::readBackStates = true;
         scene.Initialize();
         scene.RegisterSystem("TexturedMeshRenderSystem", 0, true);
         EntityHandle light = scene.CreateEntity("Light");
@@ -63,7 +65,10 @@ struct RenderWorld {
         component->intensity        = 1.f;
         component->direction        = Vec3f(Vec3f(0.4f, -0.8f, 0.45f).normalize());
     }
-    ~RenderWorld() { scene.Finalize(); }
+    ~RenderWorld() {
+        scene.Finalize();
+        InstancedMeshManager::readBackStates = false;
+    }
 
     EntityHandle AddPose(const Vec3f& _pos, float _scale) {
         EntityHandle entity = scene.CreateEntity("Model");
@@ -124,11 +129,21 @@ struct RenderWorld {
         return Image(captured.GetPixels(), captured.GetPixels() + captured.GetPixelsSize());
     }
 
+    /// <summary>直前の Draw での判定。まとめて描く物は GPU が決めるので、読み戻した値を見る</summary>
+    bool IsVisible(const EntityHandle& _entity) {
+        const ModelMeshRenderer* renderer = scene.GetComponent<ModelMeshRenderer>(_entity);
+        return Instancing().IsUsed(renderer->GetInstanceHandle()) ? (Instancing().GetState(renderer->GetInstanceHandle()) & GpuDriven::kStateVisible) != 0 : renderer->IsVisible();
+    }
+    uint32_t GetLod(const EntityHandle& _entity) {
+        const ModelMeshRenderer* renderer = scene.GetComponent<ModelMeshRenderer>(_entity);
+        return Instancing().IsUsed(renderer->GetInstanceHandle()) ? Instancing().GetState(renderer->GetInstanceHandle()) & ~GpuDriven::kStateVisible : renderer->GetLod();
+    }
+    InstancedMeshManager& Instancing() { return static_cast<TexturedMeshRenderSystem*>(scene.GetSystem("TexturedMeshRenderSystem").get())->GetInstancedMeshManager(); }
+
     uint32_t CountVisible() {
         uint32_t count = 0;
         for (const EntityHandle& entity : models) {
-            ModelMeshRenderer* renderer = scene.GetComponent<ModelMeshRenderer>(entity);
-            count += renderer && renderer->IsVisible() ? 1 : 0;
+            count += IsVisible(entity) ? 1 : 0;
         }
         return count;
     }
@@ -283,6 +298,90 @@ TestCaseResult Culling_KeepsTheImage() {
     return r;
 }
 
+/// <summary>GPU の判定(見えるか・LOD)が CPU の Frustum / SelectLod と一致し、1体ずつ描いた絵とも同じになること</summary>
+TestCaseResult GpuCulling_MatchesTheCpu() {
+    TestCaseResult r;
+    RenderWorld world;
+    std::mt19937 rng(21);
+    std::uniform_real_distribution<float> unit(-1.f, 1.f);
+    auto scatter = [&](const EntityHandle& _entity) {
+        world.scene.GetComponent<Translate>(_entity)->value = Vec3f(unit(rng), unit(rng), unit(rng)) * 60.f;
+        world.scene.GetComponent<Rotate>(_entity)->value    = RandomRotation(rng);
+        world.scene.GetComponent<Scale>(_entity)->value     = {1.f + std::fabs(unit(rng)), 1.f + std::fabs(unit(rng)), 1.f + std::fabs(unit(rng))};
+    };
+    for (int i = 0; i < 400; ++i) {
+        scatter(world.AddModel({}));
+    }
+    std::vector<uint32_t> lods(world.models.size(), 0);
+    size_t visibleWrong = 0, lodWrong = 0, borderline = 0, visible = 0;
+    size_t worstPixels = 0, comparedImages = 0;
+    for (int frame = 0; frame < 24; ++frame) {
+        world.SetCamera(Vec3f(unit(rng), unit(rng), unit(rng)) * 40.f, RandomRotation(rng));
+        // 一部だけ動かし、色も変える。変わった所だけを送る仕組みが、送り漏れを起こさないか
+        for (size_t i = frame % 7; i < world.models.size(); i += 7) {
+            scatter(world.models[i]);
+            world.scene.GetComponent<ModelMeshRenderer>(world.models[i])->FindMaterial(&world.scene, 0)->color_ = {std::fabs(unit(rng)), std::fabs(unit(rng)), std::fabs(unit(rng)), 1.f};
+        }
+        const Image gpu = world.Draw();
+        const Frustum frustum(CameraManager::GetInstance()->GetTransform(&world.scene));
+        for (size_t i = 0; i < world.models.size(); ++i) {
+            const ModelMeshData* model  = world.scene.GetComponent<ModelMeshRenderer>(world.models[i])->GetModelData();
+            const BoundingSphere bounds = model->bounds.Transformed(world.scene.GetComponent<Matrix>(world.models[i])->value);
+            // 境目ぎりぎりは、GPU と CPU の丸めの違いでどちらに転んでもよい
+            auto resized = [&](float _scale) { BoundingSphere sphere = bounds; sphere.radius *= _scale; return sphere; };
+            const bool isEdge = frustum.Intersects(resized(0.9999f)) != frustum.Intersects(resized(1.0001f));
+            lods[i]           = SelectLod(frustum.ProjectedSize(bounds), lods[i], model->lodSwitchSizes);
+            borderline += isEdge ? 1 : 0;
+            visible += world.IsVisible(world.models[i]) ? 1 : 0;
+            visibleWrong += !isEdge && world.IsVisible(world.models[i]) != frustum.Intersects(bounds) ? 1 : 0;
+            lodWrong += world.GetLod(world.models[i]) != lods[i] ? 1 : 0;
+        }
+        // 板は CPU の経路には無いので、板になった物がいない画だけを比べる
+        if (std::none_of(lods.begin(), lods.end(), [&](uint32_t _lod) { return world.scene.GetComponent<ModelMeshRenderer>(world.models[0])->GetModelData()->IsImpostor(_lod); })) {
+            for (size_t i = 0; i < world.models.size(); ++i) {
+                ModelMeshRenderer* renderer = world.scene.GetComponent<ModelMeshRenderer>(world.models[i]);
+                renderer->SetLod(lods[i]);
+                renderer->SetForceNonInstanced(true);
+            }
+            const Image cpu = world.Draw();
+            comparedImages += CountDrawnPixels(cpu) > 1000 ? 1 : 0;
+            worstPixels     = (std::max)(worstPixels, CountDifferentPixels(gpu, cpu, 8) * 1000 / (std::max)(size_t(1), CountDrawnPixels(cpu)));
+            for (const EntityHandle& entity : world.models) {
+                world.scene.GetComponent<ModelMeshRenderer>(entity)->SetForceNonInstanced(false);
+            }
+            std::fill(lods.begin(), lods.end(), 0u); // まとめる経路に戻ると番号が振り直される
+            world.Draw();
+            for (size_t i = 0; i < lods.size(); ++i) {
+                lods[i] = world.GetLod(world.models[i]);
+            }
+        }
+    }
+    Check(r, visible > 100 && visibleWrong == 0 && borderline < 20, std::format("visibility: {} visible, {} wrong, {} borderline", visible, visibleWrong, borderline));
+    Check(r, lodWrong == 0, std::format("LOD: {} wrong", lodWrong));
+    Check(r, comparedImages >= 5 && worstPixels <= 5, std::format("{} images: at most {} / 1000 of the drawn pixels differ from drawing one by one", comparedImages, worstPixels));
+    return r;
+}
+
+/// <summary>候補が累積和の1周分(256 ブロック = 65536 件)を超えても、詰める位置がずれないこと</summary>
+TestCaseResult GpuCulling_ManyBlocks() {
+    TestCaseResult r;
+    RenderWorld world(2048);
+    std::mt19937 rng(22);
+    std::uniform_real_distribution<float> unit(-1.f, 1.f);
+    for (int i = 0; i < 20000; ++i) {
+        world.AddModel(Vec3f(unit(rng), unit(rng), unit(rng)) * 300.f, 1.f + std::fabs(unit(rng)));
+    }
+    world.SetCamera({0.f, 0.f, -100.f});
+    RenderCulling::isEnabled = false;
+    const Image all          = world.Draw();
+    RenderCulling::isEnabled = true;
+    const Image culled       = world.Draw();
+    const uint32_t visible   = world.CountVisible();
+    Check(r, CountDrawnPixels(all) > 10000 && visible > 1000 && visible < 10000 && CountDifferentPixels(all, culled) == 0,
+        std::format("{} of 20000 kept, {} pixels drawn, {} differ", visible, CountDrawnPixels(all), CountDifferentPixels(all, culled)));
+    return r;
+}
+
 /// <summary>消した Entity、隠した Entity が画面に残らないこと</summary>
 TestCaseResult Instances_FollowTheirOwners() {
     TestCaseResult r;
@@ -397,7 +496,7 @@ TestCaseResult Lod_LooksLikeTheOriginal() {
         world.Draw();
         uint32_t matched = 0;
         for (const EntityHandle& entity : world.models) {
-            matched += world.scene.GetComponent<ModelMeshRenderer>(entity)->GetLod() == expected ? 1 : 0;
+            matched += world.GetLod(entity) == expected ? 1 : 0;
         }
         const Image selected  = world.Draw();
         model->lodSwitchSizes = {};
@@ -476,6 +575,8 @@ std::vector<TestCaseEntry> MakeRenderTestCases() {
         {"Frustum_MatchesScalarOracle", &Frustum_MatchesScalarOracle},
         {"Bounds_ContainEveryVertex", &Bounds_ContainEveryVertex},
         {"Culling_KeepsTheImage", &Culling_KeepsTheImage},
+        {"GpuCulling_MatchesTheCpu", &GpuCulling_MatchesTheCpu},
+        {"GpuCulling_ManyBlocks", &GpuCulling_ManyBlocks},
         {"Instances_FollowTheirOwners", &Instances_FollowTheirOwners},
         {"Lod_SwitchesOnceAtEachBoundary", &Lod_SwitchesOnceAtEachBoundary},
         {"Lod_LooksLikeTheOriginal", &Lod_LooksLikeTheOriginal},
