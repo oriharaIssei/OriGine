@@ -63,8 +63,9 @@ struct Part {
     uint32_t padding[2] = {};
 };
 struct Candidate {
-    uint32_t part = kInvalid;
-    uint32_t lod  = 0;
+    uint32_t part     = kInvalid;
+    uint32_t instance = 0;
+    uint32_t lod      = 0;
 };
 struct Slot {
     uint32_t firstBlock = 0;
@@ -213,8 +214,9 @@ private:
     static D3D12_GPU_DESCRIPTOR_HANDLE CustomTextureOf(const Material* _material) {
         return _material && _material->hasCustomTexture() ? _material->GetCustomTexture()->srv_.GetGpuHandle() : D3D12_GPU_DESCRIPTOR_HANDLE{0};
     }
+    /// <summary>設定を写す。まとめ方が変わる変化を見つけたら false(_canRestructure なら、それも写して true)</summary>
     template <typename PartOf>
-    void Write(uint32_t _index, const Source& _source, PartOf&& _partOf, bool _isNew);
+    bool Write(uint32_t _index, const Source& _source, PartOf&& _partOf, bool _isNew, bool _canRestructure);
     uint32_t Allocate(ModelMeshData* _model);
     uint32_t FindOrAddModel(ModelMeshData* _model);
     /// <summary>描画のまとめ方(slots_ と candidates_)を作り直す</summary>
@@ -284,7 +286,7 @@ private:
 };
 
 template <typename PartOf>
-void InstancedMeshManager::Write(uint32_t _index, const Source& _source, PartOf&& _partOf, bool _isNew) {
+bool InstancedMeshManager::Write(uint32_t _index, const Source& _source, PartOf&& _partOf, bool _isNew, bool _canRestructure) {
     const InstanceData& data = instances_[_index];
     const Matrix4x4 world    = _source.world ? *_source.world : MakeMatrix4x4::Identity();
     if (_isNew || std::memcmp(&worlds_[_index], &world, sizeof(Matrix4x4)) != 0) {
@@ -305,8 +307,14 @@ void InstancedMeshManager::Write(uint32_t _index, const Source& _source, PartOf&
         PartData& previous      = partData_[part];
         const PartSource source = _partOf(i);
 
-        previous.textureIndex  = source.textureIndex;
-        previous.customTexture = CustomTextureOf(source.material);
+        const D3D12_GPU_DESCRIPTOR_HANDLE customTexture = CustomTextureOf(source.material);
+        if (previous.textureIndex != source.textureIndex || previous.customTexture.ptr != customTexture.ptr) {
+            if (!_canRestructure) {
+                return false; // ここまでに写した分は正しい値なので、戻さなくてよい
+            }
+            previous.textureIndex  = source.textureIndex;
+            previous.customTexture = customTexture;
+        }
         if (previous.customTexture.ptr != 0) {
             // 板の絵には差し替え後のテクスチャが入っていないので、一番粗いメッシュで止める
             gpu.maxLod = static_cast<uint32_t>(data.model->lods.size());
@@ -352,6 +360,7 @@ void InstancedMeshManager::Write(uint32_t _index, const Source& _source, PartOf&
         gpuInstances_.Set(_index, gpu);
     }
     syncedFrames_[_index] = frame_;
+    return true;
 }
 
 template <typename PartOf>
@@ -363,15 +372,7 @@ bool InstancedMeshManager::SyncUnchanged(const InstanceHandle& _handle, const So
     if (data.blendMode != _source.blendMode || data.isCulling != _source.isCulling) {
         return false;
     }
-    for (uint32_t i = 0; i < data.partCount; ++i) {
-        const PartSource source  = _partOf(i);
-        const PartData& previous = partData_[data.firstPart + i];
-        if (previous.textureIndex != source.textureIndex || previous.customTexture.ptr != CustomTextureOf(source.material).ptr) {
-            return false;
-        }
-    }
-    Write(_handle.id, _source, _partOf, false);
-    return true;
+    return Write(_handle.id, _source, _partOf, false, false);
 }
 
 template <typename PartOf>
@@ -382,7 +383,7 @@ InstanceHandle InstancedMeshManager::SyncChanged(const InstanceHandle& _handle, 
     data.owner           = _source.owner;
     data.blendMode       = _source.blendMode;
     data.isCulling       = _source.isCulling;
-    Write(index, _source, _partOf, isNew);
+    Write(index, _source, _partOf, isNew, true);
     isSlotsDirty_ = true;
     InstanceHandle handle;
     handle.group = _source.model;

@@ -99,6 +99,14 @@ private:
     // first = material handle, second = constantBuffer
     std::vector<std::pair<EntityHandle, SimpleConstantBuffer<Material>>> meshMaterialBuff_;
 
+    /// <summary>FindMaterial の前回の答え。UUID の検索は毎フレーム全メッシュ分だと重いので、世代付き参照で引き直す</summary>
+    struct MaterialRef {
+        const Scene* scene = nullptr; // 参照の番号はシーンごとに振られるので、別のシーンでは使えない
+        EntityHandle handle;
+        EntityRef ref;
+    };
+    mutable std::vector<MaterialRef> materialRefs_;
+
     std::vector<std::string> textureFilePath_ = {}; // メッシュごとのテクスチャファイルパス
     std::vector<size_t> meshTextureNumbers_; // メッシュごとの読み込み済みテクスチャインデックス
 

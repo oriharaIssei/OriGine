@@ -60,6 +60,7 @@ void main(uint3 id : SV_DispatchThreadID)
     {
         float size = radius * gProjectionScale / max(length(center), max(radius, 1e-6f));
         lod = SelectLod(size, gStates[id.x] & ~kStateVisible, gModels[instance.model]);
+        lod = min(lod, instance.maxLod);
     }
     gStates[id.x] = lod | (isVisible ? kStateVisible : 0);
 }

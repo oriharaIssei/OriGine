@@ -1,5 +1,9 @@
 #include "Scene.h"
 
+/// stl
+#include <algorithm>
+#include <mutex>
+
 #include "directX12/instancing/InstancedMeshManager.h"
 
 /// engine
@@ -34,6 +38,7 @@
 
 // system
 #include "system/ISystem.h"
+#include "system/QuerySystem.h"
 #include "system/SystemRunner.h"
 #include "system/transform/TransformHierarchy.h"
 #include "system/transform/TransformSystem.h"
@@ -207,15 +212,25 @@ void Scene::ExecuteDeleteEntities() {
 }
 
 void Scene::DispatchMeshForRaytracing(const InstancedMeshManager* _instancing) {
-    // まとめて描いている物は、描く側が GPU 上で TLAS に登録する
-    auto isOnGpu = [_instancing](const auto& _renderer) { return _instancing && _instancing->IsUsed(_renderer.GetInstanceHandle()); };
+    // まとめて描いている物は、描く側が GPU 上で TLAS に登録する。残りは少ないのが普通なので、探すところだけ手分けする
+    auto forEachOnCpu = [this, _instancing]<typename RendererType>(auto&& _fn) {
+        std::vector<std::pair<EntityId, RendererType*>> found;
+        std::mutex mutex;
+        constexpr uint32_t kMinParallelRows = 2048; // 1体の判定が数 ns と軽い
+        QueryDetail::ParallelForEachRowFiltered<QueryDetail::With<>, QueryDetail::Without<>, RendererType>(*componentRepository_, kMinParallelRows, [&](EntityId _id, RendererType& _renderer) {
+            if (_renderer.IsRender() && !(_instancing && _instancing->IsUsed(_renderer.GetInstanceHandle()))) {
+                std::lock_guard lock(mutex);
+                found.emplace_back(_id, &_renderer);
+            }
+        });
+        std::sort(found.begin(), found.end()); // スレッドの進み方で並びが変わらないように
+        for (auto& [id, renderer] : found) {
+            _fn(entityRepository_->GetEntity(entityRepository_->GetRef(id))->GetHandle(), *renderer);
+        }
+    };
 
     // ModelMeshRendererを持つエンティティのメッシュをレイトレーシング用リストへ収集する
-    ForEachComponent<ModelMeshRenderer>([&](const EntityHandle& owner, ModelMeshRenderer& meshRenderer) {
-        if (!meshRenderer.IsRender() || isOnGpu(meshRenderer)) {
-            return;
-        }
-
+    forEachOnCpu.operator()<ModelMeshRenderer>([&](const EntityHandle& owner, ModelMeshRenderer& meshRenderer) {
         // メッシュの行列に掛けるエンティティのワールド行列を取得
         const Matrix* entityMatrix = componentRepository_->GetComponent<Matrix>(*entityRepository_, owner);
 
@@ -247,12 +262,8 @@ void Scene::DispatchMeshForRaytracing(const InstancedMeshManager* _instancing) {
     });
 
     // プリミティブ形状(Box/Cylinder/Plane/Ring/Sphere)は型ごとに処理内容が同一のため、共通処理をラムダ化して使い回す
-    auto dispatchPrimitiveRenderers = [this, &isOnGpu]<typename RendererType>() {
-        ForEachComponent<RendererType>([&](const EntityHandle& owner, RendererType& meshRenderer) {
-            if (!meshRenderer.IsRender() || isOnGpu(meshRenderer)) {
-                return;
-            }
-
+    auto dispatchPrimitiveRenderers = [this, &forEachOnCpu]<typename RendererType>() {
+        forEachOnCpu.template operator()<RendererType>([&](const EntityHandle& owner, RendererType& meshRenderer) {
             // メッシュの行列に掛けるエンティティのワールド行列を取得
             const Matrix* entityMatrix = componentRepository_->GetComponent<Matrix>(*entityRepository_, owner);
 

@@ -250,7 +250,18 @@ Material* ModelMeshRenderer::FindMaterial(Scene* _scene, int32_t _meshIndex) con
     if (!materialEntity.IsValid()) {
         return nullptr;
     }
-    return _scene->GetComponent<Material>(materialEntity);
+    if (materialRefs_.size() != meshMaterialBuff_.size()) {
+        materialRefs_.assign(meshMaterialBuff_.size(), {});
+    }
+    MaterialRef& cache = materialRefs_[_meshIndex];
+    if (cache.scene == _scene && cache.handle == materialEntity) {
+        // 消えた・番号が使い回された参照は nullptr になるので、下の検索でやり直す
+        if (Material* material = _scene->GetComponent<Material>(cache.ref)) {
+            return material;
+        }
+    }
+    cache = {_scene, materialEntity, _scene->GetEntityRepositoryRef()->GetRef(materialEntity)};
+    return _scene->GetComponent<Material>(cache.ref);
 }
 
 Material* OriGine::FindMeshMaterial(Scene* _scene, const EntityHandle& _host, int32_t _meshIndex) {

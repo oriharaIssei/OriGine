@@ -266,8 +266,7 @@ void InstancedMeshManager::RebuildSlots() {
     using Key         = std::tuple<bool, BlendMode, UINT64, TextureColorMesh*>;
 
     struct Entry {
-        uint32_t part;
-        uint32_t lod;
+        GpuDriven::Candidate candidate;
         uint32_t slot;
     };
     std::vector<Entry> entries;
@@ -298,7 +297,7 @@ void InstancedMeshManager::RebuildSlots() {
             last = {key, itr->second};
         }
         ++found[last.slot].candidateCount;
-        entries.push_back({_part, _lod, last.slot});
+        entries.push_back({{_part, parts_[_part].instance, _lod}, last.slot});
     };
 
     for (const InstanceData& data : instances_) {
@@ -345,7 +344,7 @@ void InstancedMeshManager::RebuildSlots() {
     }
     // 番号順に置くので、描画の中の並びは毎フレーム同じになる
     for (const Entry& entry : entries) {
-        candidates_.Set(cursors[newIndices[entry.slot]]++, {entry.part, entry.lod});
+        candidates_.Set(cursors[newIndices[entry.slot]]++, entry.candidate);
     }
     for (size_t i = 0; i < slots_.size(); ++i) {
         const uint32_t end = i + 1 < slots_.size() ? slots_[i + 1].firstBlock : blockCount;

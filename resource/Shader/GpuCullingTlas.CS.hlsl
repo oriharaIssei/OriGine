@@ -20,7 +20,7 @@ void main(uint3 id : SV_DispatchThreadID)
     Part part = gParts[id.x];
     Instance instance = gInstances[part.instance];
     Model model = gModels[instance.model];
-    uint lod = min(gStates[part.instance] & ~kStateVisible, instance.maxLod);
+    uint lod = gStates[part.instance] & ~kStateVisible;
 
     // 板で描いている間は影を落とさない(板の中に元の形があると、板全体が影になる)
     bool castsShadow = (instance.flags & kFlagEnabled) != 0 && gMaterials[id.x].enableLighting != 0 && lod != model.impostorLod;

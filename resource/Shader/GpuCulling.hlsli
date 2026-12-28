@@ -51,6 +51,7 @@ struct Material
 struct Candidate // 「この部品がこの段なら、この描画に入る」
 {
     uint part; // 埋め草は kInvalid
+    uint instance; // gParts を引かずに判定できるよう、写しを持つ
     uint lod;
 };
 

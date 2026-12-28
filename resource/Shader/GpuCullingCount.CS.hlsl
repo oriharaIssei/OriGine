@@ -14,10 +14,7 @@ void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
     Candidate candidate = gCandidates[group.x * kBlockSize + index];
     if (candidate.part != kInvalid)
     {
-        uint owner = gParts[candidate.part].instance;
-        uint state = gStates[owner];
-        uint lod = min(state & ~kStateVisible, gInstances[owner].maxLod);
-        if ((state & kStateVisible) != 0 && lod == candidate.lod)
+        if (gStates[candidate.instance] == (kStateVisible | candidate.lod))
         {
             InterlockedOr(sMask[index / 32], 1u << (index % 32));
         }

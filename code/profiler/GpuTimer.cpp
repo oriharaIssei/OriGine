@@ -40,8 +40,14 @@ bool GpuTimer::Prepare(ID3D12GraphicsCommandList* _commandList) {
 }
 
 int32_t GpuTimer::Begin(ID3D12GraphicsCommandList* _commandList, CallCounter::Handle _counter) {
-    if (count_ >= kMaxScopes || resolved_ || (count_ > 0 && commandList_ != _commandList) || !Prepare(_commandList)) {
+    if (count_ + 1 >= kMaxScopes || resolved_ || (count_ > 0 && commandList_ != _commandList) || !Prepare(_commandList)) {
         return -1;
+    }
+    if (count_ == 0) {
+        // 0 番は「最初の区間からコマンドリストの終わりまで」。加速構造の構築などはドライバが後ろへずらすことがあり、区間の合計では漏れる
+        static const CallCounter::Handle total = CallCounter::Register("GpuNs.Total");
+        counters_[count_++]                    = total;
+        _commandList->EndQuery(heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
     }
     commandList_          = _commandList;
     const uint32_t index  = count_++;
@@ -58,6 +64,7 @@ void GpuTimer::End(ID3D12GraphicsCommandList* _commandList, int32_t _index) {
 
 void GpuTimer::Resolve(ID3D12GraphicsCommandList* _commandList) {
     if (count_ > 0 && commandList_ == _commandList && !resolved_) {
+        _commandList->EndQuery(heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
         _commandList->ResolveQueryData(heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, count_ * 2, readback_.Get(), 0);
         resolved_ = true;
     }
