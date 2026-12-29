@@ -394,6 +394,12 @@ public:
 
     /// @brief コマンドの取り消し
     virtual void Undo() { Execute(); };
+
+    /// <summary>
+    /// undo の履歴に積むか。選択やウィンドウの操作のように中身を変えないものは false にする
+    /// (実行はするが、履歴にも redo の列にも触らない)
+    /// </summary>
+    virtual bool IsUndoable() const { return true; }
 };
 
 /// <summary>
@@ -645,6 +651,8 @@ class WindowOpenCommand
 public:
     WindowOpenCommand(DiffValue<bool>* _windowOpenState, bool _to = true);
     ~WindowOpenCommand() override;
+    /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+    bool IsUndoable() const override { return false; }
 
     void Execute() override;
     void Undo() override;
@@ -663,6 +671,8 @@ class WindowFocusCommand
 public:
     WindowFocusCommand(const std::string& _windowName, DiffValue<bool>* _windowOpenState, bool _to = true);
     ~WindowFocusCommand() override;
+    /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+    bool IsUndoable() const override { return false; }
     void Execute() override;
     void Undo() override;
 

@@ -40,6 +40,8 @@ class ChangeEditEntityCommand
 public:
     ChangeEditEntityCommand(EntityInspectorArea* _inspectorArea, const OriGine::EntityHandle& _toHandle, const OriGine::EntityHandle& _fromHandle);
     ~ChangeEditEntityCommand() override = default;
+    /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+    bool IsUndoable() const override { return false; }
 
     void Execute() override;
     void Undo() override;
@@ -168,6 +170,8 @@ public:
 private:
     EntityInspectorArea* parentArea_ = nullptr;
     ::std::string componentTypeName_;
+    // 選択は履歴に無いので、undo の時点の編集中の Entity が同じとは限らない。作ったときの対象を控える
+    OriGine::EntityHandle entityHandle_;
     nlohmann::json componentData_;
 };
 
@@ -184,6 +188,8 @@ public:
     AddComponentTypeNamesCommand(SelectAddComponentArea* _parentArea, const ::std::string& _componentTypeName)
         : parentArea_(_parentArea), componentTypeName_(_componentTypeName) {}
     ~AddComponentTypeNamesCommand() override = default;
+    /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+    bool IsUndoable() const override { return false; }
     void Execute() override;
     void Undo() override;
 
@@ -201,6 +207,8 @@ public:
     RemoveComponentTypeNamesCommand(SelectAddComponentArea* _parentArea, const ::std::string& _componentTypeName)
         : parentArea_(_parentArea), componentTypeName_(_componentTypeName) {}
     ~RemoveComponentTypeNamesCommand() override = default;
+    /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+    bool IsUndoable() const override { return false; }
     void Execute() override;
     void Undo() override;
 
@@ -218,6 +226,8 @@ public:
     ClearComponentTypeNamesCommand(SelectAddComponentArea* _parentArea)
         : parentArea_(_parentArea) {}
     ~ClearComponentTypeNamesCommand() override = default;
+    /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+    bool IsUndoable() const override { return false; }
 
     void Execute() override;
     void Undo() override;
@@ -235,6 +245,8 @@ class SetComponentTargetEntitiesCommand
 public:
     SetComponentTargetEntitiesCommand(SelectAddComponentArea* _parentArea, const ::std::list<OriGine::EntityHandle>& _targets);
     ~SetComponentTargetEntitiesCommand() override = default;
+    /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+    bool IsUndoable() const override { return false; }
     void Execute() override;
     void Undo() override;
 
@@ -252,6 +264,8 @@ class ClearComponentTargetEntitiesCommand
 public:
     ClearComponentTargetEntitiesCommand(SelectAddComponentArea* _parentArea);
     ~ClearComponentTargetEntitiesCommand() override = default;
+    /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+    bool IsUndoable() const override { return false; }
     void Execute() override;
     void Undo() override;
 

@@ -1,0 +1,53 @@
+# undo の履歴に積まれるのは中身の編集だけで、選択の変更やウィンドウの操作は積まれないこと。
+# 選択が履歴から外れるので、コマンドは「今選択中の Entity」ではなく作ったときの対象に効くことも見る。
+create A
+create B
+add A BoxRenderer
+
+# 削除した後に別の Entity を選んでも、undo は削除した A に戻る
+click HierarchyArea/A
+open EntityInspectorArea/BoxRenderer
+click "EntityInspectorArea/X##BoxRenderer"
+expect_missing A BoxRenderer
+click HierarchyArea/B
+undo
+expect A BoxRenderer {}
+expect_missing B BoxRenderer
+
+# undo の後に選択を変えても redo できる
+click HierarchyArea/A
+redo
+expect_missing A BoxRenderer
+undo
+
+# 追加ウィンドウを開いて型を選んで閉じても、undo は直前の編集(B への追加)に効く
+add B SphereRenderer
+click HierarchyArea/B
+click "+ Add Component"
+click SelectAddComponentArea/PlaneRenderer
+click SelectAddComponentArea/#CLOSE
+frames 3
+undo
+expect_missing B SphereRenderer
+redo
+expect B SphereRenderer {}
+
+# 作成を undo して選択中の Entity が消えても動く。選び直してから redo もできる
+click "HierarchyArea/+ Entity"
+click HierarchyArea/Entity
+undo
+frames 3
+expect_missing Entity
+click HierarchyArea/B
+redo
+expect_missing Entity BoxRenderer
+
+# コピーのやり直しは、その後に選んだ物ではなくコピーした A を写す(B が増えると B が一意でなくなる)
+click HierarchyArea/A
+key ctrl+c
+click HierarchyArea/B
+undo
+redo
+key ctrl+v
+frames 3
+expect_missing B BoxRenderer
