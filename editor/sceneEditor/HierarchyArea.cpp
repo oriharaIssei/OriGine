@@ -44,11 +44,6 @@ void EntityHierarchyRegion::DrawGui() {
         return;
     }
     auto& entityRepository = currentScene->GetEntityRepositoryRef()->GetEntities();
-    if (entityRepository.empty()) {
-        ImGui::SeparatorText("No entities in the current scene.");
-        return;
-    }
-
     // Entity の作成,削除
     if (ImGui::Button("+ Entity")) {
         // 新しいエンティティを作成
@@ -87,6 +82,12 @@ void EntityHierarchyRegion::DrawGui() {
     ImGui::InputText("Search", &searchBuff_, ImGuiInputTextFlags_EnterReturnsTrue);
 
     ImGui::SeparatorText("Entities");
+
+    // entityRepository は空きスロットを含むプールで empty() にはならないので、生きている数を見る。
+    // 上の作成・貼り付けは空のシーンでこそ要るので、ここで打ち切らない
+    if (currentScene->GetEntityRepositoryRef()->GetEntityCount() == 0) {
+        ImGui::TextDisabled("No entities in the current scene.");
+    }
 
     // ImGuiのスタイルで選択色を設定（必要に応じてアプリ全体で設定してもOK）
     const auto& c               = EditorConfig::Color::kWinSelectColor;
