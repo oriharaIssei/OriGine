@@ -1,0 +1,25 @@
+# モデルの子の Material を単体で消して undo すると、色と寿命の親子が戻ること。
+camera 0 0 -8
+create A
+add A Translate
+load_model A Models sphere.obj
+set A Translate {"value": [0, 0, 0]}
+set A/0 Material {"color": [1, 0.2, 0.2, 1], "enableLighting": true, "shininess": 30}
+frames 3
+capture before
+click HierarchyArea/Material
+click EntityInspectorArea/Delete
+frames 3
+expect_missing Material
+capture deleted
+differ before deleted 1000
+undo
+frames 3
+expect A/0 Material {"color": [1, 0.2, 0.2, 1]}
+capture undone
+same before undone
+# 寿命の親子が戻っていれば、モデルを消すと Material も消える
+click HierarchyArea/A
+click EntityInspectorArea/Delete
+frames 3
+expect_missing Material

@@ -149,7 +149,18 @@ public:
 private:
     EntityInspectorArea* parentArea_ = nullptr;
     OriGine::EntityHandle entityHandle_;
-    nlohmann::json entityData_;
+
+    // 以下は Execute のたびに控え直す。どれも entityData_ 1体の JSON だけからは戻らない
+    struct TransformLink {
+        OriGine::EntityHandle child, parent;
+        OriGine::Vec3f scale;
+        OriGine::Quaternion rotate;
+        OriGine::Vec3f translate;
+    };
+    nlohmann::json entityData_; // 本体と、親の "Children" に入らない(保存しない)寿命の子孫
+    ::std::vector<::std::pair<OriGine::EntityHandle, OriGine::EntityHandle>> lifeLinks_; // {子, 寿命の親}
+    ::std::vector<OriGine::EntityHandle> unsaved_; // 保存しない設定は JSON に無い
+    ::std::vector<TransformLink> transformLinks_; // 消える範囲の外に残る座標の子
 };
 
 // ==========================================

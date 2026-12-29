@@ -1,0 +1,22 @@
+# 保存しない("Should Save" を外した)子も、親を消して undo すれば戻ること。外した状態も保たれること。
+camera 0 0 -8
+create A
+add A Translate
+load_model A Models sphere.obj
+set A Translate {"value": [0, 0, 0]}
+set A/0 Material {"color": [1, 0.2, 0.2, 1], "enableLighting": true, "shininess": 30}
+click HierarchyArea/Material
+click "EntityInspectorArea/Should Save"
+frames 3
+capture before
+click HierarchyArea/A
+click EntityInspectorArea/Delete
+frames 3
+expect_missing Material
+undo
+frames 3
+expect A/0 Material {"color": [1, 0.2, 0.2, 1]}
+capture undone
+same before undone
+click HierarchyArea/Material
+expect_checked "EntityInspectorArea/Should Save" no
