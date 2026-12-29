@@ -125,6 +125,7 @@ public:
         HierarchyArea* parentArea_ = nullptr; // 親エリアへのポインタ
         ::std::string entityName_;
         OriGine::EntityHandle entityHandle_ = OriGine::EntityHandle(); // 作成するエンティティの名前
+        nlohmann::json entityData_; // undo 時の内容(redo 用。初回の実行までは空)
     };
 
     /// <summary>
@@ -153,6 +154,7 @@ public:
     private:
         EntityHierarchyRegion* hierarchy_ = nullptr; // 親エリアへのポインタ
         ::std::vector<OriGine::EntityHandle> pastedEntityHandles_; // ペーストしたエンティティのIDリスト
+        nlohmann::json pastedData_; // undo 時の内容(redo 用。初回の実行までは空)
     };
 
 private:

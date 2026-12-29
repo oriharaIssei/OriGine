@@ -289,7 +289,14 @@ void EntityHierarchyRegion::CreateEntityCommand::Execute() {
         return;
     }
 
-    entityHandle_ = currentScene->GetEntityRepositoryRef()->CreateEntity(entityName_);
+    // redo は最初と同じ Handle で作り直す。後に積まれたコマンドが Handle で対象を指すため
+    if (entityHandle_.IsValid()) {
+        // undo の削除は遅延する。同じフレームの redo だと Handle がまだ使用中なので、先に済ませる
+        currentScene->ExecuteDeleteEntities();
+        entityHandle_ = currentScene->GetEntityRepositoryRef()->CreateEntity(entityHandle_, entityName_, false);
+    } else {
+        entityHandle_ = currentScene->GetEntityRepositoryRef()->CreateEntity(entityName_);
+    }
 
     LOG_DEBUG("CreateEntityCommand::Execute: Created entity with Handle '{}'.", uuids::to_string(entityHandle_.uuid));
 }
@@ -320,9 +327,16 @@ void EntityHierarchyRegion::LoadEntityCommand::Execute() {
         return;
     }
 
-    SceneFactory factory;
-    Entity* createdEntity = factory.BuildEntityFromTemplate(currentScene, entityName_);
-    entityHandle_         = createdEntity->GetHandle();
+    Entity* createdEntity = nullptr;
+    if (entityData_.empty()) {
+        SceneFactory factory;
+        createdEntity = factory.BuildEntityFromTemplate(currentScene, entityName_);
+    } else {
+        // redo はテンプレートからではなく undo 時の内容から作る。テンプレートは Handle を毎回振り直すため
+        currentScene->ExecuteDeleteEntities();
+        createdEntity = SceneSerializer::BuildEntity(currentScene, entityData_);
+    }
+    entityHandle_ = createdEntity->GetHandle();
 
     LOG_DEBUG("Created entity with Handle : {}.", uuids::to_string(entityHandle_.uuid));
 }
@@ -333,6 +347,9 @@ void EntityHierarchyRegion::LoadEntityCommand::Undo() {
         return;
     }
 
+    if (Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityHandle_)) {
+        entityData_ = SceneSerializer::CreateEntityJsonFromEntity(currentScene, entity);
+    }
     currentScene->AddDeleteEntity(entityHandle_);
 
     LOG_DEBUG("Removed entity with Handle : {}.", uuids::to_string(entityHandle_.uuid));
@@ -369,12 +386,18 @@ void EntityHierarchyRegion::CopyEntityCommand::Undo() {
 EntityHierarchyRegion::PasteEntityCommand::PasteEntityCommand(EntityHierarchyRegion* _hierarchy) : hierarchy_(_hierarchy) {}
 
 void EntityHierarchyRegion::PasteEntityCommand::Execute() {
+    Scene* currentScene = hierarchy_->parentArea_->GetParentWindow()->GetCurrentScene();
+
+    // redo は copyBuffer_ ではなく undo 時の内容から、同じ Handle で作り直す
+    if (!pastedData_.empty()) {
+        currentScene->ExecuteDeleteEntities();
+        pastedEntityHandles_ = SceneSerializer::BuildEntities(currentScene, pastedData_, HandleAssignMode::UseSaved);
+        return;
+    }
     if (hierarchy_->copyBuffer_.empty()) {
         return;
     }
     // copyBufferのデータをシーンに貼り付け
-    Scene* currentScene = hierarchy_->parentArea_->GetParentWindow()->GetCurrentScene();
-
     // 貼り付けて生成したエンティティIDを保存(削除に利用)
     // まとめて構築するのは、一緒にコピーした座標の親を複製側へ付け替えるため
     for (const EntityHandle& handle : SceneSerializer::BuildEntities(currentScene, nlohmann::json(hierarchy_->copyBuffer_), HandleAssignMode::GenerateNew)) {
@@ -385,7 +408,11 @@ void EntityHierarchyRegion::PasteEntityCommand::Execute() {
 void EntityHierarchyRegion::PasteEntityCommand::Undo() {
     // 貼り付けたエンティティを削除
     Scene* currentScene = hierarchy_->parentArea_->GetParentWindow()->GetCurrentScene();
+    pastedData_         = nlohmann::json::array();
     for (auto entityId : pastedEntityHandles_) {
+        if (Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityId)) {
+            pastedData_.push_back(SceneSerializer::CreateEntityJsonFromEntity(currentScene, entity));
+        }
         currentScene->AddDeleteEntity(entityId);
     }
     pastedEntityHandles_.clear();
