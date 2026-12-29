@@ -248,7 +248,8 @@ void DeleteEntityCommand::Undo(){
 		return;
 	}
 
-	// エンティティを復元
+	// エンティティを復元。削除は遅延するので、同じフレームで undo しても Handle が空いているように先に済ませる
+	currentScene->ExecuteDeleteEntities();
 	Entity* entity = SceneSerializer::BuildEntity(currentScene,entityData_);
 	entityHandle_  = entity->GetHandle(); // 復元後のエンティティIDを更新
 	// 編集対象エンティティを復元したエンティティに変更

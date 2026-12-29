@@ -1,0 +1,31 @@
+# 作り直した Entity の Handle が変わらないこと。
+# 後に積まれたコマンドは Handle で対象を指すので、変わると redo が対象を見失う。
+
+# 作成(+ Entity)
+click "HierarchyArea/+ Entity"
+add Entity SphereRenderer
+undo 2
+expect_missing Entity
+redo 2
+expect Entity SphereRenderer {}
+
+# 削除は遅延するので、undo と redo が同じフレームに来ても同じ Handle で作り直せること
+undo 2
+redo
+key ctrl+z+y
+redo
+expect Entity SphereRenderer {}
+
+# 貼り付け。元を改名して、"E" が貼り付けた側だけを指すようにする
+new_scene
+create E
+click HierarchyArea/E
+key ctrl+c
+key ctrl+v
+input EntityInspectorArea/EntityName Src
+add E SphereRenderer
+undo 3
+# 改名も戻るので E は元の1体だけになる
+expect_missing E SphereRenderer
+redo 3
+expect E SphereRenderer {}
