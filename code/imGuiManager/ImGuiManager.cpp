@@ -122,6 +122,9 @@ void ImGuiManager::Begin() {
 
     ImGui_ImplDx12_NewFrame();
     ImGui_ImplWin32_NewFrame();
+    if (preNewFrame_) {
+        preNewFrame_();
+    }
     ImGui::NewFrame();
 #endif // _DEBUG
 }

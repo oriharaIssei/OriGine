@@ -1,0 +1,65 @@
+# インスペクタの HalfSize を画面から変えると、その Box だけが変わり、undo / redo で絵が行き来すること。
+# 値は「部品の入力 → SetterCommand → RebuildMesh」の本物の経路で変わる。
+# 命令の一覧は ECS_TestEditor.exe --editor-script=help
+camera 0 0 -10
+
+create Left
+add Left Translate
+add Left Material
+add Left BoxRenderer
+set Left Translate {"value": [-2, 0, 0]}
+set Left Material {"color": [1, 0.2, 0.2, 1], "enableLighting": true, "shininess": 30}
+set Left BoxRenderer {"materialIndex": 0, "size": [1, 1, 1]}
+
+create Right
+add Right Translate
+add Right Material
+add Right BoxRenderer
+set Right Translate {"value": [2, 0, 0]}
+set Right Material {"color": [0.2, 1, 0.2, 1], "enableLighting": true, "shininess": 30}
+set Right BoxRenderer {"materialIndex": 0, "size": [1, 1, 1]}
+
+frames 5
+capture before
+color before red 3000
+color before green 3000
+
+select Right
+open EntityInspectorArea/BoxRenderer
+input HalfSize[1] 2.5
+frames 3
+expect Right BoxRenderer {"size": [1, 2.5, 1]}
+expect Left BoxRenderer {"size": [1, 1, 1]}
+capture after
+differ before after 3000
+
+# 左の Box(赤)は変わらず、右の Box だけが変わったことは、左だけを元に戻した絵との一致では分からないので、
+# 右を画面の外へ出して左だけの絵を比べる
+move Right 100 0 0 1
+frames 3
+capture left_after
+move Right 2 0 0 1
+
+# Ctrl+Z / Ctrl+Y は InputManager を読む本物のキー経路
+key ctrl+z
+frames 3
+expect Right BoxRenderer {"size": [1, 1, 1]}
+capture undone
+same before undone
+move Right 100 0 0 1
+frames 3
+capture left_before
+same left_before left_after
+move Right 2 0 0 1
+
+key ctrl+y
+frames 3
+expect Right BoxRenderer {"size": [1, 2.5, 1]}
+capture redone
+same after redone
+
+key ctrl+z
+key ctrl+shift+z
+frames 3
+capture redone_again
+same after redone_again

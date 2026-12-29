@@ -1,0 +1,25 @@
+# ウィンドウが前面でなくなってもエディタが止まらないこと(8fd1ae9 で直した ImGui の assert の回帰テスト)。
+# Debug 構成はもともと非アクティブでも更新するので、この確認が意味を持つのは Develop。
+create A
+add A Translate
+load_model A Models sphere.obj
+frames 5
+capture active
+drawn active 3000
+
+focus off
+frames 30
+focus on
+frames 5
+capture back
+same active back
+
+# 切り替えの繰り返し
+focus off
+focus on
+focus off
+frames 10
+focus on
+frames 3
+capture again
+same active again

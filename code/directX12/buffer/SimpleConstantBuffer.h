@@ -15,7 +15,6 @@ template <HasInConstantBuffer constBuff>
 class SimpleConstantBuffer {
 public:
     SimpleConstantBuffer() {}
-    ~SimpleConstantBuffer() {}
 
     /// <summary>
     /// Bufferの作成

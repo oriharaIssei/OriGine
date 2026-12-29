@@ -6,6 +6,7 @@
 #include "asset/AssetSystem.h"
 
 // directX12
+#include "directX12/buffer/FrameUploadAllocator.h"
 #include "directX12/DxCommand.h"
 #include "directX12/DxDevice.h"
 #include "directX12/DxFence.h"
@@ -225,6 +226,7 @@ void Engine::Finalize() {
     dsvHeap_->Finalize();
     rtvHeap_->Finalize();
     GpuTimer::GetInstance().Finalize();
+    FrameUploadAllocator::GetInstance()->Finalize();
     srvHeap_->Finalize();
 
     // 上記すべてのDX12オブジェクトが依存していたデバイスは最後に解放する
@@ -263,6 +265,8 @@ void Engine::BeginFrame() {
 #ifndef _DEBUG
     // 非アクティブ時は更新をスキップ
     if (!window_->IsActive()) {
+        // ImGui のフレームだけは始める。エディタは非アクティブでも毎フレーム描き、EndFrame も必ず End を呼ぶので、始めないと assert で止まる
+        ImGuiManager::GetInstance()->Begin();
         return;
     }
 #endif // !_DEBUG
@@ -339,6 +343,8 @@ void Engine::ScreenPostDraw() {
     // GPU の完了待ち（簡易的な同期処理）
     UINT64 fenceVal = dxFence_->Signal(dxCommand_->GetCommandQueue());
     dxFence_->WaitForFence(fenceVal);
+    // GPU が読み終えたので、個別描画用の定数領域を先頭から使い直せる
+    FrameUploadAllocator::GetInstance()->Reset();
 
     // 次のフレームに向けてコマンドリストをリセット
     dxCommand_->CommandReset();

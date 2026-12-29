@@ -16,7 +16,6 @@ struct OverlayTag
     : public IComponent {
 public:
     OverlayTag() = default;
-    ~OverlayTag() = default;
 };
 
 // フィールドが無いので保存する中身も無い。ReflectionCodeGen はフィールド0個の型を拒否する(typo 検出のため)ので、

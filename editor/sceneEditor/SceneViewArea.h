@@ -30,6 +30,9 @@ public:
     void DrawGui() override;
     void Finalize() override;
 
+    /// <summary>シーンビューを映しているカメラ(エディタのスクリプト操作が位置を決める)</summary>
+    OriGine::DebugCamera* GetDebugCamera() const { return debugCamera_.get(); }
+
 private:
     enum class ToolInteractionType {
         None,

@@ -25,19 +25,8 @@ using namespace OriGine;
 void RingRenderer::Initialize(Scene* _scene, const EntityHandle& _entity) {
     MeshRenderer::Initialize(_scene, _entity);
 
-    // _mesh Init
-    if (!meshGroup_->empty()) {
-        meshGroup_->clear();
-    }
-
-    meshGroup_->emplace_back(MeshType());
-    auto& mesh = meshGroup_->back();
-
-    transformBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-    materialBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-
-    // create _mesh
-    CreateMesh(&mesh);
+    // 形状のメッシュはここでは作らない(EnsureMesh)。作り直しに備えて古いものは捨てる
+    meshGroup_->clear();
 
     // loadTexture
     if (!textureFilePath_.empty()) {
@@ -89,7 +78,6 @@ void RingRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const E
         label = "Material##" + _parentLabel;
         if (ImGui::TreeNode(label.c_str())) {
             materials[materialIndex_].Edit(_scene, _entity, "Material" + _parentLabel);
-            materialBuff_.ConvertToBuffer(materials[materialIndex_]);
             ImGui::TreePop();
         }
     }
@@ -121,19 +109,19 @@ void RingRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const E
     label = "Division##" + _parentLabel;
     DragGuiCommand<uint32_t>(label, primitive_.division_, 1, 1, 1000, "%d", [this](uint32_t* _value) {
         primitive_.division_ = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     label = "InnerRadius##" + _parentLabel;
     DragGuiCommand<float>(label, primitive_.innerRadius_, 0.01f, 0.01f, 0.f, "%.2f", [this](float* _value) {
         primitive_.innerRadius_ = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     label = "OuterRadius##" + _parentLabel;
     DragGuiCommand<float>(label, primitive_.outerRadius_, 0.01f, 0.01f, 0.f, "%.2f", [this](float* _value) {
         primitive_.outerRadius_ = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     ImGui::Spacing();
@@ -143,9 +131,8 @@ void RingRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const E
     // buffer Datas
     label = "Transform##" + _parentLabel;
     if (ImGui::TreeNode(label.c_str())) {
-        transformBuff_.openData_.Edit(_scene, _entity, _parentLabel);
+        transform_.Edit(_scene, _entity, _parentLabel);
 
-        transformBuff_.ConvertToBuffer();
         ImGui::TreePop();
     }
 
@@ -159,7 +146,7 @@ void OriGine::to_json(nlohmann::json& _j, const RingRenderer& _comp) {
 
     _j["textureFilePath"] = _comp.textureFilePath_;
 
-    to_json(_j["transform"], _comp.transformBuff_.openData_);
+    to_json(_j["transform"], _comp.transform_);
     _j["materialIndex"] = _comp.materialIndex_;
 
     _j["InnerRadius"] = _comp.primitive_.innerRadius_;
@@ -176,7 +163,7 @@ void OriGine::from_json(const nlohmann::json& _j, RingRenderer& _comp) {
     _j.at("blendMode").get_to(blendMode);
     _comp.currentBlend_ = static_cast<BlendMode>(blendMode);
 
-    from_json(_j.at("transform"), _comp.transformBuff_.openData_);
+    from_json(_j.at("transform"), _comp.transform_);
     _j.at("materialIndex").get_to(_comp.materialIndex_);
 
     if (_j.contains("textureFilePath")) {

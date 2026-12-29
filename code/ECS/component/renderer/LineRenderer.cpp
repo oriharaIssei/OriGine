@@ -49,8 +49,6 @@ LineRenderer::LineRenderer(const std::vector<Mesh<ColorVertexData>>& _meshGroup)
 LineRenderer::LineRenderer(const std::shared_ptr<std::vector<Mesh<ColorVertexData>>>& _meshGroup)
     : MeshRenderer<Mesh<ColorVertexData>, ColorVertexData>(_meshGroup) {}
 
-LineRenderer::~LineRenderer() {}
-
 void LineRenderer::Initialize(Scene* _scene, const EntityHandle& _hostEntity) {
     MeshRenderer::Initialize(_scene, _hostEntity);
     // GPU上に定数バッファリソースを確保し、Map済みポインタを保持する(以降はMap/Unmapし直さず書き込むだけで済む)

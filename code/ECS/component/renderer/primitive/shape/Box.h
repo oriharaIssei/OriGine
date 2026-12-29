@@ -2,6 +2,10 @@
 
 #include "component/renderer/primitive/base/IPrimitive.h"
 
+/// stl
+#include <format>
+#include <string>
+
 namespace OriGine {
 namespace Primitive {
 
@@ -22,6 +26,8 @@ public:
     }
     ~Box() override {}
     void CreateMesh(TextureColorMesh* _mesh) override;
+    /// <summary>形を決める全パラメータ。同じ文字列なら CreateMesh は同じ形を作る</summary>
+    std::string ShapeKey() const { return std::format("{} {} {}", halfSize_[X], halfSize_[Y], halfSize_[Z]); }
 
 public:
     Vec3f halfSize_; // 中心から各軸方向への半径(半辺長)

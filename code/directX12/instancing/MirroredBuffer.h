@@ -28,7 +28,9 @@ public:
     /// <summary>この件数ごとに「変わった」を記録する。細かいほど送る量は減り、転送命令は増える</summary>
     static constexpr uint32_t kBlockSize = 64;
 
+    /// <summary>増えた要素は既定値になり、GPU にも送る</summary>
     void Resize(ID3D12Device* _device, uint32_t _count) {
+        const size_t oldSize = data_.size();
         if (_count > capacity_) {
             capacity_ = (std::max)(_count, (std::max)(capacity_ * 2, 256u));
             Release();
@@ -44,6 +46,13 @@ public:
             }
         }
         data_.resize(_count);
+        // 増えた要素も送る。写しにだけ足すと GPU 側は 0 のままになり、既定値と同じ値を Set しない呼び出し側は食い違いに気づけない
+        if (_count > oldSize) {
+            std::memcpy(static_cast<void*>(mapped_ + oldSize), data_.data() + oldSize, sizeof(T) * (_count - oldSize));
+            for (size_t block = oldSize / kBlockSize; block <= (_count - 1) / kBlockSize; ++block) {
+                dirty_[block].store(1, std::memory_order_relaxed);
+            }
+        }
     }
 
     uint32_t Size() const { return static_cast<uint32_t>(data_.size()); }

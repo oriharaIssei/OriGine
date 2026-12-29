@@ -29,6 +29,7 @@ struct BenchmarkConfig {
     float radius           = 1.0f; // SphereColliderの半径
     uint32_t seed           = 12345; // 乱数シード(std::mt19937固定シード。決定性を担保する)
     bool render             = false; // 各 Entity にモデルを持たせ、描画(Scene::Render)も計測に含める
+    bool primitive          = false; // render のとき、モデルの代わりに BoxRenderer を持たせる
     uint32_t frames         = 600; // 計測フレーム数(CLIベンチのみ使用。到達したら自動終了する)
     uint32_t warmup         = 60; // 集計から除外する先頭フレーム数(CLIベンチのみ使用)
 };
@@ -85,6 +86,12 @@ struct BenchmarkSummary {
     // (計測結果そのものには使わない)
     bool fixedDeltaTimeUsed_    = false;
     float fixedDeltaTimeSeconds_ = 0.0f;
+    // 以下はコンポーネントの重さの指標(CLI ベンチだけが埋める)
+    uint64_t gpuBufferCount_           = 0; // シーン構築と計測ループで作った GPU バッファの数
+    uint64_t gpuBufferBytes_           = 0; // 同、実際の占有バイト数
+    double sceneBuildMs_               = 0.0; // BuildBenchmarkScene の所要時間
+    double structuralChangeMs_         = 0.0; // 全対象へのタグの付け外し1往復の時間(平均)
+    double structuralChangeAllocCount_ = 0.0; // 同、確保回数(平均)
 };
 
 } // namespace OriGine::Benchmark

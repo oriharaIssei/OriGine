@@ -1012,7 +1012,7 @@ bool WinApp::ProcessMessage(){
 /// 現在このウィンドウが最前面 (フォーカスされている) かをチェックし状態を更新する.
 /// </summary>
 void WinApp::UpdateActivity(){
-	isActive_ = GetForegroundWindow() == hwnd_;
+	isActive_ = activityOverride_.value_or(GetForegroundWindow() == hwnd_);
 }
 
 /// <summary>

@@ -29,6 +29,9 @@ class ORIGINE_API GlobalVariables {
 public:
     static GlobalVariables* GetInstance();
 
+    /// <summary>false の間はファイルを書かない。自動テストがユーザーの設定・シーンを書き換えないためのもの(SceneJsonRegistry も見る)</summary>
+    static inline bool isSaveEnabled = true;
+
     /// <summary>
     /// GlobalVariablesのデータをすべて読み込む
     /// </summary>

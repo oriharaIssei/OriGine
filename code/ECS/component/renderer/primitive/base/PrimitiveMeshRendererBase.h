@@ -17,7 +17,6 @@ public:
     PrimitiveMeshRendererBase(const std::vector<TextureColorMesh>& _meshGroup) : MeshRenderer(_meshGroup) {}
     PrimitiveMeshRendererBase(const std::shared_ptr<std::vector<TextureColorMesh>>& _meshGroup) : MeshRenderer(_meshGroup) {}
 
-    ~PrimitiveMeshRendererBase() = default;
 
     // Initialize / Finalize / Edit / CreateMesh はここでは実装を持たない(旧: 純粋仮想)ため、
     // 宣言ごと派生側へ移した(Phase 3 3B)。
@@ -33,9 +32,8 @@ public:
     void LoadTexture(const std::string& _filePath);
 
 protected:
-    IConstantBuffer<EmbeddedTransform> transformBuff_; // 座標変換用定数バッファ
+    EmbeddedTransform transform_; // 形状のローカル座標変換(個別に描く時は FrameUploadAllocator へ写す)
     int32_t materialIndex_ = -1; // 使用するマテリアルのインデックス
-    SimpleConstantBuffer<Material> materialBuff_; // マテリアル用定数バッファ
 
     std::string textureFilePath_; // 読み込んだテクスチャのファイルパス
     size_t textureIndex_ = 0; // 読み込んだテクスチャのインデックス
@@ -47,29 +45,19 @@ protected:
 
 public:
     EmbeddedTransform& GetTransform() {
-        return transformBuff_.openData_;
+        return transform_;
+    }
+    const EmbeddedTransform& GetTransform() const {
+        return transform_;
     }
     void SetTransform(const EmbeddedTransform& _transform) {
-        transformBuff_.openData_ = _transform;
+        transform_ = _transform;
     }
     int32_t GetMaterialIndex() const {
         return materialIndex_;
     }
     void SetMaterialIndex(int32_t _index) {
         materialIndex_ = _index;
-    }
-
-    const IConstantBuffer<EmbeddedTransform>& GetTransformBuff() const {
-        return transformBuff_;
-    }
-    IConstantBuffer<EmbeddedTransform>& GetTransformBuff() {
-        return transformBuff_;
-    }
-    const SimpleConstantBuffer<Material>& GetMaterialBuff() const {
-        return materialBuff_;
-    }
-    SimpleConstantBuffer<Material>& GetMaterialBuff() {
-        return materialBuff_;
     }
 
     const std::string& GetTexturePath() const {

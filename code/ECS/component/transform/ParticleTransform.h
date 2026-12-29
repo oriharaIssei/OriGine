@@ -49,7 +49,6 @@ struct ParticleTransform {
         return *this;
     }
 
-    ~ParticleTransform() = default;
 
     Vec3f scale, rotate, translate;
     Matrix4x4 worldMat;

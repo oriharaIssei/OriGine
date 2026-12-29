@@ -131,7 +131,6 @@ struct ParticleKeyFrames {
         uvRotateCurve.push_back({});
         uvTranslateCurve.push_back({});
     }
-    ~ParticleKeyFrames() {}
 
     AnimationCurve<Vec4f> colorCurve;
 

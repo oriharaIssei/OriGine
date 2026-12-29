@@ -96,7 +96,8 @@ bool WriteBenchmarkCsv(
         }
         ofs << "entities,extent,radius,seed,frames,warmup,sample_frame_count,"
                "avg_frame_ms,p99_frame_ms,max_frame_ms,avg_alloc_count_per_frame,avg_alloc_bytes_per_frame,"
-               "fixed_delta_time_used,fixed_delta_time_seconds,avg_scene_alloc_count_per_frame\n";
+               "fixed_delta_time_used,fixed_delta_time_seconds,avg_scene_alloc_count_per_frame,"
+               "gpu_buffer_count,gpu_buffer_bytes,scene_build_ms,structural_change_ms,structural_change_alloc_count\n";
         ofs << _summary.config_.entityCount << ","
             << _summary.config_.extent << ","
             << _summary.config_.radius << ","
@@ -111,7 +112,12 @@ bool WriteBenchmarkCsv(
             << _summary.avgAllocBytesPerFrame_ << ","
             << (_summary.fixedDeltaTimeUsed_ ? 1 : 0) << ","
             << _summary.fixedDeltaTimeSeconds_ << ","
-            << _summary.avgSceneAllocCountPerFrame_ << "\n";
+            << _summary.avgSceneAllocCountPerFrame_ << ","
+            << _summary.gpuBufferCount_ << ","
+            << _summary.gpuBufferBytes_ << ","
+            << _summary.sceneBuildMs_ << ","
+            << _summary.structuralChangeMs_ << ","
+            << _summary.structuralChangeAllocCount_ << "\n";
     }
 
     // --- スコープ別集計 ---

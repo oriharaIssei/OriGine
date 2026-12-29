@@ -1,3 +1,4 @@
+#include "globalVariables/GlobalVariables.h"
 #include "SceneJsonRegistry.h"
 
 /// stl
@@ -21,6 +22,10 @@ SceneJsonRegistry* OriGine::SceneJsonRegistry::GetInstance() {
 /// 現在レジストリに保持しているすべてのシーン JSON データを指定ディレクトリに保存する.
 /// </summary>
 bool SceneJsonRegistry::SaveAllScene(const std::string& _directory) {
+    if (!GlobalVariables::isSaveEnabled) {
+        LOG_WARN("SceneJsonRegistry: テスト実行中のためファイルは書きません");
+        return false;
+    }
     myfs::CreateFolder(_directory);
     for (auto& [name, jsonData] : scenes_) {
         std::ofstream ofs(_directory + "/" + name + ".json");
@@ -37,6 +42,10 @@ bool SceneJsonRegistry::SaveAllScene(const std::string& _directory) {
 /// 指定された実行中のシーンをシリアライズし、即座にファイルとして保存する.
 /// </summary>
 bool OriGine::SceneJsonRegistry::SaveScene(const Scene* _scene, const std::string& _directory) {
+    if (!GlobalVariables::isSaveEnabled) {
+        LOG_WARN("SceneJsonRegistry: テスト実行中のためファイルは書きません");
+        return false;
+    }
     if (!_scene) {
         LOG_ERROR("SaveScene: scene が nullptr");
         return false;
@@ -144,6 +153,10 @@ bool OriGine::SceneJsonRegistry::LoadEntityTemplate(const std::string& _director
 /// 指定ディレクトリに特定のエンティティテンプレートを保存する.
 /// </summary>
 bool SceneJsonRegistry::SaveEntityTemplate(const std::string& _directory, const std::string& _typeName) {
+    if (!GlobalVariables::isSaveEnabled) {
+        LOG_WARN("SceneJsonRegistry: テスト実行中のためファイルは書きません");
+        return false;
+    }
     auto itr = entityTemplates_.find(_typeName);
     if (itr == entityTemplates_.end()) {
         LOG_ERROR("指定エンティティテンプレートが存在しません: {}", _typeName);

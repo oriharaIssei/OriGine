@@ -25,7 +25,6 @@ class ORIGINE_API AABBCollider
 public:
     AABBCollider()
         : Collider<Bounds::AABB>() {}
-    ~AABBCollider() {}
 
     /// <summary>
     /// デバッグ用GUIでAABB形状とTransformのパラメータを編集する

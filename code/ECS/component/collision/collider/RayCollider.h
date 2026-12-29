@@ -23,7 +23,6 @@ class ORIGINE_API RayCollider
 
 public:
     RayCollider() : Collider<Bounds::Ray>() {}
-    ~RayCollider() {}
 
     /// <summary>
     /// デバッグ用GUIでRay形状とTransformのパラメータを編集する

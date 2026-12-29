@@ -1,4 +1,6 @@
 #include "SkinningMeshRenderSystem.h"
+
+#include "directX12/buffer/FrameUploadAllocator.h"
 #include "SkyboxRender.h"
 
 /// engine
@@ -402,8 +404,7 @@ void SkinningMeshRenderSystem::RenderModelMesh(
     for (uint32_t index = boundMeshBegin; index < boundMeshBegin + boundMeshCount && index < meshGroup->size(); ++index) {
         auto& mesh = (*meshGroup)[index];
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex(index)).srv.GetGpuHandle();
-        IConstantBuffer<EmbeddedTransform>& meshTransform = _renderer->GetTransformBuff(index);
-        auto& materialBuff                        = _renderer->GetMaterialBuff(index);
+        EmbeddedTransform& meshTransform          = _renderer->GetTransformRef(index);
         Material* material                        = nullptr;
 
         // ============================= Viewのセット ============================= //
@@ -415,25 +416,21 @@ void SkinningMeshRenderSystem::RenderModelMesh(
         // ============================= Transformのセット ============================= //
         // メッシュ単体のTransformにエンティティのワールド行列を掛け、
         // エンティティの位置・回転・スケールがメッシュ全体へ伝播するようにする
-        meshTransform->UpdateMatrix(_entityMatrix ? &_entityMatrix->value : nullptr);
-        meshTransform.ConvertToBuffer();
-        meshTransform.SetForRootParameter(_commandList, transformBufferIndex_);
+        meshTransform.UpdateMatrix(_entityMatrix ? &_entityMatrix->value : nullptr);
+        _commandList->SetGraphicsRootConstantBufferView(transformBufferIndex_, FrameUploadAllocator::GetInstance()->UploadConstant(&meshTransform));
 
         // ============================= Materialのセット ============================= //
 
         material = _renderer->FindMaterial(GetScene(), static_cast<int32_t>(index)); // メッシュごとの子 Entity の Material
         if (material) {
             material->UpdateUvMatrix();
-            materialBuff.ConvertToBuffer(*material);
-
             if (material->hasCustomTexture()) {
                 textureHandle = material->GetCustomTexture()->srv_.GetGpuHandle();
             }
-        } else {
-            materialBuff.ConvertToBuffer(Material());
         }
 
-        materialBuff.SetForRootParameter(_commandList, materialBufferIndex_);
+        const Material defaultMaterial;
+        _commandList->SetGraphicsRootConstantBufferView(materialBufferIndex_, FrameUploadAllocator::GetInstance()->UploadConstant(material ? material : &defaultMaterial));
 
         // ============================= テクスチャの設定 ============================= //
         _commandList->SetGraphicsRootDescriptorTable(

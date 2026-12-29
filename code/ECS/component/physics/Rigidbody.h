@@ -30,7 +30,6 @@ class alignas(64) ORIGINE_API Rigidbody
 
 public:
     Rigidbody();
-    ~Rigidbody() = default;
 
     void Initialize(Scene* _scene, const EntityHandle& _entity);
 

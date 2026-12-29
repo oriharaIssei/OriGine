@@ -37,7 +37,6 @@ public:
 	ORIGINE_COMPONENT();
 
 	TextComponent() = default;
-	~TextComponent() = default;
 
 	void Initialize(Scene* _scene, const EntityHandle& _owner);
 	void Finalize();

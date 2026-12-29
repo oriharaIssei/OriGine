@@ -48,7 +48,6 @@ class SkyboxRenderer
 
 public:
     SkyboxRenderer() : MeshRenderer() {}
-    ~SkyboxRenderer() {}
 
     /// <summary>
     /// メッシュ・バッファの生成やテクスチャ読み込みなど、天空箱描画に必要な初期化を行う

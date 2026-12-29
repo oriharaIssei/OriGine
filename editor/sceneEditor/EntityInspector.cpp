@@ -13,6 +13,7 @@
 #include "scene/SceneJsonRegistry.h"
 
 /// ECS
+#include "component/renderer/primitive/BoxRenderer.h"
 #include "component/transform/TransformComponents.h"
 #include "system/SystemRunner.h"
 #include "system/transform/TransformHierarchy.h"
@@ -222,7 +223,12 @@ void EntityComponentRegion::DrawGui() {
                 ::ImGui::SameLine();
                 ::ImGui::Text("%s", instanceLabel.c_str());
 
-                if (!desc) {
+                if (typeId == GetComponentTypeId<BoxRenderer>()) {
+                    // 型ディスクリプタが無い型は値を編集できないので、BoxRenderer は自前の編集 UI を呼ぶ
+                    if (BoxRenderer* box = currentScene->GetComponent<BoxRenderer>(editEntityHandle)) {
+                        box->Edit(currentScene, editEntityHandle, editEntity->GetUniqueID() + "_" + instanceLabel);
+                    }
+                } else if (!desc) {
                     // 10型(tools/ReflectionCodeGen/targets.txt)以外は未登録。黙って何も出さないのが
                     // 一番悪いので、削除以外は編集できないことを明示する。
                     ::ImGui::TextDisabled("  (型ディスクリプタが未登録のため値は編集できません)");

@@ -26,7 +26,6 @@ class SkinningAnimationComponent
 
 public:
     SkinningAnimationComponent()           = default;
-    ~SkinningAnimationComponent() = default;
 
     void Initialize(Scene* _scene, const EntityHandle& _entity);
     void Edit(Scene* _scene, const EntityHandle& _handle, const std::string& _parentLabel);

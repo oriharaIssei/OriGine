@@ -26,7 +26,6 @@ public:
     using IndexType  = uint32_t;
 
     Mesh() {};
-    virtual ~Mesh() {};
 
     /// <summary>
     /// バッファのキャパシティを指定して初期化し、リソースを生成する.

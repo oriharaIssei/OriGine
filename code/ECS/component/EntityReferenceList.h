@@ -21,7 +21,6 @@ class EntityReferenceList : public IComponent {
 
 public:
     EntityReferenceList();
-    ~EntityReferenceList();
     /// <summary>
     /// 初期化処理(現状は特別な処理なし)
     /// </summary>

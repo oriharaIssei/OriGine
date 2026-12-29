@@ -17,7 +17,6 @@ public:
     PlaneRenderer() : PrimitiveMeshRenderer() {}
     PlaneRenderer(const std::vector<TextureColorMesh>& _meshGroup) : PrimitiveMeshRenderer(_meshGroup) {}
     PlaneRenderer(const std::shared_ptr<std::vector<TextureColorMesh>>& _meshGroup) : PrimitiveMeshRenderer(_meshGroup) {}
-    ~PlaneRenderer() {}
 
     /// <summary>
     /// バッファの生成・メッシュ生成・テクスチャ読み込みなど、Plane描画に必要な初期化を行う

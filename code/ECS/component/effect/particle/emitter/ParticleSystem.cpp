@@ -40,8 +40,6 @@
 using namespace OriGine;
 
 ParticleSystem::ParticleSystem() {}
-ParticleSystem::~ParticleSystem() {}
-
 void ParticleSystem::Initialize(Scene* _scene, const EntityHandle& /*_entity*/) {
     emitter_.Initialize();
     emitter_.ResolveParent(_scene);

@@ -25,7 +25,6 @@ public:
     ORIGINE_COMPONENT();
 
     CameraTransform() {}
-    ~CameraTransform() {}
 
     void Initialize(Scene* _scene, const EntityHandle& _entity);
 

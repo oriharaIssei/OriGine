@@ -28,19 +28,8 @@ void CylinderRenderer::Initialize(Scene* _scene, const EntityHandle& _entity) {
     // culling しない
     isCulling_ = false;
 
-    // _mesh Init
-    if (!meshGroup_->empty()) {
-        meshGroup_->clear();
-    }
-
-    meshGroup_->emplace_back(MeshType());
-    auto& mesh = meshGroup_->back();
-
-    transformBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-    materialBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-
-    // create _mesh
-    CreateMesh(&mesh);
+    // 形状のメッシュはここでは作らない(EnsureMesh)。作り直しに備えて古いものは捨てる
+    meshGroup_->clear();
 
     // loadTexture
     if (!textureFilePath_.empty()) {
@@ -92,7 +81,6 @@ void CylinderRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] con
         label = "Material##" + _parentLabel;
         if (ImGui::TreeNode(label.c_str())) {
             materials[materialIndex_].Edit(_scene, _entity, "Material" + _parentLabel);
-            materialBuff_.ConvertToBuffer(materials[materialIndex_]);
             ImGui::TreePop();
         }
     } else {
@@ -124,37 +112,37 @@ void CylinderRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] con
     label = "TopRadius##" + _parentLabel;
     DragGuiVectorCommand<2, float>(label.c_str(), primitive_.topRadius, 0.01f, 0.01f, 0.f, "%.3f", [this](Vector<2, float>* _value) {
         primitive_.topRadius = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     label = "BottomRadius##" + _parentLabel;
     DragGuiVectorCommand<2, float>(label.c_str(), primitive_.bottomRadius, 0.01f, 0.01f, 0.f, "%.3f", [this](Vector<2, float>* _value) {
         primitive_.bottomRadius = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     label = "RadialDivisions##" + _parentLabel;
     DragGuiCommand<uint32_t>(label, primitive_.radialDivisions, 1, 1, {}, "%d", [this](uint32_t* _value) {
         primitive_.radialDivisions = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     label = "HeightDivisions##" + _parentLabel;
     DragGuiCommand<uint32_t>(label, primitive_.heightDivisions, 1, 1, {}, "%d", [this](uint32_t* _value) {
         primitive_.heightDivisions = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     label = "RadiusEaseType##" + _parentLabel;
     ImGui::Text("RadiusEaseType :");
     ImGui::SameLine();
     label = "##RadiusEaseType" + _parentLabel;
-    EasingComboGui(label.c_str(), primitive_.radiusEaseType);
+    EasingComboGui(label.c_str(), primitive_.radiusEaseType, [this](EaseType*) { RebuildMesh(); });
 
     label = "Height##" + _parentLabel;
     DragGuiCommand<float>(label.c_str(), primitive_.height, 0.01f, 0.01f, {}, "%.3f", [this](float* _value) {
         primitive_.height = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     ImGui::Spacing();
@@ -164,9 +152,8 @@ void CylinderRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] con
     // buffer Datas
     label = "Transform##" + _parentLabel;
     if (ImGui::TreeNode(label.c_str())) {
-        transformBuff_.openData_.Edit(_scene, _entity, _parentLabel);
+        transform_.Edit(_scene, _entity, _parentLabel);
 
-        transformBuff_.ConvertToBuffer();
         ImGui::TreePop();
     }
 
@@ -178,7 +165,7 @@ void OriGine::to_json(nlohmann::json& _j, const CylinderRenderer& _comp) {
     _j["isCulling"]       = _comp.isCulling_;
     _j["blendMode"]       = static_cast<int32_t>(_comp.currentBlend_);
     _j["textureFilePath"] = _comp.textureFilePath_;
-    to_json(_j["transform"], _comp.transformBuff_.openData_);
+    to_json(_j["transform"], _comp.transform_);
     _j["materialIndex"] = _comp.materialIndex_;
 
     _j["topRadius"]       = _comp.primitive_.topRadius;
@@ -210,7 +197,7 @@ void OriGine::from_json(const nlohmann::json& _j, CylinderRenderer& _comp) {
         }
     }
 
-    from_json(_j.at("transform"), _comp.transformBuff_.openData_);
+    from_json(_j.at("transform"), _comp.transform_);
     _comp.materialIndex_ = _j.at("materialIndex");
 
     _j.at("topRadius").get_to(_comp.primitive_.topRadius);

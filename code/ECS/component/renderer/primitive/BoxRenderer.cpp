@@ -28,19 +28,8 @@ void BoxRenderer::Initialize(Scene* _scene, const EntityHandle& _entity) {
     // デフォルトでインスタンシング描画を使用
     useInstancing_ = true;
 
-    // _mesh Init
-    if (!meshGroup_->empty()) {
-        meshGroup_->clear();
-    }
-
-    meshGroup_->emplace_back(MeshType());
-    auto& mesh = meshGroup_->back();
-
-    transformBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-    materialBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-
-    // create _mesh
-    CreateMesh(&mesh);
+    // 形状のメッシュはここでは作らない(EnsureMesh)。作り直しに備えて古いものは捨てる
+    meshGroup_->clear();
 
     // loadTexture
     if (!textureFilePath_.empty()) {
@@ -92,7 +81,6 @@ void BoxRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const En
         label = "Material##" + _parentLabel;
         if (ImGui::TreeNode(label.c_str())) {
             materials[materialIndex_].Edit(_scene, _entity, "Material" + _parentLabel);
-            materialBuff_.ConvertToBuffer(materials[materialIndex_]);
             ImGui::TreePop();
         }
     }
@@ -121,9 +109,11 @@ void BoxRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const En
     // shape
     label = "HalfSize##" + _parentLabel;
     // サイズが変更されたらメッシュを再生成する
-    DragGuiVectorCommand<3, float>(label.c_str(), primitive_.halfSize_, 0.01f, 0.01f, {}, "%.3f", [this](Vec<3, float>* _value) {
-        primitive_.halfSize_ = *_value;
-        CreateMesh(&meshGroup_->back());
+    // Undo までに自分は Chunk 内で動きうるので、this ではなく Entity で引き直す(値は SetterCommand が書いている)
+    DragGuiVectorCommand<3, float>(label.c_str(), primitive_.halfSize_, 0.01f, 0.01f, {}, "%.3f", [_scene, _entity](Vec<3, float>*) {
+        if (BoxRenderer* box = _scene->GetComponent<BoxRenderer>(_entity)) {
+            box->RebuildMesh();
+        }
     });
 
     ImGui::Spacing();
@@ -133,9 +123,8 @@ void BoxRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const En
     // buffer Datas
     label = "Transform##" + _parentLabel;
     if (ImGui::TreeNode(label.c_str())) {
-        transformBuff_.openData_.Edit(_scene, _entity, _parentLabel);
+        transform_.Edit(_scene, _entity, _parentLabel);
 
-        transformBuff_.ConvertToBuffer();
         ImGui::TreePop();
     }
 
@@ -149,7 +138,7 @@ void OriGine::to_json(nlohmann::json& _j, const BoxRenderer& _comp) {
 
     _j["textureFilePath"] = _comp.textureFilePath_;
 
-    to_json(_j["transform"], _comp.transformBuff_.openData_);
+    to_json(_j["transform"], _comp.transform_);
     _j["materialIndex"] = _comp.materialIndex_;
 
     _j["size"] = _comp.primitive_.halfSize_;
@@ -176,7 +165,7 @@ void OriGine::from_json(const nlohmann::json& _j, BoxRenderer& _comp) {
         }
     }
 
-    from_json(_j.at("transform"), _comp.transformBuff_.openData_);
+    from_json(_j.at("transform"), _comp.transform_);
     if (_j.find("materialIndex") != _j.end()) {
         _comp.materialIndex_ = _j.at("materialIndex");
     }

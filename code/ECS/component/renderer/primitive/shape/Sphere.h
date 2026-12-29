@@ -2,6 +2,10 @@
 
 #include "component/renderer/primitive/base/IPrimitive.h"
 
+/// stl
+#include <format>
+#include <string>
+
 namespace OriGine {
 namespace Primitive {
 
@@ -14,6 +18,8 @@ public:
     Sphere() : IPrimitive(PrimitiveType::Sphere) {}
     ~Sphere() override {}
     void CreateMesh(TextureColorMesh* _mesh) override;
+    /// <summary>形を決める全パラメータ。同じ文字列なら CreateMesh は同じ形を作る</summary>
+    std::string ShapeKey() const { return std::format("{} {} {}", radius_, divisionLatitude_, divisionLongitude_); }
 
 public:
     float radius_               = 1.0f; // 半径

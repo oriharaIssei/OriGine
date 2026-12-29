@@ -60,6 +60,14 @@ void MouseInput::Update() {
         return;
     }
 
+    if (override_) {
+        inputHistory_.push_front(*override_);
+        if (inputHistory_.size() > Config::Input::kHistoryCount) {
+            inputHistory_.pop_back();
+        }
+        return;
+    }
+
     // デバイス状態の取得
     DIMOUSESTATE2 diMouseState{};
     HRESULT hr = mouse_->GetDeviceState(sizeof(DIMOUSESTATE2), &diMouseState);

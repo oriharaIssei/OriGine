@@ -23,7 +23,6 @@ public:
         : scale(_scale), rotate(_rotate), translate(_translate),
           worldMat(MakeMatrix3x3::Affine(scale, rotate, translate)) {}
 
-    ~Transform2d() = default;
 
     void Initialize(Scene* /*_scene*/, const EntityHandle& /*_owner*/) {}
     void Finalize() {}

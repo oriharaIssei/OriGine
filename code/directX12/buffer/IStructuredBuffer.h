@@ -25,7 +25,6 @@ public:
     using StructuredBufferType = typename structBuff::ConstantBuffer;
 
     IStructuredBuffer()  = default;
-    ~IStructuredBuffer() = default;
 
     /// <summary>
     /// 指定された要素数でバッファを作成し、SRV/UAVを設定する.

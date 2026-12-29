@@ -2,12 +2,14 @@
 
 /// test
 #include "test/ArchetypeTests.h"
+#include "test/ComponentMoveTests.h"
 #include "test/EntityRefTests.h"
 #include "test/JobSystemTests.h"
 #include "test/SweptCollisionTests.h"
 #include "test/BroadphaseOracleTests.h"
 #include "test/ComponentTypeIdTests.h"
 #include "test/DescriptorTests.h"
+#include "test/EditorScript.h"
 #include "test/EcsSemanticsTests.h"
 #include "test/LayoutTests.h"
 #include "test/ModelHierarchyTests.h"
@@ -42,6 +44,8 @@ const std::vector<TestSuite>& GetAllTestSuites() {
         {"jobs", &MakeJobSystemTestCases},
         {"swept", &MakeSweptCollisionTestCases},
         {"render", &MakeRenderTestCases},
+        {"component-move", &MakeComponentMoveTestCases},
+        {"editor", &MakeEditorTestCases},
     };
     return suites;
 }

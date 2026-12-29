@@ -61,7 +61,6 @@ struct Material
 
 public:
     Material() {}
-    ~Material() {}
 
     /// <summary>
     /// UVTransformを計算してuvMat_に格納する

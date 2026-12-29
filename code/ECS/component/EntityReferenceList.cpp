@@ -20,8 +20,6 @@ EntityReferenceList::EntityReferenceList() {}
 /// <summary>
 /// デストラクタ
 /// </summary>
-EntityReferenceList::~EntityReferenceList() {}
-
 /// <summary>
 /// 初期化処理。
 /// 参照リストの中身はシーン読み込み時に from_json 経由で復元されるため、ここでは何もしない

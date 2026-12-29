@@ -1,0 +1,10 @@
+# 【製品のバグを示す。今は失敗するのでスイートに含めない(このフォルダは走査されない)】
+# "+ Add Component" のウィンドウは OK を押しても閉じない。
+# SelectAddComponentArea::DrawGui が、OK で false にした isOpen_ を、フレーム冒頭に控えた true で上書きする。
+create E
+select E
+click "+ Add Component"
+click SelectAddComponentArea/SphereRenderer
+click SelectAddComponentArea/OK
+expect E SphereRenderer {}
+expect_no_item SelectAddComponentArea/OK

@@ -23,7 +23,6 @@ class ORIGINE_API OBBCollider
 
 public:
     OBBCollider() : Collider<Bounds::OBB>() {}
-    ~OBBCollider() {}
 
     /// <summary>
     /// デバッグ用GUIでOBB形状とTransformのパラメータを編集する

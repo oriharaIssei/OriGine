@@ -21,7 +21,6 @@ public:
     LineRenderer();
     LineRenderer(const std::vector<Mesh<ColorVertexData>>& _meshGroup);
     LineRenderer(const std::shared_ptr<std::vector<Mesh<ColorVertexData>>>& _meshGroup);
-    ~LineRenderer();
     ///< summary>
     /// 初期化
     ///</summary>

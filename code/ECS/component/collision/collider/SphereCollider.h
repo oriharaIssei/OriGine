@@ -23,7 +23,6 @@ class ORIGINE_API SphereCollider
 
 public:
     SphereCollider() : Collider<Bounds::Sphere>() {}
-    ~SphereCollider() {}
 
     /// <summary>
     /// デバッグ用GUIでSphere形状とTransformのパラメータを編集する

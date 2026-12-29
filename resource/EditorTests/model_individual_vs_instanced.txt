@@ -1,0 +1,72 @@
+# LOD の無い sphere.obj を、個別に描く経路(1〜2体)と、まとめて描く経路(3体)で見比べる。
+# 動かしながらエディタのメインループを 120 フレーム以上回しても、同じ姿勢の絵が毎回同じになること。
+# 命令の一覧は ECS_TestEditor.exe --editor-script=help
+camera 0 0 -8
+
+create A
+add A Translate
+load_model A Models sphere.obj
+set A Translate {"value": [-1.5, 0, 0]}
+set A/0 Material {"color": [1, 0.2, 0.2, 1], "enableLighting": true, "shininess": 30}
+frames 10
+expect_instanced A no
+capture one
+drawn one 3000
+color one red 1000
+
+# 1体: 動かして戻しても同じ絵
+move A -1.5 1 0 40
+move A 0 -1 0 40
+move A -1.5 0 0 40
+frames 3
+capture one_again
+same one one_again
+
+create B
+add B Translate
+load_model B Models sphere.obj
+set B Translate {"value": [1.5, 0, 0]}
+set B/0 Material {"color": [0.2, 1, 0.2, 1], "enableLighting": true, "shininess": 30}
+frames 10
+expect_instanced A no
+expect_instanced B no
+capture two
+# 2体の定数が混ざると、どちらかの色が無くなる
+color two red 1000
+color two green 1000
+
+move A -1.5 1 0 30
+move B 1.5 -1 0 30
+move A -1.5 0 0 30
+move B 1.5 0 0 30
+frames 3
+capture two_again
+same two two_again
+move B 1.5 1 0 30
+move B 1.5 0 0 30
+frames 3
+capture two_third
+same two two_third
+
+# 3体目で、まとめて描く経路に切り替わる。3体目はカメラの後ろへ置いて写さない
+create C
+add C Translate
+load_model C Models sphere.obj
+set C Translate {"value": [0, 0, -50]}
+frames 10
+expect_instanced A yes
+expect_instanced B yes
+expect_instanced C yes
+capture instanced
+color instanced red 1000
+color instanced green 1000
+# 経路が違うので、縁の丸めぶんは許す(RenderTests と同じ: 成分差 8、描かれた画素の 0.5%)
+same two instanced 8 5
+
+move A -1.5 1 0 40
+move B 1.5 -1 0 40
+move A -1.5 0 0 40
+move B 1.5 0 0 40
+frames 3
+capture instanced_again
+same instanced instanced_again

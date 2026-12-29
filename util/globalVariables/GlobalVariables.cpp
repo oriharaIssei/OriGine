@@ -137,6 +137,9 @@ void GlobalVariables::SaveScene(const std::string& scene) {
 }
 
 void GlobalVariables::SaveFile(const std::string& scene, const std::string& groupName) {
+    if (!isSaveEnabled) {
+        return;
+    }
     ///========================================
     /// 保存項目をまとめる
     ///========================================

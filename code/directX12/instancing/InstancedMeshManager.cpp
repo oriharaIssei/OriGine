@@ -583,10 +583,10 @@ TextureColorMesh* InstancedMeshManager::GetImpostorQuad() {
 }
 
 ModelMeshData* InstancedMeshManager::GetOrCreatePrimitiveTemplate(
-    const std::string& _typeName,
+    const std::string& _key,
     std::function<void(TextureColorMesh*)> _meshCreator) {
 
-    auto itr = primitiveTemplates_.find(_typeName);
+    auto itr = primitiveTemplates_.find(_key);
     if (itr != primitiveTemplates_.end()) {
         return itr->second.get();
     }
@@ -595,8 +595,8 @@ ModelMeshData* InstancedMeshManager::GetOrCreatePrimitiveTemplate(
     auto meshData = std::make_unique<ModelMeshData>();
 
     // ルートノードにメッシュを1つ配置
-    meshData->rootNode.name = _typeName;
-    auto& mesh = meshData->meshGroup[_typeName];
+    meshData->rootNode.name = _key;
+    auto& mesh = meshData->meshGroup[_key];
     _meshCreator(&mesh);
 
     // ルートノードの Transform はデフォルト（単位）
@@ -604,9 +604,9 @@ ModelMeshData* InstancedMeshManager::GetOrCreatePrimitiveTemplate(
     meshData->PrepareForRendering();
 
     auto* ptr = meshData.get();
-    primitiveTemplates_.emplace(_typeName, std::move(meshData));
+    primitiveTemplates_.emplace(_key, std::move(meshData));
 
-    LOG_INFO("InstancedMeshManager: Created primitive template '{}'.", _typeName);
+    LOG_INFO("InstancedMeshManager: Created primitive template '{}'.", _key);
     return ptr;
 }
 

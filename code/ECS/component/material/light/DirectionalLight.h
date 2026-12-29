@@ -24,7 +24,6 @@ public:
     ORIGINE_COMPONENT();
 
     DirectionalLight() : IComponent() {}
-    ~DirectionalLight() {}
 
     void Initialize(Scene* /*_scene*/, const EntityHandle& /*_owner*/) {}
 
