@@ -60,9 +60,7 @@ public:
     void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
 
     void Finalize() {
-        for (auto& mesh : *meshGroup_) {
-            mesh.Finalize();
-        }
+        // メッシュ群は同じモデルの他のレンダラーと共有しているので、個々のメッシュは解放せず手放すだけにする
         meshGroup_.reset();
     }
 
@@ -71,6 +69,14 @@ public:
     /// 既存の meshGroup_ の中身は捨てる。Transform/Material の配列は作り直さないので、続けて Initialize 系を呼ぶこと
     /// </summary>
     void LoadModelMeshes();
+
+    /// <summary>メッシュを末尾に足す。メッシュ群を共有している場合は、自分の分を作ってから足す</summary>
+    void PushBackMesh(const TextureColorMesh& _mesh) {
+        if (meshGroup_.use_count() > 1) {
+            meshGroup_ = std::make_shared<std::vector<TextureColorMesh>>(*meshGroup_);
+        }
+        meshGroup_->push_back(_mesh);
+    }
 
     void ResizeTransformBuffer2MeshGroupSize() {
         meshTransforms_.resize(meshGroup_->size());

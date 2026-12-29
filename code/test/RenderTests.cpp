@@ -579,6 +579,40 @@ TestCaseResult Primitive_DrawsWithoutInstancing() {
     return r;
 }
 
+/// <summary>同じモデルを読むレンダラーはメッシュ群を1組だけ持ち、片方を消しても、足しても、もう片方に影響しないこと</summary>
+TestCaseResult ModelMeshes_AreSharedBetweenRenderers() {
+    TestCaseResult r;
+    RenderWorld world;
+    const EntityHandle a = world.AddModel({-1.f, 0.f, 0.f});
+    const EntityHandle b = world.AddModel({1.f, 0.f, 0.f});
+    auto rendererOf      = [&](const EntityHandle& _entity) { return world.scene.GetComponent<ModelMeshRenderer>(_entity); };
+    const auto group     = rendererOf(a)->GetMeshGroup();
+    Check(r, group == rendererOf(b)->GetMeshGroup() && !group->empty(), "two renderers of one model hold the same mesh group");
+
+    // 2つのモデルを持つレンダラーは、並びが違うので別の組になる
+    const EntityHandle two = world.AddPose({0.f, 1.5f, 0.f}, 1.f);
+    world.scene.AddComponent<ModelMeshRenderer>(two);
+    rendererOf(two)->AddModel(kEngineResourceDirectory + "/Models/LodSample", "sphere.obj");
+    rendererOf(two)->AddModel(kEngineResourceDirectory + "/Models/LodSample", "sphere.obj");
+    rendererOf(two)->Initialize(&world.scene, two);
+    const size_t meshes = group->size();
+    Check(r, rendererOf(two)->GetMeshGroup()->size() == meshes * 2 && rendererOf(two)->GetModelSlot(1)->meshOffset == meshes,
+        std::format("two slots: {} meshes", rendererOf(two)->GetMeshGroup()->size()));
+
+    rendererOf(b)->PushBackMesh((*group)[0]);
+    rendererOf(b)->ResizeTransformBuffer2MeshGroupSize(); // 描画はメッシュ数ぶん添字で引くので、揃えてから描く
+    rendererOf(b)->ResizeMaterialBuffer2MeshGroupSize();
+    Check(r, group->size() == meshes && rendererOf(b)->GetMeshGroup()->size() == meshes + 1, "adding a mesh copies the shared group first");
+
+    world.SetCamera({0.f, 0.f, -6.f});
+    world.Draw();
+    rendererOf(a)->Finalize();
+    Check(r, (*group)[0].GetVertexBuffer().IsValid() && !(*group)[0].vertexes_.empty(), "finalizing one renderer keeps the shared meshes");
+    rendererOf(a)->Initialize(&world.scene, a);
+    Check(r, CountDrawnPixels(world.Draw()) > 1000, "still drawn");
+    return r;
+}
+
 /// <summary>原点から 90km 離れた場所でも(桁落ちを見分けやすいよう、実際に使う 10km より大きく取る)、原点の近くと同じ絵になること</summary>
 TestCaseResult CameraRelative_SameImageFarAway() {
     TestCaseResult r;
@@ -622,6 +656,7 @@ std::vector<TestCaseEntry> MakeRenderTestCases() {
         {"Lod_LooksLikeTheOriginal", &Lod_LooksLikeTheOriginal},
         {"Lod_WorksWithoutInstancing", &Lod_WorksWithoutInstancing},
         {"Primitive_DrawsWithoutInstancing", &Primitive_DrawsWithoutInstancing},
+        {"ModelMeshes_AreSharedBetweenRenderers", &ModelMeshes_AreSharedBetweenRenderers},
         {"CameraRelative_SameImageFarAway", &CameraRelative_SameImageFarAway},
     };
 }

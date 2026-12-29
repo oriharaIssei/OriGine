@@ -21,6 +21,7 @@
 /// stl
 #include <algorithm>
 #include <functional>
+#include <map>
 
 /// util
 #include "logger/Logger.h"
@@ -104,52 +105,63 @@ void ModelMeshRenderer::Initialize(Scene* _scene, const EntityHandle& _hostEntit
 /// モデルファイル側のメッシュ構成が変わったときに古い範囲が残って別のメッシュを指さないようにするため
 /// </summary>
 void ModelMeshRenderer::LoadModelMeshes() {
-    if (!meshGroup_) {
-        meshGroup_ = std::make_shared<std::vector<TextureColorMesh>>();
-    }
-    meshGroup_->clear();
     modelData_ = nullptr;
 
-    ModelMeshData* loadedModelData = nullptr;
-
-    // ノード階層を根から葉まで再帰的に辿る処理。
-    // ラムダ自身を内部から呼ぶ必要があるため、autoではなくstd::functionで受けて
-    // 宣言と代入を分けている（auto では定義途中の自分自身を参照できないため）
-    std::function<void(ModelMeshData*, ModelNode*)> appendMeshesFromNode;
-    appendMeshesFromNode = [&](ModelMeshData* _data, ModelNode* _node) {
-        auto meshItr = _data->meshGroup.find(_node->name);
+    // ノード階層を根から葉まで辿った順にメッシュを並べる(ModelMeshData::submeshes と同じ並び)
+    std::vector<const TextureColorMesh*> meshes;
+    std::function<void(const ModelMeshData*, const ModelNode&)> appendMeshesFromNode;
+    appendMeshesFromNode = [&](const ModelMeshData* _data, const ModelNode& _node) {
+        auto meshItr = _data->meshGroup.find(_node.name);
         if (meshItr != _data->meshGroup.end()) {
-            PushBackMesh(meshItr->second);
+            meshes.push_back(&meshItr->second);
         }
-        for (auto& child : _node->children) {
-            appendMeshesFromNode(_data, &child);
+        for (const ModelNode& child : _node.children) {
+            appendMeshesFromNode(_data, child);
         }
     };
 
+    std::vector<const ModelMeshData*> parts;
+    ModelMeshData* loadedModelData = nullptr;
     for (auto& slot : models_) {
-        slot.meshOffset = static_cast<uint32_t>(meshGroup_->size());
+        slot.meshOffset = static_cast<uint32_t>(meshes.size());
         slot.meshCount  = 0;
         if (slot.fileName.empty()) {
             continue;
         }
 
-        // モデル本体の読み込み・キャッシュは ModelAssetManager が行い、
-        // ModelManager::Create は共有アセットを参照する Model インスタンスを
-        // 同期的に組み立てて返す
-        auto model = ModelManager::GetInstance()->Create(slot.directory, slot.fileName);
-        if (!model || model->meshData_ == nullptr) {
+        ModelMeshData* data = ModelManager::GetInstance()->GetModelMeshData(slot.directory, slot.fileName);
+        if (!data) {
             LOG_ERROR("Failed to create ModelMeshRenderer. path : {}/{}", slot.directory, slot.fileName);
             continue;
         }
 
-        appendMeshesFromNode(model->meshData_, &model->meshData_->rootNode);
-        slot.meshCount = static_cast<uint32_t>(meshGroup_->size()) - slot.meshOffset;
-        loadedModelData = model->meshData_;
+        appendMeshesFromNode(data, data->rootNode);
+        slot.meshCount = static_cast<uint32_t>(meshes.size()) - slot.meshOffset;
+        parts.push_back(data);
+        loadedModelData = data;
     }
 
     // インスタンシング判定用に ModelMeshData を保持。モデルが2つ以上なら「同一モデル」を定められないので持たない
     if (models_.size() == 1) {
         modelData_ = loadedModelData;
+    }
+
+    // 同じモデルの並びを読むレンダラーは、メッシュ群(CPU の頂点・インデックス配列)を1組だけ持つ。
+    // 持ち主がいなくなれば解放される。読み込みはメインスレッドだけなので排他はしない
+    static std::map<std::vector<const ModelMeshData*>, std::weak_ptr<std::vector<TextureColorMesh>>> sharedMeshGroups;
+    if (parts.empty()) {
+        meshGroup_ = std::make_shared<std::vector<TextureColorMesh>>();
+        return;
+    }
+    std::weak_ptr<std::vector<TextureColorMesh>>& shared = sharedMeshGroups[parts];
+    meshGroup_                                           = shared.lock();
+    if (!meshGroup_) {
+        meshGroup_ = std::make_shared<std::vector<TextureColorMesh>>();
+        meshGroup_->reserve(meshes.size());
+        for (const TextureColorMesh* mesh : meshes) {
+            meshGroup_->push_back(*mesh);
+        }
+        shared = meshGroup_;
     }
 }
 
