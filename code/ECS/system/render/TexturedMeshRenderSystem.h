@@ -85,33 +85,18 @@ public:
     bool ShouldSkipRender() const override;
 
     /// <summary>
-    /// メッシュを描画する
+    /// メッシュを描画する。定数バッファはこのフレーム用の領域に写して渡す
     /// </summary>
     /// <param name="_commandList">コマンドリスト</param>
     /// <param name="_mesh">メッシュデータ</param>
-    /// <param name="_transformBuff">トランスフォーム定数バッファ</param>
-    /// <param name="_materialBuff">マテリアル定数バッファ</param>
+    /// <param name="_transform">トランスフォーム(ワールド行列は確定済みのもの)</param>
+    /// <param name="_material">マテリアル。nullptr ならゼロで埋める</param>
     /// <param name="_textureHandle">テクスチャのGPUハンドル</param>
     void RenderingMesh(
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
         const TextureColorMesh& _mesh,
-        IConstantBuffer<EmbeddedTransform>& _transformBuff,
-        IConstantBuffer<Material>& _materialBuff,
-        D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const;
-
-    /// <summary>
-    /// メッシュを描画する (マテリアルバッファをSimpleConstantBufferで渡す版)
-    /// </summary>
-    /// <param name="_commandList">コマンドリスト</param>
-    /// <param name="_mesh">メッシュデータ</param>
-    /// <param name="_transformBuff">トランスフォーム定数バッファ</param>
-    /// <param name="_materialBuff">マテリアル定数バッファ</param>
-    /// <param name="_textureHandle">テクスチャのGPUハンドル</param>
-    void RenderingMesh(
-        Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
-        const TextureColorMesh& _mesh,
-        IConstantBuffer<EmbeddedTransform>& _transformBuff,
-        SimpleConstantBuffer<Material>& _materialBuff,
+        const EmbeddedTransform& _transform,
+        const Material* _material,
         D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const;
 
     /// <summary>

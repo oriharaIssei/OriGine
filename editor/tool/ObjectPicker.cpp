@@ -241,6 +241,7 @@ void OriGine::ObjectPicker::DispatchMeshForRaytracing() {
                 return;
             }
             const Matrix* entityMatrix = scene_->GetComponent<Matrix>(owner);
+            meshRenderer.EnsureMesh();
             auto& meshGroup = meshRenderer.GetMeshGroup();
             for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
                 RaytracingMeshEntry entry{};
@@ -250,7 +251,7 @@ void OriGine::ObjectPicker::DispatchMeshForRaytracing() {
                 }
 
                 entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
-                EmbeddedTransform& meshTransform = meshRenderer.GetTransformBuff().openData_;
+                EmbeddedTransform& meshTransform = meshRenderer.GetTransform();
                 meshTransform.UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
                 entry.worldMat   = meshTransform.worldMat;
                 entry.isDynamic  = MeshIsDynamic(scene_, owner, meshRenderer.GetMeshRaytracingType(meshIdx));

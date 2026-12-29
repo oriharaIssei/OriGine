@@ -16,14 +16,14 @@ struct ModelMeshData;
 ///< summary>
 /// モデルのメッシュ描画コンポーネント。
 /// 1つのモデルが複数メッシュ(パーツ)に分かれることを前提に、meshGroup_の各要素に対して
-/// Transform用定数バッファ(meshTransformBuff_)とMaterial用定数バッファ(meshMaterialBuff_)を
-/// 1対1で持つ(インデックスを揃えて管理する)。
+/// Transform(meshTransforms_)と Material の子 Entity(meshMaterialHandles_)を
+/// 1対1で持つ(インデックスを揃えて管理する)。定数バッファは持たず、個別に描く時に FrameUploadAllocator へ写す。
 ///
 /// 1 Entity につき ModelMeshRenderer は1個なので、「1つの Entity に複数のモデルを載せる」ことは
 /// 型の内側の配列(models_)で表す。meshGroup_ は全モデルのメッシュを models_ の順に連結した1本の列で、
 /// 各モデルが占める範囲は ModelSlot の meshOffset/meshCount で引く。
 /// メッシュ i の Material は「子 Entity の Material コンポーネント」で、その子の EntityHandle を
-/// meshMaterialBuff_[i].first に持つ(Material は 1 Entity 1個なので、メッシュごとに子 Entity を作る)。
+/// meshMaterialHandles_[i] に持つ(Material は 1 Entity 1個なので、メッシュごとに子 Entity を作る)。
 /// modelData_は同一モデルを使う他のインスタンスと比較するためのキーで、
 /// これが一致するインスタンス同士はGPUインスタンシング描画にまとめられる対象になる
 /// (モデルを2つ以上持つときは「同一モデル」が定まらないので nullptr にして個別描画にする)
@@ -64,29 +64,19 @@ public:
             mesh.Finalize();
         }
         meshGroup_.reset();
-
-        for (auto& transformBuff : meshTransformBuff_) {
-            transformBuff.Finalize();
-        }
     }
 
     /// <summary>
     /// models_ の全モデルを読み込み、meshGroup_ を作り直す(読み込み完了までブロックする)。
-    /// 既存の meshGroup_ の中身は捨てる。バッファ類(Transform/Material)は作り直さないので、続けて Initialize 系を呼ぶこと
+    /// 既存の meshGroup_ の中身は捨てる。Transform/Material の配列は作り直さないので、続けて Initialize 系を呼ぶこと
     /// </summary>
     void LoadModelMeshes();
 
-    /// メッシュ数に合わせてTransform用定数バッファを作成する
-    void InitializeTransformBuffer();
-    /// メッシュ数に合わせてMaterial用定数バッファを作成する(既存のMaterialハンドルは維持)
-    void InitializeMaterialBuffer();
-    /// メッシュ数に合わせてMaterial用定数バッファを作成し、Materialハンドルを無効値にリセットする
-    void InitializeMaterialBufferWithMaterialIndex();
     void ResizeTransformBuffer2MeshGroupSize() {
-        meshTransformBuff_.resize(meshGroup_->size());
+        meshTransforms_.resize(meshGroup_->size());
     }
     void ResizeMaterialBuffer2MeshGroupSize() {
-        meshMaterialBuff_.resize(meshGroup_->size());
+        meshMaterialHandles_.resize(meshGroup_->size());
         meshTextureNumbers_.resize(meshGroup_->size(), 0);
         textureFilePath_.resize(meshGroup_->size(), "");
     }
@@ -94,9 +84,8 @@ public:
 private:
     std::vector<ModelSlot> models_; // 読み込むモデルの配列(型内配列。通常は1要素)
 
-    std::vector<IConstantBuffer<EmbeddedTransform>> meshTransformBuff_; // メッシュごとのTransform用定数バッファ
-    // first = material handle, second = constantBuffer
-    std::vector<std::pair<EntityHandle, SimpleConstantBuffer<Material>>> meshMaterialBuff_;
+    std::vector<EmbeddedTransform> meshTransforms_; // メッシュごとのTransform
+    std::vector<EntityHandle> meshMaterialHandles_; // メッシュごとの、Material を持つ子 Entity
 
     /// <summary>FindMaterial の前回の答え。UUID の検索は毎フレーム全メッシュ分だと重いので、世代付き参照で引き直す</summary>
     struct MaterialRef {
@@ -155,47 +144,24 @@ public:
 
     //------------------------------ Transform ------------------------------//
     const EmbeddedTransform& GetTransform(int32_t _meshIndex = 0) const {
-        return meshTransformBuff_[_meshIndex].openData_;
+        return meshTransforms_[_meshIndex];
     }
     EmbeddedTransform& GetTransformRef(int32_t _meshIndex = 0) {
-        return meshTransformBuff_[_meshIndex].openData_;
-    }
-
-    const std::vector<IConstantBuffer<EmbeddedTransform>>& GetAllTransformBuff() const {
-        return meshTransformBuff_;
-    }
-    std::vector<IConstantBuffer<EmbeddedTransform>>& GetAllTransformBuffRef() {
-        return meshTransformBuff_;
-    }
-
-    const IConstantBuffer<EmbeddedTransform>& GetTransformBuff(int32_t _meshIndex = 0) const {
-        return meshTransformBuff_[_meshIndex];
-    }
-    IConstantBuffer<EmbeddedTransform>& GetTransformBuff(int32_t _meshIndex = 0) {
-        return meshTransformBuff_[_meshIndex];
+        return meshTransforms_[_meshIndex];
     }
     void SetTransform(int32_t _meshIndex, const EmbeddedTransform& _transform) {
-        meshTransformBuff_[_meshIndex].openData_ = _transform;
-    }
-    void pushBackTransformBuff() {
-        meshTransformBuff_.emplace_back();
+        meshTransforms_[_meshIndex] = _transform;
     }
 
     //------------------------------ Material ------------------------------//
-    const SimpleConstantBuffer<Material>& GetMaterialBuff(int32_t _meshIndex) const {
-        return meshMaterialBuff_[_meshIndex].second;
-    }
-    SimpleConstantBuffer<Material>& GetMaterialBuff(int32_t _meshIndex) {
-        return meshMaterialBuff_[_meshIndex].second;
-    }
     EntityHandle GetMaterialHandle(int32_t _meshIndex) const {
-        return meshMaterialBuff_[_meshIndex].first;
+        return meshMaterialHandles_[_meshIndex];
     }
     void SetMaterialHandle(int32_t _meshIndex, EntityHandle _materialHandle) {
-        meshMaterialBuff_[_meshIndex].first = _materialHandle;
+        meshMaterialHandles_[_meshIndex] = _materialHandle;
     }
     int32_t GetMaterialHandleCount() const {
-        return static_cast<int32_t>(meshMaterialBuff_.size());
+        return static_cast<int32_t>(meshMaterialHandles_.size());
     }
     /// <summary>
     /// メッシュ _meshIndex の Material(子 Entity が持つ)を返す。子が無い・Material を持たなければ nullptr

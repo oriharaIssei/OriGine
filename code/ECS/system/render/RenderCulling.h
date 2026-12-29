@@ -38,7 +38,7 @@ BoundingSphere CalculateWorldBounds(Renderer& _renderer, const Matrix4x4& _world
             result = i == 0 ? mesh : BoundingSphere::Merge(result, mesh);
         }
     } else if (!meshes.empty()) {
-        result = meshes[0].GetBounds().Transformed(localOf(_renderer.GetTransformBuff().openData_));
+        result = meshes[0].GetBounds().Transformed(localOf(_renderer.GetTransform()));
     }
     return result.Transformed(_world);
 }

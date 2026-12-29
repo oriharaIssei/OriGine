@@ -539,6 +539,46 @@ TestCaseResult Lod_WorksWithoutInstancing() {
     return r;
 }
 
+/// <summary>
+/// プリミティブは、まとめて描く間は自前のメッシュを持たず、個別に描く時に作る。定数もフレーム用の領域から取る。
+/// 色の違う2個を個別に描き、それぞれの色で出ること(切り出した定数が混ざらないこと)を見る。
+/// まとめて描いた絵との一致は見ない(プリミティブでは両経路の絵がもともと一致しない)
+/// </summary>
+TestCaseResult Primitive_DrawsWithoutInstancing() {
+    TestCaseResult r;
+    RenderWorld world;
+    std::vector<EntityHandle> boxes;
+    const Vec4f colors[] = {{1.f, 0.2f, 0.2f, 1.f}, {0.2f, 1.f, 0.2f, 1.f}};
+    for (int i = 0; i < 2; ++i) {
+        EntityHandle entity = world.AddPose({float(i) * 3.f - 1.5f, 0.f, 0.f}, 1.f);
+        world.scene.AddComponent<Material>(entity);
+        world.scene.AddComponent<BoxRenderer>(entity);
+        Material* material        = world.scene.GetComponent<Material>(entity);
+        material->color_          = colors[i];
+        material->enableLighting_ = true;
+        material->shininess_      = 30.f;
+        world.scene.GetComponent<BoxRenderer>(entity)->SetMaterialIndex(0);
+        world.scene.GetComponent<BoxRenderer>(entity)->GetPrimitive().halfSize_ = {1.f, 1.f, 1.f}; // 既定は大きさ 0
+        boxes.push_back(entity);
+    }
+    world.SetCamera({0.f, 0.f, -10.f});
+    world.Draw();
+    Check(r, world.scene.GetComponent<BoxRenderer>(boxes[0])->GetMeshGroupSize() == 0, "an instanced box has no vertex buffer of its own");
+    for (const EntityHandle& entity : boxes) {
+        world.scene.GetComponent<BoxRenderer>(entity)->SetInstancing(false);
+    }
+    const Image image = world.Draw();
+    size_t red = 0, green = 0;
+    for (size_t i = 0; i + 3 < image.size(); i += 4) {
+        const int other = (std::max)(image[i], image[i + 2]); // RGBA でも BGRA でも緑は1番目
+        red += other > image[i + 1] + 40 ? 1 : 0;
+        green += image[i + 1] > other + 40 ? 1 : 0;
+    }
+    Check(r, world.scene.GetComponent<BoxRenderer>(boxes[0])->GetMeshGroupSize() == 1, "drawing one by one creates it");
+    Check(r, red > 10000 && green > 10000, std::format("{} red and {} green pixels", red, green));
+    return r;
+}
+
 /// <summary>原点から 90km 離れた場所でも(桁落ちを見分けやすいよう、実際に使う 10km より大きく取る)、原点の近くと同じ絵になること</summary>
 TestCaseResult CameraRelative_SameImageFarAway() {
     TestCaseResult r;
@@ -581,6 +621,7 @@ std::vector<TestCaseEntry> MakeRenderTestCases() {
         {"Lod_SwitchesOnceAtEachBoundary", &Lod_SwitchesOnceAtEachBoundary},
         {"Lod_LooksLikeTheOriginal", &Lod_LooksLikeTheOriginal},
         {"Lod_WorksWithoutInstancing", &Lod_WorksWithoutInstancing},
+        {"Primitive_DrawsWithoutInstancing", &Primitive_DrawsWithoutInstancing},
         {"CameraRelative_SameImageFarAway", &CameraRelative_SameImageFarAway},
     };
 }

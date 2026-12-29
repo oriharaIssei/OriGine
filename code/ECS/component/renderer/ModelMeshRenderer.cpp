@@ -46,62 +46,21 @@ using namespace OriGine;
 // ModelMeshRenderer - Core Implementation
 //==============================================================================
 
-// メッシュ数に合わせて各種バッファをリサイズし、デフォルト値で初期化する
 ModelMeshRenderer::ModelMeshRenderer(const std::vector<TextureColorMesh>& _meshGroup)
     : MeshRenderer<TextureColorMesh, TextureColorVertexData>(_meshGroup) {
-    if (meshTransformBuff_.size() != meshGroup_->size()) {
-        meshTransformBuff_.resize(meshGroup_->size());
-    }
-    if (meshMaterialBuff_.size() != meshGroup_->size()) {
-        meshMaterialBuff_.resize(meshGroup_->size());
-    }
-    if (meshTextureNumbers_.size() != meshGroup_->size()) {
-        meshTextureNumbers_.resize(meshGroup_->size());
-        textureFilePath_.resize(meshGroup_->size(), "");
-    }
-    for (size_t i = 0; i < meshGroup_->size(); ++i) {
-        // CPU側のTransformを単位行列で確定させ、その時点でGPU側の定数バッファへ書き込んでおく
-        meshTransformBuff_[i]->UpdateMatrix();
-        meshTransformBuff_[i].ConvertToBuffer();
-
-        // Material用のGPUリソースを新規に確保し、デフォルト値を即座に転送する
-        meshMaterialBuff_[i].second = SimpleConstantBuffer<Material>();
-        meshMaterialBuff_[i].second.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-        meshMaterialBuff_[i].second.ConvertToBuffer(Material());
-
-        meshTextureNumbers_[i] = 0;
-        textureFilePath_[i]    = "";
-    }
+    ResizeTransformBuffer2MeshGroupSize();
+    ResizeMaterialBuffer2MeshGroupSize();
 }
 
-// メッシュ数に合わせて各種バッファをリサイズし、Transform用バッファを生成・初期化する
 ModelMeshRenderer::ModelMeshRenderer(const std::shared_ptr<std::vector<TextureColorMesh>>& _meshGroup)
     : MeshRenderer<TextureColorMesh, TextureColorVertexData>(_meshGroup) {
-    if (meshTransformBuff_.size() != meshGroup_->size()) {
-        meshTransformBuff_.resize(meshGroup_->size());
-    }
-    if (meshMaterialBuff_.size() != meshGroup_->size()) {
-        meshMaterialBuff_.resize(meshGroup_->size());
-    }
-    if (meshTextureNumbers_.size() != meshGroup_->size()) {
-        meshTextureNumbers_.resize(meshGroup_->size());
-        textureFilePath_.resize(meshGroup_->size(), "");
-    }
-    for (size_t i = 0; i < meshGroup_->size(); ++i) {
-        meshTransformBuff_[i].CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-
-        meshTransformBuff_[i]->UpdateMatrix();
-        meshTransformBuff_[i].ConvertToBuffer();
-
-        meshTextureNumbers_[i] = 0;
-        textureFilePath_[i]    = "";
-    }
+    ResizeTransformBuffer2MeshGroupSize();
+    ResizeMaterialBuffer2MeshGroupSize();
 }
 
 /// <summary>
-/// モデルファイルを読み込んでメッシュ群を構築し、メッシュ数に応じたGPUバッファを確保する。
-/// バッファ確保がモデル読み込みより後になっているのは、
-/// メッシュ数が確定しないと必要なバッファ数が決まらないため
+/// モデルファイルを読み込んでメッシュ群を構築し、メッシュ数に合わせて Transform/Material の配列を揃える。
+/// 読み込みより後なのは、メッシュ数が確定しないと要素数が決まらないため
 /// </summary>
 /// <param name="_scene">所属シーン</param>
 /// <param name="_hostEntity">このコンポーネントを保持するエンティティ</param>
@@ -118,14 +77,12 @@ void ModelMeshRenderer::Initialize(Scene* _scene, const EntityHandle& _hostEntit
         return;
     }
 
-    // meshGroup_のメッシュ数が確定した後で、それに合わせてTransform/Material用のGPUバッファを作成する
-    InitializeTransformBuffer();
-    InitializeMaterialBuffer();
+    // meshGroup_のメッシュ数が確定した後で、それに合わせて Transform/Material の配列を揃える
+    ResizeTransformBuffer2MeshGroupSize();
+    ResizeMaterialBuffer2MeshGroupSize();
 
-    for (int32_t i = 0; i < meshGroup_->size(); ++i) {
-        meshTransformBuff_[i].openData_.UpdateMatrix();
-        // CPU側で計算した行列をGPU側の定数バッファへ反映する
-        meshTransformBuff_[i].ConvertToBuffer();
+    for (EmbeddedTransform& transform : meshTransforms_) {
+        transform.UpdateMatrix();
     }
 
     for (size_t i = 0; i < meshGroup_->size(); ++i) {
@@ -133,52 +90,6 @@ void ModelMeshRenderer::Initialize(Scene* _scene, const EntityHandle& _hostEntit
             continue;
         }
         meshTextureNumbers_[i] = AssetSystem::GetInstance()->GetManager<TextureAsset>()->LoadAsset(textureFilePath_[i]);
-    }
-}
-
-/// <summary>
-/// メッシュ1つにつき1つ、Transform用の定数バッファを確保する。
-/// メッシュごとに個別のノード変換を持たせるため、まとめて1つにはできない
-/// </summary>
-void ModelMeshRenderer::InitializeTransformBuffer() {
-    meshTransformBuff_.resize(meshGroup_->size());
-    for (int32_t i = 0; i < meshGroup_->size(); ++i) {
-        // メッシュ1つにつきTransform用のGPUリソースを1つ確保し、Map済みポインタを保持しておく
-        meshTransformBuff_[i].CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-        meshTransformBuff_[i].ConvertToBuffer();
-    }
-}
-
-/// <summary>
-/// マテリアル用バッファを確保しつつ、参照先のMaterialコンポーネントハンドルを未設定状態に初期化する。
-/// InitializeMaterialBuffer との違いは first（EntityHandle）をリセットする点で、
-/// 外部のMaterialコンポーネントとの結び付けを張り直したい場合にこちらを使う
-/// </summary>
-void ModelMeshRenderer::InitializeMaterialBufferWithMaterialIndex() {
-    meshMaterialBuff_.resize(meshGroup_->size());
-
-    textureFilePath_.resize(meshGroup_->size(), "");
-    meshTextureNumbers_.resize(meshGroup_->size(), 0);
-
-    for (int32_t i = 0; i < meshGroup_->size(); ++i) {
-        meshMaterialBuff_[i].first = EntityHandle();
-        meshMaterialBuff_[i].second.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-    }
-}
-
-/// <summary>
-/// メッシュ1つにつき1つ、マテリアル用の定数バッファを確保する。
-/// 既存のEntityHandle（マテリアルの参照先）は維持するため、
-/// シリアライズで復元済みの結び付けを壊さずにバッファだけ作り直せる
-/// </summary>
-void ModelMeshRenderer::InitializeMaterialBuffer() {
-    meshMaterialBuff_.resize(meshGroup_->size());
-
-    textureFilePath_.resize(meshGroup_->size(), "");
-    meshTextureNumbers_.resize(meshGroup_->size(), 0);
-
-    for (int32_t i = 0; i < meshGroup_->size(); ++i) {
-        meshMaterialBuff_[i].second.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
     }
 }
 
@@ -246,12 +157,12 @@ Material* ModelMeshRenderer::FindMaterial(Scene* _scene, int32_t _meshIndex) con
     if (!_scene || _meshIndex < 0 || _meshIndex >= GetMaterialHandleCount()) {
         return nullptr;
     }
-    const EntityHandle& materialEntity = meshMaterialBuff_[_meshIndex].first;
+    const EntityHandle& materialEntity = meshMaterialHandles_[_meshIndex];
     if (!materialEntity.IsValid()) {
         return nullptr;
     }
-    if (materialRefs_.size() != meshMaterialBuff_.size()) {
-        materialRefs_.assign(meshMaterialBuff_.size(), {});
+    if (materialRefs_.size() != meshMaterialHandles_.size()) {
+        materialRefs_.assign(meshMaterialHandles_.size(), {});
     }
     MaterialRef& cache = materialRefs_[_meshIndex];
     if (cache.scene == _scene && cache.handle == materialEntity) {
@@ -288,8 +199,7 @@ void OriGine::InitializeMaterialFromModelFile(
     Scene* _scene,
     const EntityHandle& _hostEntity) {
 
-    // Bufferの初期化
-    _renderer->InitializeMaterialBuffer();
+    _renderer->ResizeMaterialBuffer2MeshGroupSize();
 
     auto* entityRepository = _scene->GetEntityRepositoryRef();
 
@@ -427,18 +337,14 @@ void ModelMeshRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] co
 
             label = "Transform##" + _parentLabel;
             if (ImGui::TreeNode(label.c_str())) {
-                EmbeddedTransform& transform = meshTransformBuff_[i].openData_;
-                // Transform
-                transform.Edit(_scene, _handle, meshName);
-                // GUIでCPU側のTransformを編集した直後にGPU側の定数バッファへ反映する
-                meshTransformBuff_[i].ConvertToBuffer();
+                meshTransforms_[i].Edit(_scene, _handle, meshName);
 
                 ImGui::TreePop();
             }
 
             // Material はメッシュごとの子 Entity が持つ。親から辿れる形で、その Material をここで直接編集する
             {
-                const EntityHandle& materialHandle = meshMaterialBuff_[i].first;
+                const EntityHandle& materialHandle = meshMaterialHandles_[i];
                 if (Material* material = FindMaterial(_scene, i)) {
                     ImGui::Text("Material Entity: %s", uuids::to_string(materialHandle.uuid).c_str());
                     material->Edit(_scene, materialHandle, meshName);
@@ -477,19 +383,19 @@ void to_json(nlohmann::json& _j, const ModelMeshRenderer& _comp) {
 
     // Transform
     nlohmann::json transformBufferData = nlohmann::json::array();
-    for (uint32_t i = 0; i < _comp.meshTransformBuff_.size(); ++i) {
+    for (const EmbeddedTransform& transform : _comp.meshTransforms_) {
         nlohmann::json transformData;
-        to_json(transformData, _comp.meshTransformBuff_[i].openData_);
+        to_json(transformData, transform);
         transformBufferData.emplace_back(transformData);
     }
     _j["transformBufferDatas"] = transformBufferData;
 
     // Material を持つ子 Entity のハンドル(メッシュごと)。
-    // meshGroup_ ではなく meshMaterialBuff_ の長さで書くのは、モデル未読込(GPU 無し)の状態でも保存内容が欠けないようにするため
+    // meshGroup_ ではなく meshMaterialHandles_ の長さで書くのは、モデル未読込(GPU 無し)の状態でも保存内容が欠けないようにするため
     nlohmann::json materialBufferDatas = nlohmann::json::array();
-    for (size_t i = 0; i < _comp.meshMaterialBuff_.size(); ++i) {
+    for (const EntityHandle& handle : _comp.meshMaterialHandles_) {
         nlohmann::json bufferData;
-        bufferData["Handle"] = _comp.meshMaterialBuff_[i].first;
+        bufferData["Handle"] = handle;
         materialBufferDatas.push_back(bufferData);
     }
     _j["materialIndexDatas"] = materialBufferDatas;
@@ -506,7 +412,7 @@ void to_json(nlohmann::json& _j, const ModelMeshRenderer& _comp) {
 /// jsonからModelMeshRendererの状態を復元する。
 /// meshGroup_(実際のモデル形状)はここでは復元されず、Initialize()内でmodels_を元に
 /// 改めてモデルファイルから読み込まれる想定。ここではTransform/Materialハンドル/テクスチャパスのみを復元する。
-/// GPU の定数バッファはここでは作らない(Initialize が meshGroup_ のメッシュ数に合わせて作る)ので、GPU が無くても読める。
+/// GPU リソースはここでは作らないので、GPU が無くても読める。
 /// 旧形式(トップレベルの "directory"/"fileName" = モデル1つ)は models の1要素として読む。
 /// 旧形式の「同型を複数持つ配列」は SceneSerializer が先に1つへ束ねてからここに渡す
 /// </summary>
@@ -532,23 +438,23 @@ void from_json(const nlohmann::json& _j, ModelMeshRenderer& _comp) {
     _comp.currentBlend_ = static_cast<BlendMode>(blendMode);
 
     // Transform
-    _comp.meshTransformBuff_.clear();
+    _comp.meshTransforms_.clear();
     auto& transformBufferData = _j.at("transformBufferDatas");
     for (auto& transformData : transformBufferData) {
-        IConstantBuffer<EmbeddedTransform> transformBuff;
-        from_json(transformData, transformBuff.openData_);
-        transformBuff.openData_.UpdateMatrix();
-        _comp.meshTransformBuff_.emplace_back(std::move(transformBuff));
+        EmbeddedTransform transform;
+        from_json(transformData, transform);
+        transform.UpdateMatrix();
+        _comp.meshTransforms_.push_back(transform);
     }
 
     // Material を持つ子 Entity のハンドル
-    _comp.meshMaterialBuff_.clear();
+    _comp.meshMaterialHandles_.clear();
     if (_j.find("materialIndexDatas") != _j.end()) {
         auto& materialBufferDatas = _j.at("materialIndexDatas");
         for (auto& materialData : materialBufferDatas) {
-            auto& backMaterial = _comp.meshMaterialBuff_.emplace_back(std::make_pair(EntityHandle(), SimpleConstantBuffer<Material>()));
+            EntityHandle& handle = _comp.meshMaterialHandles_.emplace_back();
             if (materialData.contains("Handle")) {
-                materialData["Handle"].get_to<EntityHandle>(backMaterial.first);
+                materialData["Handle"].get_to<EntityHandle>(handle);
             }
         }
     }

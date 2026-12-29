@@ -1,4 +1,6 @@
 #include "TexturedMeshRenderSystemWithoutRaytracing.h"
+
+#include "directX12/buffer/FrameUploadAllocator.h"
 #include "SkyboxRender.h"
 
 /// engine
@@ -82,10 +84,7 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
             ///==============================
             // メッシュ単位のTransformに所有Entityのワールド行列を掛け、
             // 描画時にはこの結果(ConvertToBuffer済みのバッファ)をバインドするだけで済むようにする
-            auto& transform = renderer.GetTransformBuff(i);
-
-            transform->UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
-            transform.ConvertToBuffer();
+            renderer.GetTransformRef(i).UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
         }
 
         ///==============================
@@ -114,10 +113,8 @@ void TexturedMeshRenderSystemWithoutRaytracing::DispatchRenderersFiltered() {
         /// Transformの更新
         ///==============================
         // 所有Entityのワールド行列をここで掛けておき、描画ループ内での更新を避ける
-        auto& transform = renderer.GetTransformBuff();
-
-        transform->UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
-        transform.ConvertToBuffer();
+        renderer.EnsureMesh();
+        renderer.GetTransform().UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
 
         // カリング有無×ブレンドモードのバケットに積む(ModelMeshRendererと同じ狙い)
         BlendMode blendMode = renderer.GetCurrentBlend();
@@ -501,9 +498,11 @@ void TexturedMeshRenderSystemWithoutRaytracing::StartRender() {
 void TexturedMeshRenderSystemWithoutRaytracing::RenderingMesh(
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
     const TextureColorMesh& _mesh,
-    IConstantBuffer<EmbeddedTransform>& _transformBuff,
-    IConstantBuffer<Material>& _materialBuff,
+    const EmbeddedTransform& _transform,
+    const Material* _material,
     D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const {
+    FrameUploadAllocator* upload = FrameUploadAllocator::GetInstance();
+
     // ============================= テクスチャの設定 ============================= //
 
     _commandList->SetGraphicsRootDescriptorTable(
@@ -516,44 +515,10 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderingMesh(
 
     // ============================= Transformのセット ============================= //
     // worldMat は DispatchRenderers で親の行列込みで確定済み(ここで作り直すと親が落ちる)
-    _transformBuff.ConvertToBuffer();
-    _transformBuff.SetForRootParameter(_commandList, transformBufferIndex_);
+    _commandList->SetGraphicsRootConstantBufferView(transformBufferIndex_, upload->UploadConstant(&_transform));
 
     // ============================= Materialのセット ============================= //
-    _materialBuff->UpdateUvMatrix();
-    _materialBuff.ConvertToBuffer();
-    _materialBuff.SetForRootParameter(_commandList, materialBufferIndex_);
-
-    // ============================= 描画 ============================= //
-    _commandList->DrawIndexedInstanced(UINT(_mesh.GetIndexSize()), 1, 0, 0, 0);
-}
-
-/// <summary>
-/// メッシュを描画する (マテリアルバッファをSimpleConstantBufferで渡す版)
-/// </summary>
-void TexturedMeshRenderSystemWithoutRaytracing::RenderingMesh(
-    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
-    const TextureColorMesh& _mesh,
-    IConstantBuffer<EmbeddedTransform>& _transformBuff,
-    SimpleConstantBuffer<Material>& _materialBuff,
-    D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const {
-    // ============================= テクスチャの設定 ============================= //
-
-    _commandList->SetGraphicsRootDescriptorTable(
-        textureBufferIndex_,
-        _textureHandle);
-
-    // ============================= Viewのセット ============================= //
-    _commandList->IASetVertexBuffers(0, 1, &_mesh.GetVBView());
-    _commandList->IASetIndexBuffer(&_mesh.GetIBView());
-
-    // ============================= Transformのセット ============================= //
-    // worldMat は DispatchRenderers で親の行列込みで確定済み(ここで作り直すと親が落ちる)
-    _transformBuff.ConvertToBuffer();
-    _transformBuff.SetForRootParameter(_commandList, transformBufferIndex_);
-
-    // ============================= Materialのセット ============================= //
-    _materialBuff.SetForRootParameter(_commandList, materialBufferIndex_);
+    _commandList->SetGraphicsRootConstantBufferView(materialBufferIndex_, upload->UploadConstant(_material));
 
     // ============================= 描画 ============================= //
     _commandList->DrawIndexedInstanced(UINT(_mesh.GetIndexSize()), 1, 0, 0, 0);
@@ -571,8 +536,6 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderModelMesh(Microsoft::WRL::
     for (size_t meshIndex = 0; meshIndex < meshGroup->size(); ++meshIndex) {
         const TextureColorMesh& mesh = _renderer->GetLodMesh(meshIndex);
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle       = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex(index)).srv.GetGpuHandle();
-        const IConstantBuffer<EmbeddedTransform>& meshTransform = _renderer->GetTransformBuff(index);
-        auto& materialBuff                              = _renderer->GetMaterialBuff(index);
         Material* material                              = nullptr;
 
         // ============================= Viewのセット ============================= //
@@ -580,21 +543,19 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderModelMesh(Microsoft::WRL::
         _commandList->IASetIndexBuffer(&mesh.GetIBView());
 
         // ============================= Transformのセット ============================= //
-        meshTransform.ConvertToBuffer();
-        meshTransform.SetForRootParameter(_commandList, transformBufferIndex_);
+        _commandList->SetGraphicsRootConstantBufferView(transformBufferIndex_, FrameUploadAllocator::GetInstance()->UploadConstant(&_renderer->GetTransform(index)));
 
         // ============================= Materialのセット ============================= //
         material = _renderer->FindMaterial(GetScene(), static_cast<int32_t>(index)); // メッシュごとの子 Entity の Material
         if (material) {
             material->UpdateUvMatrix();
-            materialBuff.ConvertToBuffer(*material);
 
             if (material->hasCustomTexture()) {
                 textureHandle = material->GetCustomTexture()->srv_.GetGpuHandle();
             }
         }
 
-        materialBuff.SetForRootParameter(_commandList, materialBufferIndex_);
+        _commandList->SetGraphicsRootConstantBufferView(materialBufferIndex_, FrameUploadAllocator::GetInstance()->UploadConstant(material));
 
         // ============================= テクスチャの設定 ============================= //
 
@@ -618,7 +579,6 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderPrimitiveMesh(
     for (const auto& mesh : *_renderer->GetMeshGroup()) {
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex()).srv.GetGpuHandle();
 
-        auto& materialBuff    = _renderer->GetMaterialBuff();
         Material* material    = nullptr;
         int32_t materialIndex = _renderer->GetMaterialIndex();
         // ============================= Materialのセット ============================= //
@@ -626,7 +586,6 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderPrimitiveMesh(
             material = GetComponent<Material>(_renderer->GetHostEntityHandle()); // プリミティブはメッシュ1つなので、Entity 自身の Material を使う(旧 materialIndex は同型複数の添字で、1 Entity 1個になって不要)
             if (material) {
                 material->UpdateUvMatrix();
-                materialBuff.ConvertToBuffer(*material);
 
                 if (material->hasCustomTexture()) {
                     textureHandle = material->GetCustomTexture()->srv_.GetGpuHandle();
@@ -637,8 +596,8 @@ void TexturedMeshRenderSystemWithoutRaytracing::RenderPrimitiveMesh(
         this->RenderingMesh(
             _commandList,
             mesh,
-            _renderer->GetTransformBuff(),
-            _renderer->GetMaterialBuff(),
+            _renderer->GetTransform(),
+            material,
             textureHandle);
     }
 }

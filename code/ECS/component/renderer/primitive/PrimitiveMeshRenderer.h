@@ -34,6 +34,24 @@ public:
         primitive_.CreateMesh(_mesh);
     }
 
+    /// <summary>
+    /// 自分の頂点・インデックスバッファが無ければ作る。まとめて描く間は型ごとの共有の形を使うので、
+    /// 個別に描く・レイトレーシング・ピッキングで中身が要る側が呼ぶ。GPU リソースを作るのでメインスレッドから呼ぶこと
+    /// </summary>
+    void EnsureMesh() {
+        if (meshGroup_->empty()) {
+            meshGroup_->emplace_back();
+            CreateMesh(&meshGroup_->back());
+        }
+    }
+
+    /// <summary>形状を変えた後に呼ぶ。まだ作っていなければ何もしない(作る時に新しい形が使われる)</summary>
+    void RebuildMesh() {
+        if (!meshGroup_->empty()) {
+            CreateMesh(&meshGroup_->back());
+        }
+    }
+
 protected:
     PrimType primitive_; // 描画対象となる形状データ本体
 
@@ -48,13 +66,11 @@ public:
 
 template <Primitive::IsPrimitive PrimType>
 inline void PrimitiveMeshRenderer<PrimType>::Finalize() {
-    // メッシュ・定数バッファなど保持しているリソースを解放する
+    // 保持しているメッシュを解放する
     for (auto& mesh : *meshGroup_) {
         mesh.Finalize();
     }
     meshGroup_.reset();
-    transformBuff_.Finalize();
-    materialBuff_.Finalize();
 }
 
 } // namespace OriGine

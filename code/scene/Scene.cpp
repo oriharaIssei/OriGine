@@ -267,6 +267,13 @@ void Scene::DispatchMeshForRaytracing(const InstancedMeshManager* _instancing) {
             // メッシュの行列に掛けるエンティティのワールド行列を取得
             const Matrix* entityMatrix = componentRepository_->GetComponent<Matrix>(*entityRepository_, owner);
 
+            // lighting 有効なマテリアルのものだけを登録する(登録しないものにはメッシュも作らない)
+            Material* material = GetComponent<Material>(owner);
+            if (!material || !material->enableLighting_) {
+                return;
+            }
+
+            meshRenderer.EnsureMesh();
             auto& meshGroup = meshRenderer.GetMeshGroup();
             for (int32_t meshIdx = 0; meshIdx < meshGroup->size(); ++meshIdx) {
                 RaytracingMeshEntry entry{};
@@ -275,13 +282,8 @@ void Scene::DispatchMeshForRaytracing(const InstancedMeshManager* _instancing) {
                     continue;
                 }
 
-                Material* material = GetComponent<Material>(owner);
-                if (!material || !material->enableLighting_) {
-                    continue;
-                }
-
                 entry.meshHandle = meshRenderer.GetMeshHandle(meshIdx);
-                auto& meshTransform = meshRenderer.GetTransformBuff().openData_;
+                auto& meshTransform = meshRenderer.GetTransform();
                 meshTransform.UpdateMatrix(entityMatrix ? &entityMatrix->value : nullptr);
                 entry.worldMat   = meshTransform.worldMat;
                 entry.isDynamic  = MeshIsDynamic(this, owner, meshRenderer.GetMeshRaytracingType(meshIdx));

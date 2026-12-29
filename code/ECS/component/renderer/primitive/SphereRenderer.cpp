@@ -26,18 +26,8 @@ using namespace OriGine;
 void SphereRenderer::Initialize(Scene* _scene, const EntityHandle& _entity) {
     MeshRenderer::Initialize(_scene, _entity);
 
-    // _mesh Init
-    if (!meshGroup_->empty()) {
-        meshGroup_->clear();
-    }
-
-    transformBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-    materialBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
-
-    meshGroup_->emplace_back(MeshType());
-    auto& mesh = meshGroup_->back();
-    // create _mesh
-    CreateMesh(&mesh);
+    // 形状のメッシュはここでは作らない(EnsureMesh)。作り直しに備えて古いものは捨てる
+    meshGroup_->clear();
 
     // loadTexture
     if (!textureFilePath_.empty()) {
@@ -89,7 +79,6 @@ void SphereRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const
         label = "Material##" + _parentLabel;
         if (ImGui::TreeNode(label.c_str())) {
             materials[materialIndex_].Edit(_scene, _entity, "Material" + _parentLabel);
-            materialBuff_.ConvertToBuffer(materials[materialIndex_]);
             ImGui::TreePop();
         }
     }
@@ -120,19 +109,19 @@ void SphereRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const
     label = "Division Latitude##" + _parentLabel;
     DragGuiCommand<uint32_t>(label.c_str(), primitive_.divisionLatitude_, 1, 1, 1000, "%d", [this](uint32_t* _value) {
         primitive_.divisionLatitude_ = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     label = "Division Longitude##" + _parentLabel;
     DragGuiCommand<uint32_t>(label.c_str(), primitive_.divisionLongitude_, 1, 1, 1000, "%d", [this](uint32_t* _value) {
         primitive_.divisionLongitude_ = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     label = "Radius##" + _parentLabel;
     DragGuiCommand<float>(label.c_str(), primitive_.radius_, 0.01f, 0.01f, 100.f, "%.2f", [this](float* _value) {
         primitive_.radius_ = *_value;
-        CreateMesh(&meshGroup_->back());
+        RebuildMesh();
     });
 
     ImGui::Spacing();
@@ -142,9 +131,8 @@ void SphereRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const
     // buffer Datas
     label = "Transform##" + _parentLabel;
     if (ImGui::TreeNode(label.c_str())) {
-        transformBuff_.openData_.Edit(_scene, _entity, _parentLabel);
+        transform_.Edit(_scene, _entity, _parentLabel);
 
-        transformBuff_.ConvertToBuffer();
         ImGui::TreePop();
     }
 #endif // _DEBUG
@@ -157,7 +145,7 @@ void OriGine::to_json(nlohmann::json& _j, const SphereRenderer& _comp) {
 
     _j["textureFilePath"] = _comp.textureFilePath_;
 
-    to_json(_j["transform"], _comp.transformBuff_.openData_);
+    to_json(_j["transform"], _comp.transform_);
     _j["materialIndex"]     = _comp.materialIndex_;
     _j["radius"]            = _comp.primitive_.radius_;
     _j["divisionLatitude"]  = _comp.primitive_.divisionLatitude_;
@@ -184,7 +172,7 @@ void OriGine::from_json(const nlohmann::json& _j, SphereRenderer& _comp) {
         }
     }
 
-    from_json(_j.at("transform"), _comp.transformBuff_.openData_);
+    from_json(_j.at("transform"), _comp.transform_);
     if (_j.find("materialIndex") != _j.end()) {
         _comp.materialIndex_ = _j.at("materialIndex");
     }
