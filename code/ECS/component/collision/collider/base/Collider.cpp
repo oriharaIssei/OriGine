@@ -46,21 +46,27 @@ void ICollider::StartCollision() {
     // 形状型を知らないICollider側では行えなくなったため、Collider<BoundsClass>::StartCollision()
     // がこの関数を呼んだ直後に自分でCalculateWorldShape()を呼ぶ形に変わった(Phase 3 3B)。
     // コピーせず入れ替えるのは、ほとんどのコライダーは誰にも当たっておらず、空の map のコピーだけで時間を使うため
-    this->preCollisionStateMap_.swap(this->collisionStateMap_);
-    if (!this->collisionStateMap_.empty()) {
-        this->collisionStateMap_.clear();
+    if (!collisionStates_) {
+        return;
+    }
+    collisionStates_->previous.swap(collisionStates_->current);
+    if (!collisionStates_->current.empty()) {
+        collisionStates_->current.clear();
     }
 }
 
 void ICollider::EndCollision() {
     // 前フレーム衝突していた相手のうち、今フレームで更新されなかったものをExit状態にする
-    for (auto& [entity, state] : this->preCollisionStateMap_) {
+    if (!collisionStates_) {
+        return;
+    }
+    for (auto& [entity, state] : collisionStates_->previous) {
         // 前フレームで既にExitを通知済みの相手は、Exitを二重に発火させないようスキップする。
         // ここでreturnしてしまうと、残りの相手のExit判定まで打ち切られてしまう
         if (state == CollisionState::Exit)
             continue;
-        if (this->collisionStateMap_[entity] == CollisionState::None)
-            this->collisionStateMap_[entity] = CollisionState::Exit;
+        if (collisionStates_->current[entity] == CollisionState::None)
+            collisionStates_->current[entity] = CollisionState::Exit;
     }
 }
 

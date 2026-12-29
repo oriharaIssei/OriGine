@@ -123,10 +123,44 @@ TestCaseResult AllRegisteredComponents_MoveTheirHeap() {
     return r;
 }
 
+/// <summary>当たり状態は初めて当たった時に作るが、Enter / Stay / Exit の移り方は作る前後で変わらないこと</summary>
+TestCaseResult ColliderStates_EnterStayExit() {
+    TestCaseResult r;
+    SphereCollider collider;
+    const EntityHandle other{};
+    auto frame = [&](bool _isHit) {
+        collider.StartCollision();
+        if (_isHit) {
+            collider.SetCollisionState(other);
+        }
+        collider.EndCollision();
+        const auto& states = collider.GetCollisionStateMap();
+        auto itr           = states.find(other);
+        return itr == states.end() ? CollisionState::None : itr->second;
+    };
+    const bool hits[]               = {false, true, true, false, false, true, false, true};
+    const CollisionState expected[] = {CollisionState::None, CollisionState::Enter, CollisionState::Stay, CollisionState::Exit,
+        CollisionState::None, CollisionState::Enter, CollisionState::Exit, CollisionState::Enter};
+    for (size_t i = 0; i < std::size(hits); ++i) {
+        const CollisionState state = frame(hits[i]);
+        if (state != expected[i]) {
+            r.passed = false;
+            r.diagnosticLines.push_back(std::format("FAIL: frame {} is state {}, expected {}", i, int(state), int(expected[i])));
+        }
+    }
+    collider.Finalize();
+    if (!collider.GetCollisionStateMap().empty() || collider.HasPreviousCollision()) {
+        r.passed = false;
+        r.diagnosticLines.push_back("FAIL: Finalize keeps the collision states");
+    }
+    return r;
+}
+
 } // namespace
 
 std::vector<TestCaseEntry> MakeComponentMoveTestCases() {
-    return {{"ComponentMove_AllRegisteredComponents", &AllRegisteredComponents_MoveTheirHeap}};
+    return {{"ComponentMove_AllRegisteredComponents", &AllRegisteredComponents_MoveTheirHeap},
+        {"ColliderStates_EnterStayExit", &ColliderStates_EnterStayExit}};
 }
 
 } // namespace OriGine::Test

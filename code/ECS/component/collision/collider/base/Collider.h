@@ -4,6 +4,7 @@
 #include "component/IComponent.h"
 /// stl
 #include <concepts>
+#include <memory>
 #include <unordered_map>
 
 /// engine
@@ -111,8 +112,14 @@ protected:
     // 回転を別に持つのは、OBB / Ray の向きの合成にクォータニオンが要るため(行列から分解すると値がずれる)
     const Matrix4x4* parentWorld_   = nullptr;
     const Quaternion* parentRotate_ = nullptr;
-    std::unordered_map<EntityHandle, CollisionState> collisionStateMap_; // 現フレームの相手ごとの衝突状態
-    std::unordered_map<EntityHandle, CollisionState> preCollisionStateMap_; // 前フレームの相手ごとの衝突状態
+    /// <summary>相手ごとの衝突状態</summary>
+    struct CollisionStates {
+        std::unordered_map<EntityHandle, CollisionState> current; // 現フレーム
+        std::unordered_map<EntityHandle, CollisionState> previous; // 前フレーム
+    };
+    // ほとんどのコライダーは誰にも当たらないので、初めて当たった時にだけ確保する(map 2個は 128 バイトある)。
+    // ponytail: 一度当たったら Finalize まで持ち続ける。毎フレームの確保と解放を避けるため
+    std::unique_ptr<CollisionStates> collisionStates_;
 
 public: // accessor
     bool IsActive() const { return isActive_; }
@@ -128,7 +135,7 @@ public: // accessor
     void SetCollisionCategory(const CollisionCategory& _category) { collisionCategory_ = _category; }
 
     /// <summary>前フレームに誰かと当たっていたか(StartCollision の後に有効)。false なら EndCollision は何もしない</summary>
-    bool HasPreviousCollision() const { return !preCollisionStateMap_.empty(); }
+    bool HasPreviousCollision() const { return collisionStates_ && !collisionStates_->previous.empty(); }
 
     // 衝突状態の操作
     /// <summary>
@@ -136,15 +143,21 @@ public: // accessor
     /// </summary>
     /// <param name="_otherHandle">相手エンティティのハンドル</param>
     void SetCollisionState(const EntityHandle& _otherHandle) {
+        if (!collisionStates_) {
+            collisionStates_ = std::make_unique<CollisionStates>();
+        }
         // Exit も「前フレームは離れていた」なので、すぐ当たり直したら Enter
-        const CollisionState previous = this->preCollisionStateMap_[_otherHandle];
+        const CollisionState previous = collisionStates_->previous[_otherHandle];
         if (previous == CollisionState::None || previous == CollisionState::Exit) {
-            this->collisionStateMap_[_otherHandle] = CollisionState::Enter;
+            collisionStates_->current[_otherHandle] = CollisionState::Enter;
         } else {
-            this->collisionStateMap_[_otherHandle] = CollisionState::Stay;
+            collisionStates_->current[_otherHandle] = CollisionState::Stay;
         }
     }
-    const std::unordered_map<EntityHandle, CollisionState>& GetCollisionStateMap() const { return collisionStateMap_; }
+    const std::unordered_map<EntityHandle, CollisionState>& GetCollisionStateMap() const {
+        static const std::unordered_map<EntityHandle, CollisionState> kEmpty;
+        return collisionStates_ ? collisionStates_->current : kEmpty;
+    }
 };
 
 /// <summary>
@@ -157,8 +170,7 @@ public:
     Collider() {}
     void Initialize(Scene* /*_scene*/, const EntityHandle& /*_entity*/) {}
     void Finalize() {
-        this->collisionStateMap_.clear();
-        this->preCollisionStateMap_.clear();
+        this->collisionStates_.reset();
     }
 
     // Edit / ToWorldAABB はここでは実装を持たない（形状固有のUI・計算が要るため）。
