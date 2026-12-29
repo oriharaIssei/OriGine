@@ -1,0 +1,34 @@
+# 消える物の寿命の子(Material)に、外の Entity が座標で付いていても、undo で戻ること。
+camera 0 0 -8
+create M
+add M Translate
+load_model M Models sphere.obj
+set M Translate {"value": [-2, 0, 0]}
+set M/0 Material {"color": [1, 0.2, 0.2, 1], "enableLighting": true, "shininess": 30}
+add M/0 Translate
+create C
+add C Translate
+load_model C Models sphere.obj
+set C Translate {"value": [1.5, 0, 0]}
+set C/0 Material {"color": [0.2, 1, 0.2, 1], "enableLighting": true, "shininess": 30}
+parent C M/0
+frames 3
+# C の親(M の Material)を動かすと C が付いてくる
+move M/0 0 1.5 0 10
+frames 3
+capture before_moved
+move M/0 0 0 0 10
+
+# 一覧の表示は名前+番号。"M" だけだと Material にも当たる
+click HierarchyArea/M1
+click EntityInspectorArea/Delete
+frames 3
+expect_missing M
+expect_parent C none
+undo
+frames 3
+expect_parent C M/0
+move M/0 0 1.5 0 10
+frames 3
+capture undone_moved
+same before_moved undone_moved

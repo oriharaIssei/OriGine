@@ -240,7 +240,40 @@ void DeleteEntityCommand::Execute(){
 	}
 
 
-	entityData_ = SceneSerializer::CreateEntityJsonFromEntity(currentScene,entity);
+	EntityRepository* entities          = currentScene->GetEntityRepositoryRef();
+	const TransformHierarchy* hierarchy = currentScene->GetTransformHierarchy();
+
+	// 消えるのは自分と寿命の子孫全部(Scene::ExecuteDeleteEntities)。親が子より先に並ぶ
+	::std::vector<EntityHandle> removed{entityHandle_};
+	for(size_t i = 0; i < removed.size(); ++i){
+		const auto& children = entities->GetChildren(removed[i]);
+		removed.insert(removed.end(),children.begin(),children.end());
+	}
+
+	entityData_ = nlohmann::json::array();
+	lifeLinks_.clear();
+	unsaved_.clear();
+	transformLinks_.clear();
+	for(const EntityHandle& handle : removed){
+		Entity* target = entities->GetEntity(handle);
+		if(handle == entityHandle_ || !target->ShouldSave()){
+			entityData_.push_back(SceneSerializer::CreateEntityJsonFromEntity(currentScene,target));
+			if(const EntityHandle parent = entities->GetParent(handle); parent.IsValid()){
+				lifeLinks_.emplace_back(handle,parent);
+			}
+		}
+		if(!target->ShouldSave()){
+			unsaved_.push_back(handle);
+		}
+		// 範囲の外の座標の子は、削除で親なしになり S/R/T がワールド値に書き換わる
+		for(const EntityRef childRef : hierarchy->GetChildren(entities->GetRef(handle))){
+			const EntityHandle child = entities->GetEntities()[childRef.index_].GetHandle();
+			if(::std::find(removed.begin(),removed.end(),child) == removed.end()){
+				transformLinks_.push_back({child,handle,currentScene->GetComponent<Scale>(child)->value,
+					currentScene->GetComponent<Rotate>(child)->value,currentScene->GetComponent<Translate>(child)->value});
+			}
+		}
+	}
 	currentScene->AddDeleteEntity(entityHandle_);
 	LOG_DEBUG("DeleteEntityCommand::Execute: Deleted entity with ID '{}'.",uuids::to_string(entityHandle_.uuid));
 }
@@ -254,16 +287,34 @@ void DeleteEntityCommand::Undo(){
 
 	// エンティティを復元。削除は遅延するので、同じフレームで undo しても Handle が空いているように先に済ませる
 	currentScene->ExecuteDeleteEntities();
-	Entity* entity = SceneSerializer::BuildEntity(currentScene,entityData_);
-	entityHandle_  = entity->GetHandle(); // 復元後のエンティティIDを更新
-	// 編集対象エンティティを復元したエンティティに変更
-	ChangeEditEntityCommand changeEditEntity = ChangeEditEntityCommand(parentArea_,entityHandle_,parentArea_->GetEditEntityHandle());
-	changeEditEntity.Execute();
-
-	if(!entity){
+	SceneSerializer::BuildEntities(currentScene,entityData_,HandleAssignMode::UseSaved);
+	EntityRepository* entities = currentScene->GetEntityRepositoryRef();
+	if(!entities->IsAlive(entityHandle_)){
 		LOG_ERROR("DeleteEntityCommand::Undo: Failed to restore entity with ID '{}'.",uuids::to_string(entityHandle_.uuid));
 		return;
 	}
+
+	for(const auto& [child,parent] : lifeLinks_){
+		entities->SetParent(child,parent); // 相手が居なければ何もしない
+	}
+	for(const EntityHandle& handle : unsaved_){
+		if(entities->IsAlive(handle)){
+			entities->GetEntity(handle)->SetShouldSave(false);
+		}
+	}
+	for(const TransformLink& link : transformLinks_){
+		if(!entities->IsAlive(link.child) || !entities->IsAlive(link.parent)
+			|| !currentScene->GetTransformHierarchyRef()->SetParent(entities->GetRef(link.child),entities->GetRef(link.parent))){
+			continue;
+		}
+		currentScene->GetComponent<Scale>(link.child)->value     = link.scale;
+		currentScene->GetComponent<Rotate>(link.child)->value    = link.rotate;
+		currentScene->GetComponent<Translate>(link.child)->value = link.translate;
+	}
+
+	// 編集対象エンティティを復元したエンティティに変更
+	ChangeEditEntityCommand changeEditEntity = ChangeEditEntityCommand(parentArea_,entityHandle_,parentArea_->GetEditEntityHandle());
+	changeEditEntity.Execute();
 	LOG_DEBUG("DeleteEntityCommand::Undo: Restored entity with ID '{}'.",uuids::to_string(entityHandle_.uuid));
 }
 

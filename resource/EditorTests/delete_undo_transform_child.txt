@@ -1,0 +1,51 @@
+# 座標の親を画面から消して undo すると、残った子の親子関係と親基準の値が戻ること(redo → undo でも)。
+camera 0 0 -8
+create P
+add P Translate
+load_model P Models sphere.obj
+set P Translate {"value": [-1, 0, 0]}
+set P/0 Material {"color": [1, 0.2, 0.2, 1], "enableLighting": true, "shininess": 30}
+create C
+add C Translate
+load_model C Models sphere.obj
+set C Translate {"value": [1.5, 0, 0]}
+set C/0 Material {"color": [0.2, 1, 0.2, 1], "enableLighting": true, "shininess": 30}
+parent C P
+frames 3
+expect_parent C P
+expect C Translate {"value": [2.5, 0, 0]}
+capture before
+move P -1 1.5 0 10
+frames 3
+capture before_moved
+differ before before_moved 1000
+move P -1 0 0 10
+
+click HierarchyArea/P
+click EntityInspectorArea/Delete
+frames 3
+expect_missing P
+expect_parent C none
+undo
+frames 3
+expect_parent C P
+expect C Translate {"value": [2.5, 0, 0]}
+capture undone
+same before undone
+move P -1 1.5 0 10
+frames 3
+capture undone_moved
+same before_moved undone_moved
+move P -1 0 0 10
+
+redo
+frames 3
+expect_missing P
+undo
+frames 3
+expect_parent C P
+expect C Translate {"value": [2.5, 0, 0]}
+move P -1 1.5 0 10
+frames 3
+capture again_moved
+same before_moved again_moved

@@ -47,6 +47,7 @@
 #include "scene/Scene.h"
 #include "scene/SceneSerializer.h"
 #include "system/render/TexturedMeshRenderSystem.h"
+#include "system/transform/TransformHierarchy.h"
 #include "test/ImageCompare.h"
 #include "test/UiHooks.h"
 #include "winApp/WinApp.h"
@@ -73,6 +74,7 @@ constexpr const char* kHelp = R"(ECS_TestEditor.exe --editor-script=<ファイ�
   set <名前>[/メッシュ番号] <型> <JSON>  値を設定する(書いたキーだけ変わる)。名前/0 はモデルの Material
   load_model <名前> <フォルダ> <ファイル>  engine/resource からの相対。ModelMeshRenderer が無ければ足す
   camera <x> <y> <z> [qx qy qz qw]   シーンビューのカメラ
+  parent <子> <親|none>              座標の親を付ける(インスペクタの Parent と同じコマンド。見た目の位置は保つ)
   move <名前> <x> <y> <z> <フレーム数>  Translate を少しずつ動かす
   frames <N>                         フレームを進める
   focus on|off                       ウィンドウが前面かどうかを偽る(既定は on)
@@ -88,6 +90,8 @@ constexpr const char* kHelp = R"(ECS_TestEditor.exe --editor-script=<ファイ�
   expect <名前> <型> <JSON>          書いたキーの値が一致する(数値の許容差 0.0001)
   expect_missing <名前> [型]         Entity(型を書けばそのコンポーネント)が無い
   expect_no_item <対象>              画面に部品が出ていない
+  expect_parent <子> <親|none>       座標の親(深さの配列も合っていること)
+  expect_checked <対象> yes|no       チェックボックスの状態
   expect_instanced <名前> yes|no     まとめて描く経路かどうか
   capture <画像名>                   シーンビューの絵を取っておく
   same <画像A> <画像B> [許容差 千分率]  既定は完全一致。千分率は、描かれた画素のうち違ってよい割合
@@ -330,6 +334,15 @@ public:
             }
             camera.UpdateMatrix();
             Step();
+        } else if (_command == "parent") {
+            // コンボはテスト用のフックにラベルが出ないので、画面からは選べない
+            const EntityHandle child = Find(_args.Next());
+            const std::string parent = _args.Next();
+            Push(std::make_unique<ChangeParentCommand>(Inspector(), child, parent == "none" ? EntityHandle() : Find(parent)));
+        } else if (_command == "expect_parent") {
+            const EntityHandle child = Find(_args.Next());
+            const std::string parent = _args.Next();
+            ExpectParent(child, parent == "none" ? EntityHandle() : Find(parent));
         } else if (_command == "move") {
             const std::string name = _args.Next();
             const Vec3f to         = {_args.Float(), _args.Float(), _args.Float()};
@@ -391,6 +404,14 @@ public:
             Step(3);
             if (!Matching(Parse(target)).empty()) {
                 Fail("部品が見えています");
+            }
+        } else if (_command == "expect_checked") {
+            const UiItem item = Locate(_args.Next());
+            if (!(item.flags & ImGuiItemStatusFlags_Checkable)) {
+                Fail("チェックボックスではありません");
+            }
+            if (((item.flags & ImGuiItemStatusFlags_Checked) != 0) != (_args.Next() == "yes")) {
+                Fail("チェックの状態が違います");
             }
         } else if (_command == "expect_instanced") {
             const EntityHandle entity = Find(_args.Next());
@@ -582,6 +603,29 @@ private:
             info.initialize_(Current().GetComponentRaw(_entity, typeId), &Current(), _entity);
         }
         Step();
+    }
+
+    void ExpectParent(const EntityHandle& _child, const EntityHandle& _parent) {
+        const TransformHierarchy& hierarchy = *Current().GetTransformHierarchy();
+        const EntityRepository& entities    = *Current().GetEntityRepository();
+        const EntityRef child               = entities.GetRef(_child);
+        const EntityRef actual              = hierarchy.GetParent(child);
+        if (!_parent.IsValid()) {
+            if (actual.IsValid() || hierarchy.GetDepth(child) != 0) {
+                Fail("親があります");
+            }
+            return;
+        }
+        const EntityRef parent = entities.GetRef(_parent);
+        if (actual != parent) {
+            Fail("親が違います");
+        }
+        const uint32_t depth   = hierarchy.GetDepth(child);
+        const auto& children   = hierarchy.GetChildren(parent);
+        if (depth != hierarchy.GetDepth(parent) + 1 || std::ranges::count(children, child) != 1
+            || std::ranges::count(hierarchy.GetLevels()[depth - 1], child) != 1) {
+            Fail("親は合っていますが、深さの配列か子の一覧が食い違っています");
+        }
     }
 
     void Select(const EntityHandle& _entity) {

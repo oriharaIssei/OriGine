@@ -1,0 +1,43 @@
+# 祖父 G - 親 P - 子 C の真ん中を消して undo すると、上下両方の関係が戻ること。
+camera 0 0 -8
+create G
+add G Translate
+load_model G Models sphere.obj
+set G Translate {"value": [-2, 0, 0]}
+set G/0 Material {"color": [1, 0.2, 0.2, 1], "enableLighting": true, "shininess": 30}
+create P
+add P Translate
+load_model P Models sphere.obj
+set P Translate {"value": [0, 0, 0]}
+set P/0 Material {"color": [0.2, 1, 0.2, 1], "enableLighting": true, "shininess": 30}
+create C
+add C Translate
+load_model C Models sphere.obj
+set C Translate {"value": [2, 0, 0]}
+set C/0 Material {"color": [0.2, 0.2, 1, 1], "enableLighting": true, "shininess": 30}
+parent P G
+parent C P
+frames 3
+capture before
+move G -2 1.5 0 10
+frames 3
+capture before_moved
+move G -2 0 0 10
+
+click HierarchyArea/P
+click EntityInspectorArea/Delete
+frames 3
+expect_missing P
+undo
+frames 3
+expect_parent P G
+expect_parent C P
+expect P Translate {"value": [2, 0, 0]}
+expect C Translate {"value": [2, 0, 0]}
+capture undone
+same before undone
+# 一番上を動かすと、下の2段とも付いてくる
+move G -2 1.5 0 10
+frames 3
+capture undone_moved
+same before_moved undone_moved
