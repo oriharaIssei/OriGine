@@ -27,7 +27,6 @@ public:
     using BufferType = T::ConstantBuffer;
 
     RwStructuredBuffer()  = default;
-    ~RwStructuredBuffer() = default;
 
     /// <summary>
     /// Bufferを作成する

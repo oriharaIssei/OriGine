@@ -24,16 +24,7 @@ namespace OriGine {
 template <HasInConstantBuffer constBuff>
 class IConstantBuffer {
 public:
-    /// <summary>
-    /// コンストラクタ. 内部データの初期化引数を渡すことができる.
-    /// </summary>
-    template <typename... Args>
-    IConstantBuffer(Args... args) {
-        openData_ = constBuff(args...);
-    }
-
     IConstantBuffer() {}
-    ~IConstantBuffer() {}
 
     /// <summary>
     /// DirectX 12 側のバッファリソースを作成し、CPU空間へのマッピングを開始する.

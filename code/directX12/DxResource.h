@@ -62,7 +62,6 @@ const char* DxResourceTypeToString(DxResourceType _type);
 class DxResource {
 public:
     DxResource()  = default;
-    ~DxResource() = default;
 
     /// <summary>
     /// 定数バッファや頂点バッファなどの汎用バッファリソースを作成する.

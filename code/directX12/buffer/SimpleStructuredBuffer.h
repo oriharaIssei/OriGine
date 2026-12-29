@@ -16,7 +16,6 @@ public:
     using StructuredBufferType = typename structBuff::ConstantBuffer;
 
     SimpleStructuredBuffer()  = default;
-    ~SimpleStructuredBuffer() = default;
 
     /// <summary>
     /// Bufferを生成

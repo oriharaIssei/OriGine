@@ -26,7 +26,6 @@ public:
     using BuffType = BufferType;
 
     AppendBuffer()  = default;
-    ~AppendBuffer() = default;
 
     /// <summary>
     /// AppendBuffer用のバッファを作成する

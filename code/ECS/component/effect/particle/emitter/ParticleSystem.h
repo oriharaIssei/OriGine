@@ -53,7 +53,6 @@ class ParticleSystem
 
 public:
     ParticleSystem();
-    ~ParticleSystem();
 
     void Initialize(Scene* _scene, const EntityHandle& _entity);
     void Finalize();

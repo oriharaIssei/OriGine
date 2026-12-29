@@ -42,7 +42,6 @@ class Emitter {
 
 public:
     Emitter();
-    ~Emitter() = default;
 
     /// <summary>
     /// 初期化（シェイプのデフォルト生成・タイマーリセット）

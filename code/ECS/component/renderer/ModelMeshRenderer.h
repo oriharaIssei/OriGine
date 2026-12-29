@@ -38,7 +38,6 @@ public:
     ModelMeshRenderer(const std::vector<TextureColorMesh>& _meshGroup);
     ModelMeshRenderer(const std::shared_ptr<std::vector<TextureColorMesh>>& _meshGroup);
 
-    ~ModelMeshRenderer() {}
 
     /// <summary>
     /// 型内配列の1要素: 読み込むモデルファイルと、meshGroup_ のうちそのモデルが占める範囲。

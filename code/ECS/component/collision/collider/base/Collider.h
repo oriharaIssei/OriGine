@@ -73,7 +73,6 @@ class ICollider
 
 public:
     ICollider() {}
-    ~ICollider() {}
 
     // Initialize / Finalize / CalculateWorldShape / ToWorldAABB は
     // ここでは実装を持たない(旧: 純粋仮想)ため、宣言ごと派生側へ移した(Phase 3 3B)。

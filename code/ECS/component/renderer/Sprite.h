@@ -93,7 +93,6 @@ class SpriteRenderer
 
 public:
     SpriteRenderer() : MeshRenderer<SpriteMesh, SpriteVertexData>() {}
-    ~SpriteRenderer() {}
 
     ///< summary>
     /// 初期化

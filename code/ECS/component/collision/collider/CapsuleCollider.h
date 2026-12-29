@@ -23,7 +23,6 @@ class ORIGINE_API CapsuleCollider
 
 public:
     CapsuleCollider() : Collider<Bounds::Capsule>() {}
-    ~CapsuleCollider() {}
 
     /// <summary>
     /// デバッグ用GUIでCapsule形状とTransformのパラメータを編集する

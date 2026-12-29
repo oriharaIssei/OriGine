@@ -23,7 +23,6 @@ class ORIGINE_API SegmentCollider
 
 public:
     SegmentCollider() : Collider<Bounds::Segment>() {}
-    ~SegmentCollider() {}
 
     /// <summary>
     /// デバッグ用GUIでSegment形状とTransformのパラメータを編集する

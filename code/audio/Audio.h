@@ -58,7 +58,6 @@ public:
     static void StaticFinalize();
 
     Audio() {}
-    ~Audio() {}
 
     /// <summary>
     /// コンポーネントの初期化を行う.

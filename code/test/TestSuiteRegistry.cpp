@@ -2,6 +2,7 @@
 
 /// test
 #include "test/ArchetypeTests.h"
+#include "test/ComponentMoveTests.h"
 #include "test/EntityRefTests.h"
 #include "test/JobSystemTests.h"
 #include "test/SweptCollisionTests.h"
@@ -42,6 +43,7 @@ const std::vector<TestSuite>& GetAllTestSuites() {
         {"jobs", &MakeJobSystemTestCases},
         {"swept", &MakeSweptCollisionTestCases},
         {"render", &MakeRenderTestCases},
+        {"component-move", &MakeComponentMoveTestCases},
     };
     return suites;
 }

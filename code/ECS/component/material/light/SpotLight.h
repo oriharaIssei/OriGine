@@ -25,7 +25,6 @@ public:
     ORIGINE_COMPONENT();
 
     SpotLight() {}
-    ~SpotLight() {}
 
     void Initialize(Scene* /*_scene*/, const EntityHandle& /*_owner*/) {}
 

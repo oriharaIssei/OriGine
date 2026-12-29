@@ -58,7 +58,6 @@ public:
     }
     MeshRenderer(const std::shared_ptr<std::vector<MeshTemplate>>& _meshGroup) : meshGroup_(_meshGroup) {}
 
-    ~MeshRenderer() {}
 
     /// <summary>
     /// 初期化処理(派生クラスで同名の非仮想メンバとして隠す想定の共通実装)

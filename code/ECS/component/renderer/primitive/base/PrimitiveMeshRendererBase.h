@@ -17,7 +17,6 @@ public:
     PrimitiveMeshRendererBase(const std::vector<TextureColorMesh>& _meshGroup) : MeshRenderer(_meshGroup) {}
     PrimitiveMeshRendererBase(const std::shared_ptr<std::vector<TextureColorMesh>>& _meshGroup) : MeshRenderer(_meshGroup) {}
 
-    ~PrimitiveMeshRendererBase() = default;
 
     // Initialize / Finalize / Edit / CreateMesh はここでは実装を持たない(旧: 純粋仮想)ため、
     // 宣言ごと派生側へ移した(Phase 3 3B)。

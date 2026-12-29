@@ -176,7 +176,6 @@ class GpuParticleEmitter
 
 public:
     GpuParticleEmitter()  = default;
-    ~GpuParticleEmitter() = default;
 
     void Initialize(Scene* _scene, const EntityHandle& _owner);
 

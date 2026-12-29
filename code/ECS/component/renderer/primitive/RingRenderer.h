@@ -17,7 +17,6 @@ public:
     RingRenderer() : PrimitiveMeshRenderer() {}
     RingRenderer(const std::vector<TextureColorMesh>& _meshGroup) : PrimitiveMeshRenderer(_meshGroup) {}
     RingRenderer(const std::shared_ptr<std::vector<TextureColorMesh>>& _meshGroup) : PrimitiveMeshRenderer(_meshGroup) {}
-    ~RingRenderer() {}
 
     /// <summary>
     /// バッファの生成・メッシュ生成・テクスチャ読み込みなど、Ring描画に必要な初期化を行う

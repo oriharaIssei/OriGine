@@ -23,7 +23,6 @@ public:
     ORIGINE_COMPONENT();
 
     PointLight() {}
-    ~PointLight() {}
 
     void Initialize(Scene* /*_scene*/, const EntityHandle& /*_owner*/) {}
     void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);

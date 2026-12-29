@@ -17,7 +17,6 @@ public:
     PrimitiveMeshRenderer(const std::vector<TextureColorMesh>& _meshGroup) : PrimitiveMeshRendererBase(_meshGroup) {}
     PrimitiveMeshRenderer(const std::shared_ptr<std::vector<TextureColorMesh>>& _meshGroup) : PrimitiveMeshRendererBase(_meshGroup) {}
 
-    ~PrimitiveMeshRenderer() {}
 
     // Initialize / Edit はここでは実装を持たない。BoxRenderer等の具象クラス側が
     // 自分の非仮想メンバとして実装を提供する(Phase 3 3B。旧: ここで改めて=0と
