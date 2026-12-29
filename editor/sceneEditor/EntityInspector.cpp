@@ -287,7 +287,11 @@ void SelectAddComponentArea::DrawGui() {
         }
     }
 
-    isOpen_.Set(isOpen);
+    // OK / CANCEL は中の Region が isOpen_ を false にする。控えの isOpen はそれを知らないので、
+    // ここで書くと開いたままに戻る。まだ開いているときだけ × の結果を反映する
+    if (isOpen_.Current()) {
+        isOpen_.Set(isOpen);
+    }
     isFocused_.Set(::ImGui::IsWindowFocused());
     UpdateFocusAndOpenState();
 
@@ -371,27 +375,25 @@ void SelectAddComponentArea::ComponentListRegion::DrawGui() {
 
     ::ImGui::Spacing();
 
-    if (parentArea_->componentTypeNames_.empty()) {
-        bool selected = false;
-        ::ImGui::Selectable("OK", &selected, ImGuiSelectableFlags_Disabled);
-    } else {
-        if (::ImGui::Button("OK")) {
-            // OKボタンが押された場合、選択されたコンポーネントを追加
-            for (auto& compTypeName : parentArea_->componentTypeNames_) {
-                auto addCompCommand = ::std::make_unique<AddComponentCommand>(parentArea_->targetEntityHandles_, compTypeName);
-                OriGine::EditorController::GetInstance()->PushCommand(::std::move(addCompCommand));
-            }
-
-            auto clearEntitiesCommand = ::std::make_unique<ClearComponentTargetEntitiesCommand>(parentArea_);
-            OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearEntitiesCommand));
-
-            auto clearComponentNamesCommand = ::std::make_unique<ClearComponentTypeNamesCommand>(parentArea_);
-            OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearComponentNamesCommand));
-
-            parentArea_->isOpen_.Set(false); // エリアを閉じる
-            parentArea_->isFocused_.Set(false); // フォーカスを外す
+    // 無効な OK を Selectable にすると当たり判定が行の右端まで広がり、同じ行の CANCEL が押せなくなる
+    ::ImGui::BeginDisabled(parentArea_->componentTypeNames_.empty());
+    if (::ImGui::Button("OK")) {
+        // OKボタンが押された場合、選択されたコンポーネントを追加
+        for (auto& compTypeName : parentArea_->componentTypeNames_) {
+            auto addCompCommand = ::std::make_unique<AddComponentCommand>(parentArea_->targetEntityHandles_, compTypeName);
+            OriGine::EditorController::GetInstance()->PushCommand(::std::move(addCompCommand));
         }
+
+        auto clearEntitiesCommand = ::std::make_unique<ClearComponentTargetEntitiesCommand>(parentArea_);
+        OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearEntitiesCommand));
+
+        auto clearComponentNamesCommand = ::std::make_unique<ClearComponentTypeNamesCommand>(parentArea_);
+        OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearComponentNamesCommand));
+
+        parentArea_->isOpen_.Set(false); // エリアを閉じる
+        parentArea_->isFocused_.Set(false); // フォーカスを外す
     }
+    ::ImGui::EndDisabled();
 
     ::ImGui::SameLine();
 
