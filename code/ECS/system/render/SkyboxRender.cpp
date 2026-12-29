@@ -9,8 +9,30 @@
 #include "directX12/DxDevice.h"
 // ecs
 #include "component/renderer/SkyboxRenderer.h"
+#include "scene/Scene.h"
 
 using namespace OriGine;
+
+D3D12_GPU_DESCRIPTOR_HANDLE OriGine::GetEnvironmentTexture(Scene* _scene) {
+    if (_scene->GetEntityRepository()->HasUniqueEntity("Skybox")) {
+        const EntityHandle skyboxEntity = _scene->GetUniqueEntity("Skybox");
+        if (const SkyboxRenderer* skybox = _scene->GetComponent<SkyboxRenderer>(skyboxEntity)) {
+            return AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(skybox->GetTextureIndex()).srv.GetGpuHandle();
+        }
+    }
+    // SRV ヒープは起動から終了まで1つなので、枠も1度だけ取って使い回す
+    static const D3D12_GPU_DESCRIPTOR_HANDLE emptyCube = [] {
+        D3D12_SHADER_RESOURCE_VIEW_DESC desc{};
+        desc.Format                  = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURECUBE;
+        desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        desc.TextureCube.MipLevels   = 1;
+        auto descriptor              = Engine::GetInstance()->GetSrvHeap()->AllocateDescriptor();
+        Engine::GetInstance()->GetDxDevice()->device_->CreateShaderResourceView(nullptr, &desc, descriptor.GetCpuHandle());
+        return descriptor.GetGpuHandle();
+    }();
+    return emptyCube;
+}
 
 /// <summary>
 /// コンストラクタ
@@ -50,24 +72,17 @@ void SkyboxRender::StartRender() {
 }
 
 /// <summary>
-/// エンティティのスカイボックスレンダラーを登録する
+/// SkyboxRenderer を持つ全 Entity のスカイボックスレンダラーを登録する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void SkyboxRender::DispatchRenderer(const EntityHandle& _entity) {
-    std::vector<SkyboxRenderer>& renderers = GetComponents<SkyboxRenderer>(_entity);
-    // nullptr なら これ以上存在しないとして終了
-    if (renderers.empty()) {
-        return;
-    }
-
-    for (auto& renderer : renderers) {
+void SkyboxRender::DispatchRenderers() {
+    QueryDetail::ForEachRow<SkyboxRenderer>(*GetComponentRepository(), [this](EntityId, SkyboxRenderer& _renderer) {
         // 描画フラグが立っていないならスキップ
-        if (!renderer.IsRender()) {
-            continue;
+        if (!_renderer.IsRender()) {
+            return;
         }
-        BlendMode rendererBlend = renderer.GetCurrentBlend();
-        rendererByBlendMode_[static_cast<int32_t>(rendererBlend)].push_back(&renderer);
-    }
+        BlendMode rendererBlend = _renderer.GetCurrentBlend();
+        rendererByBlendMode_[static_cast<int32_t>(rendererBlend)].push_back(&_renderer);
+    });
 }
 
 /// <summary>
@@ -101,13 +116,14 @@ void SkyboxRender::RenderingBy(BlendMode _blendMode, bool /*_isCulling*/) {
         commandList->IASetIndexBuffer(&mesh.GetIBView());
 
         // ============================= Transformのセット ============================= //
-        IConstantBuffer<Transform>& meshTransform = renderer->GetTransformBuff();
+        IConstantBuffer<EmbeddedTransform>& meshTransform = renderer->GetTransformBuff();
         CameraTransform cameraTransform           = CameraManager::GetInstance()->GetTransform(GetScene());
 
-        meshTransform->translate = cameraTransform.translate;
+        // 空は常にカメラを中心に置くので、カメラ相対では位置が 0 になる
+        meshTransform->translate = {0.f, 0.f, 0.f};
         meshTransform->UpdateMatrix();
 
-        const Matrix4x4& viewMat = cameraTransform.viewMat;
+        const Matrix4x4 viewMat  = cameraTransform.GetViewRotation();
         const Matrix4x4& projMat = cameraTransform.projectionMat;
         meshTransform->worldMat  = meshTransform->worldMat * viewMat * projMat;
         meshTransform.ConvertToBuffer();

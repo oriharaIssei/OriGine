@@ -26,18 +26,8 @@ void BaseRenderSystem::Initialize() {
 /// システムの更新処理。レンダラーの登録とレンダリングの実行を行う。
 /// </summary>
 void BaseRenderSystem::Update() {
-    // レンダリング対象が無ければスキップ
-    if (entities_.empty()) {
-        return;
-    }
-
-    // 有効でないエンティティを削除
-    EraseDeadEntity();
-
-    // レンダラー登録
-    for (auto& entityID : entities_) {
-        DispatchRenderer(entityID);
-    }
+    // レンダラー登録(対象が無ければ何も積まれず、下の ShouldSkipRender で弾かれる)
+    DispatchRenderers();
 
     // レンダリングスキップ判定
     if (ShouldSkipRender()) {

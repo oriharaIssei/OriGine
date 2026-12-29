@@ -9,7 +9,6 @@
 // entity
 #include "entity/Entity.h"
 // component
-#include "component/ComponentArray.h"
 
 /// util
 #include "util/globalVariables/SerializedField.h"
@@ -19,6 +18,9 @@
 #include <binaryIO/BinaryIO.h>
 #include <nlohmann/json.hpp>
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine {
 
 /// engine
@@ -27,12 +29,14 @@ class Scene;
 class KeyboardInput;
 class MouseInput;
 class GamepadInput;
+// ecs
+class ChunkAllocator;
 
 /// <summary>
 /// アプリケーション全体のシーン遷移や、現在のシーンのライフサイクルを管理するクラス.
 /// シーンの切り替え、ゲーム終了フラグの管理、開発環境下でのアセット変更監視などを担当する.
 /// </summary>
-class SceneManager {
+class ORIGINE_API SceneManager {
     friend class ReplayPlayer;
 
 public:
@@ -46,12 +50,12 @@ public:
     /// <param name="_keyInput">キーボード入力</param>
     /// <param name="_mouseInput">マウス入力</param>
     /// <param name="_padInput">ゲームパッド入力</param>
-    void Initialize(const ::std::string& _startScene, KeyboardInput* _keyInput, MouseInput* _mouseInput, GamepadInput* _padInput);
+    void Initialize(const ::std::string& _startScene, KeyboardInput* _keyInput, MouseInput* _mouseInput, GamepadInput* _padInput,ChunkAllocator* _chunkAllocator);
 
     /// <summary>
     /// シーンマネージャーを初期化する (開始シーン指定なし版).
     /// </summary>
-    void Initialize(KeyboardInput* _keyInput, MouseInput* _mouseInput, GamepadInput* _padInput);
+    void Initialize(KeyboardInput* _keyInput, MouseInput* _mouseInput, GamepadInput* _padInput, ChunkAllocator* _chunkAllocator);
 
     /// <summary>
     /// 保持している現在のシーンを終了させ、リソースを解放する.
@@ -90,6 +94,9 @@ private:
     KeyboardInput* keyInput_ = nullptr;
     MouseInput* mouseInput_  = nullptr;
     GamepadInput* padInput_  = nullptr;
+
+	// --- ECS ---
+	ChunkAllocator* chunkAllocator_ = nullptr; // ChunkAllocator - ECSのChunk管理
 
     /// <summary>次に切り替える予定のシーン名</summary>
     ::std::string changingSceneName_ = "";

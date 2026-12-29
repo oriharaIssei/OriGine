@@ -1,9 +1,9 @@
 #pragma once
 
 /// stl
+#include <algorithm>
 #include <cstdint>
-#include <unordered_map>
-#include <unordered_set>
+#include <utility>
 #include <vector>
 
 /// math
@@ -23,20 +23,6 @@ struct CellKey {
 
     bool operator==(const CellKey& other) const {
         return x == other.x && y == other.y && z == other.z;
-    }
-};
-
-/// <summary>
-/// CellKeyのハッシュ関数
-/// </summary>
-struct CellKeyHash {
-    size_t operator()(const CellKey& key) const {
-        // 素数を使った単純なハッシュ
-        // 空間ハッシュで広く使われる3つの大きな素数。各軸を別々の素数倍してからXORすることで、
-        // 隣接するセル同士(x,y,zが1違い)のハッシュ値が大きく散らばり、衝突が起きにくくなる。
-        // 単純な加算やx+y*100のような式だと、対称な座標((1,2,3)と(3,2,1)など)が
-        // 同じ値になりやすくバケットが偏る
-        return static_cast<size_t>(key.x * 73856093) ^ static_cast<size_t>(key.y * 19349663) ^ static_cast<size_t>(key.z * 83492791);
     }
 };
 
@@ -68,7 +54,8 @@ public:
     float GetCellSize() const { return cellSize_; }
 
     /// <summary>
-    /// 全セルをクリア
+    /// 登録内容をクリア(毎フレームの再構築用)。
+    /// 内部の配列は容量を保持したまま空にするので、定常状態では確保が起きない
     /// </summary>
     void Clear();
 
@@ -77,30 +64,75 @@ public:
     /// </summary>
     /// <param name="_entity">エンティティハンドル</param>
     /// <param name="_aabb">オブジェクトのAABB</param>
+    /// <remarks>登録順に 0,1,2... の添字が振られる(GetAllPairsIndexed / ForEachPair が返す番号)</remarks>
     void Insert(const EntityHandle& _entity, const Bounds::AABB& _aabb);
 
     /// <summary>
-    /// 指定AABBと衝突する可能性のあるエンティティを取得
+    /// 全ての衝突候補ペアを取得(EntityHandle 版)
     /// </summary>
-    /// <param name="_aabb">検索範囲のAABB</param>
-    /// <param name="_outEntities">結果を格納するセット</param>
-    void Query(const Bounds::AABB& _aabb, std::unordered_set<EntityHandle>& _outEntities) const;
+    /// <param name="_outPairs">結果を格納するベクター(重複なし)</param>
+    void GetAllPairs(std::vector<std::pair<EntityHandle, EntityHandle>>& _outPairs);
 
     /// <summary>
-    /// 全ての衝突候補ペアを取得
+    /// 全ての衝突候補ペアを登録順の添字で取得する(1 スレッド版。毎フレームの本線は Build + ForEachPair)
     /// </summary>
-    /// <param name="_outPairs">結果を格納するベクター（pair<EntityA, EntityB>）</param>
-    void GetAllPairs(std::vector<std::pair<EntityHandle, EntityHandle>>& _outPairs) const;
+    /// <param name="_outPairs">結果(first &lt; second、重複なし、毎回同じ順)</param>
+    void GetAllPairsIndexed(std::vector<std::pair<uint32_t, uint32_t>>& _outPairs);
+
+    /// <summary>
+    /// 件数を先に決めて、中身は SetItem で埋める登録方法。ハンドルは持たないので、結果は添字で受け取る
+    /// </summary>
+    void Resize(uint32_t _count);
+
+    /// <summary>
+    /// _index 番目の登録を書く。別々の _index なら複数のスレッドから同時に呼んでよい
+    /// </summary>
+    void SetItem(uint32_t _index, const Bounds::AABB& _aabb) {
+        GetCellRange(_aabb, items_[_index].minCell, items_[_index].maxCell);
+    }
+
+    /// <summary>
+    /// 登録をセル順に並べる。ForEachPair の前に呼ぶこと
+    /// </summary>
+    void Build();
+
+    /// <summary>
+    /// 登録のあるセルの数(Build の後に有効)
+    /// </summary>
+    uint32_t GetCellCount() const { return cellBegins_.empty() ? 0 : static_cast<uint32_t>(cellBegins_.size() - 1); }
+
+    /// <summary>
+    /// [_cellBegin, _cellEnd) 番目のセルが受け持つ候補ペアに _fn(a, b) を呼ぶ(a &lt; b)。
+    /// 全セルを分けて呼べば全ペアがちょうど1回ずつ出るので、セルの範囲ごとに別々のスレッドで呼べる
+    /// </summary>
+    template <typename Fn>
+    void ForEachPair(uint32_t _cellBegin, uint32_t _cellEnd, Fn&& _fn) const {
+        for (uint32_t c = _cellBegin; c < _cellEnd; ++c) {
+            const CellKey cell = entries_[cellBegins_[c]].cell;
+            const uint32_t end = cellBegins_[c + 1];
+            for (uint32_t i = cellBegins_[c]; i < end; ++i) {
+                const CellKey& a = items_[entries_[i].item].minCell;
+                for (uint32_t j = i + 1; j < end; ++j) {
+                    const CellKey& b = items_[entries_[j].item].minCell;
+
+                    // 重複排除は集合(std::set)ではなく「代表セル」で行う。
+                    // 2体が共有するセルは、両者のセル範囲の交差(箱)になり、その最小隅のセルが必ず1つだけ
+                    // 存在する。このセルのときだけ出力すれば、同じペアが別のセルで見つかっても捨てられ、
+                    // ペアごとのノード確保も比較も要らない
+                    if (cell.x != (std::max)(a.x, b.x) || cell.y != (std::max)(a.y, b.y) || cell.z != (std::max)(a.z, b.z)) {
+                        continue;
+                    }
+                    // 区間内は登録順に並んでいるので a < b が保証される
+                    _fn(entries_[i].item, entries_[j].item);
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// 登録されているエンティティ数を取得
     /// </summary>
-    size_t GetEntityCount() const { return entityCells_.size(); }
-
-    /// <summary>
-    /// 使用中のセル数を取得
-    /// </summary>
-    size_t GetCellCount() const { return cells_.size(); }
+    size_t GetEntityCount() const { return items_.size(); }
 
 private:
     /// <summary>
@@ -114,14 +146,43 @@ private:
     void GetCellRange(const Bounds::AABB& _aabb, CellKey& _min, CellKey& _max) const;
 
 private:
+    /// <summary>
+    /// 登録1件ぶん。セル範囲を持つのは、GetAllPairs で「ペアが共有する最小のセル」を割り出すため
+    /// </summary>
+    struct Item {
+        CellKey minCell;
+        CellKey maxCell;
+    };
+
+    /// <summary>
+    /// (セル, 登録添字) の1組。AABB がまたぐセルの数だけ作られる
+    /// </summary>
+    struct CellEntry {
+        CellKey cell;
+        uint32_t item;
+    };
+
     float cellSize_;
     float inverseCellSize_; // 除算を避けるため逆数を保持
 
-    // セルごとのエンティティリスト
-    std::unordered_map<CellKey, std::vector<EntityHandle>, CellKeyHash> cells_;
+    // 登録されたエンティティ(登録順)
+    std::vector<Item> items_;
+    std::vector<EntityHandle> handles_; // Insert で登録したときだけ埋まる(GetAllPairs 用)
 
-    // エンティティが属するセルのリスト（複数セルに跨る場合あり）
-    std::unordered_map<EntityHandle, std::vector<CellKey>> entityCells_;
+    // セルごとの登録を1本の配列に平らに並べたもの。
+    // セルごとに vector を持つハッシュマップだと、毎フレームの全破棄でセル数ぶんの確保・解放が走る。
+    // 平らな配列にしてセルで並べ替えれば、同じセルのものが連続し、容量も毎フレーム使い回せる
+    std::vector<CellEntry> entries_;
+    std::vector<uint32_t> cellBegins_; // 登録のあるセルごとの entries_ 内の先頭。末尾に全体の件数を足してある
+    bool built_ = true;
+
+    // Build の作業領域(容量を使い回すためにメンバで持つ)
+    struct BlockRange {
+        CellKey lo, hi; // このブロックの登録が占めるセルの範囲
+        size_t entryCount;
+    };
+    std::vector<BlockRange> blocks_;
+    std::vector<uint32_t> cellOffsets_; // [ブロック][セル] の順
 };
 
 } // namespace OriGine

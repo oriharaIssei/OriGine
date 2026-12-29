@@ -1,6 +1,8 @@
 #pragma once
 
 #include "system/ISystem.h"
+// 派生システムが QueryDetail::ForEachRow で DispatchComponents を書くため
+#include "system/QuerySystem.h"
 
 /// stl
 #include <memory>
@@ -58,13 +60,16 @@ protected:
     virtual void RenderEnd() = 0;
 
     /// <summary>
-    /// ポストエフェクトに使用するコンポーネントを有効な場合にリスト化する等の前処理
+    /// ポストエフェクトに使用するコンポーネントを有効な場合にリスト化する等の前処理。
+    /// 対象は entities_ への登録ではなくコンポーネントで決まる。
+    /// 派生は QueryDetail::ForEachRow&lt;コンポーネント...&gt; で走査する(走査中に構造変更をしてはいけない)
     /// </summary>
-    /// <param name="_owner">エンティティハンドル</param>
-    virtual void DispatchComponent(const EntityHandle& /*_owner*/) {}
+    virtual void DispatchComponents() {}
 
     /// <summary>
-    /// ポストレンダリングをスキップするかどうか
+    /// ポストレンダリングをスキップするかどうか。
+    /// 以前は「登録 Entity が無ければ Update 全体を飛ばす」ことで対象無しの描画を避けていたので、
+    /// 派生は DispatchComponents で何も集まらなかったときに true を返すこと
     /// </summary>
     /// <returns>true = スキップする / false = スキップしない</returns>
     virtual bool ShouldSkipPostRender() const {

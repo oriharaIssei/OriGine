@@ -1,10 +1,14 @@
 #pragma once
 
 #include "component/IComponent.h"
+#include "entity/EntityRef.h"
 /// stl
 #include <unordered_map>
 /// math
 #include <math/Vector3.h>
+
+/// DLL境界
+#include "OriGineApi.h"
 
 namespace OriGine {
 
@@ -23,21 +27,21 @@ enum class CollisionPushBackType {
 /// </summary>
 /// <param name="_type">変換対象の種別</param>
 /// <returns>種別名の文字列</returns>
-const char* GetCollisionPushBackTypeName(CollisionPushBackType _type);
+ORIGINE_API const char* GetCollisionPushBackTypeName(CollisionPushBackType _type);
 
 /// <summary>
 /// 衝突時の押し戻し挙動と、エンティティごとの衝突情報を保持するコンポーネント。
 /// </summary>
-class CollisionPushBackInfo
+class ORIGINE_API CollisionPushBackInfo
     : public IComponent {
-    friend void to_json(nlohmann::json& _j, const CollisionPushBackInfo& _comp);
-    friend void from_json(const nlohmann::json& _j, CollisionPushBackInfo& _comp);
+    friend ORIGINE_API void to_json(nlohmann::json& _j, const CollisionPushBackInfo& _comp);
+    friend ORIGINE_API void from_json(const nlohmann::json& _j, CollisionPushBackInfo& _comp);
 
 public:
-    void Initialize(Scene* /*_scene*/, const EntityHandle& /*_entity*/) override {}
-    void Finalize() override;
+    void Initialize(Scene* /*_scene*/, const EntityHandle& /*_entity*/) {}
+    void Finalize();
 
-    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel) override;
+    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
 
     /// <summary>
     /// 蓄積した衝突情報をすべて破棄する。
@@ -57,16 +61,21 @@ public:
 
 private:
     CollisionPushBackType pushBackType_ = CollisionPushBackType::None; // 衝突時の挙動
-    std::unordered_map<EntityHandle, Info> collisionInfoMap_; // 衝突相手エンティティごとの衝突情報
+    std::unordered_map<EntityRef, Info> collisionInfoMap_; // 衝突相手エンティティごとの衝突情報
 
 public:
     CollisionPushBackType GetPushBackType() const { return pushBackType_; }
     void SetPushBackType(CollisionPushBackType _type) { pushBackType_ = _type; }
 
-    const std::unordered_map<EntityHandle, Info>& GetCollisionInfoMap() const { return collisionInfoMap_; }
-    void SetCollisionInfoMap(const std::unordered_map<EntityHandle, Info>& _map) { collisionInfoMap_ = _map; }
-    void AddCollisionInfo(const EntityHandle& _handle, const Info& _info) {
-        collisionInfoMap_[_handle] = _info;
+    const std::unordered_map<EntityRef, Info>& GetCollisionInfoMap() const { return collisionInfoMap_; }
+    void SetCollisionInfoMap(const std::unordered_map<EntityRef, Info>& _map) { collisionInfoMap_ = _map; }
+    void AddCollisionInfo(EntityRef _other, const Info& _info) {
+        collisionInfoMap_[_other] = _info;
+    }
+    /// <summary>_other との衝突情報。無ければ nullptr</summary>
+    Info* FindCollisionInfo(EntityRef _other) {
+        const auto itr = collisionInfoMap_.find(_other);
+        return itr == collisionInfoMap_.end() ? nullptr : &itr->second;
     }
 };
 

@@ -11,16 +11,16 @@ namespace OriGine {
 /// ローカル空間での中心(center)と各軸の半長(halfSize)を保持し、
 /// CalculateWorldShapeでTransformのワールド行列・スケールを適用したものをワールド形状として持つ。
 /// </summary>
-class AABBCollider
+class ORIGINE_API AABBCollider
     : public Collider<Bounds::AABB> {
     /// <summary>
     /// AABBColliderの状態をJSONへ書き出す
     /// </summary>
-    friend void to_json(nlohmann::json& _json, const AABBCollider& _a);
+    friend ORIGINE_API void to_json(nlohmann::json& _json, const AABBCollider& _a);
     /// <summary>
     /// JSONからAABBColliderの状態を復元する
     /// </summary>
-    friend void from_json(const nlohmann::json& _json, AABBCollider& _a);
+    friend ORIGINE_API void from_json(const nlohmann::json& _json, AABBCollider& _a);
 
 public:
     AABBCollider()
@@ -33,18 +33,16 @@ public:
     /// <param name="_scene">対象シーン</param>
     /// <param name="_entity">対象エンティティ</param>
     /// <param name="_parentLabel">ImGuiのID衝突を避けるための親ラベル</param>
-    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel) override;
+    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
 
-    /// <summary>
-    /// ローカル形状(shape_)とTransformの現在値から、ワールド空間のAABB(worldShape_)を再計算する
-    /// </summary>
-    void CalculateWorldShape() override;
+    // CalculateWorldShape()はここにはない。計算式はAABBCollider.cppの
+    // Bounds::CalculateWorldShape(const AABB&, AABB&, const EmbeddedTransform&, const Quaternion*)に移した(Phase 3 3B)。
 
     /// <summary>
     /// ワールド空間のAABBを取得する
     /// </summary>
     /// <returns>広域フェーズ（空間ハッシュ登録など）に使うワールド空間の外接AABB</returns>
-    Bounds::AABB ToWorldAABB() const override;
+    Bounds::AABB ToWorldAABB() const;
 
 public: // accessor
 };

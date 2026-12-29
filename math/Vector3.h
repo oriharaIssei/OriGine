@@ -25,7 +25,6 @@ struct Vector3 final
     using Vector<3, valueType>::operator*=;
     using Vector<3, valueType>::operator/;
     using Vector<3, valueType>::operator/=;
-    using Vector<3, valueType>::operator=;
     using Vector<3, valueType>::operator==;
     using Vector<3, valueType>::operator!=;
     using Vector<3, valueType>::length;

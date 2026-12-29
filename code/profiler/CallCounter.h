@@ -8,6 +8,9 @@
 /// engine
 #include "EngineConfig.h"
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine::CallCounter {
 
 /// <summary>
@@ -21,9 +24,9 @@ constexpr Handle kInvalidHandle = -1;
 
 /// <summary>
 /// 登録できる計測点の異なり数の上限。
-/// ComponentRepository::GetComponentArray&lt;T&gt;() はコンポーネント型ごとに、
-/// ComponentArray&lt;T&gt;側の各関数は「関数単位」で(型をまたいで同じカウンタへ集約して)
-/// 登録される想定のため、実際の消費数は概ね「コンポーネント型数 + ComponentArrayの対象関数数」程度に収まる。
+/// 型ごとに実体化されるテンプレート関数は「関数単位」で(型をまたいで同じカウンタへ集約して)
+/// 登録される想定のため、実際の消費数は概ね「計測対象の関数数」程度に収まる(型ごとに名前を変える場合は
+/// 「型数 × 関数数」になるので、その分を見込む)。
 /// 超過時はRegisterが-1を返し、その計測点だけ記録されない(値を黙って捨てず、LOG_WARNを1度だけ出す)。
 /// </summary>
 constexpr size_t kMaxCounters = 256;
@@ -31,7 +34,7 @@ constexpr size_t kMaxCounters = 256;
 /// <summary>
 /// 呼び出し回数を記録する名前を登録し、以後この名前専用のハンドルを返す。
 ///
-/// 同じ名前で複数回呼ばれた場合(=ComponentArray&lt;T&gt;のようにComponentType毎に実体化される
+/// 同じ名前で複数回呼ばれた場合(=ComponentType毎に実体化される
 /// テンプレート関数が、型をまたいで同一の名前でRegisterしてくる場合)は、新規に枠を消費せず
 /// 既存のハンドルを返す。呼び出し元ごとに別々のカウンタが増えてしまうと、
 /// 「この関数が型を問わず何回呼ばれたか」という関数単位の合計が見えなくなるうえ、
@@ -44,7 +47,7 @@ constexpr size_t kMaxCounters = 256;
 /// </summary>
 /// <param name="_name">計測点の名前(表示上は EngineConfig::Profiler::kEventNameCapacity で切り詰められる)</param>
 /// <returns>以後Incrementに渡すハンドル。上限超過時はkInvalidHandle</returns>
-Handle Register(const char* _name);
+ORIGINE_API Handle Register(const char* _name);
 
 /// <summary>
 /// Increment()がインライン展開されたホットパスから直接読み書きするための実カウンタ配列の実体。
@@ -52,7 +55,7 @@ Handle Register(const char* _name);
 /// 単一の翻訳単位にのみ置く(複数TUに実体を持たせるとODR違反になる)。
 /// Register/Increment/OnFrameBegin以外からは触らないこと。
 /// </summary>
-extern std::array<uint64_t, kMaxCounters> g_rawCounts;
+extern ORIGINE_API std::array<uint64_t, kMaxCounters> g_rawCounts;
 
 /// <summary>
 /// 登録済みハンドルの呼び出し回数を1増やす。1フレームに25万回超呼ばれるホットパスであるため、
@@ -69,11 +72,12 @@ extern std::array<uint64_t, kMaxCounters> g_rawCounts;
 ///   名前解決を初回の1度だけで済ませ、ここには整数ハンドルしか渡ってこない前提にしている。
 /// </summary>
 /// <param name="_handle">Register()が返したハンドル。kInvalidHandleなら何もしない</param>
-inline void Increment(Handle _handle) {
+/// <param name="_count">増やす数。ループの回数が先に分かっているなら、ループ内で数えずまとめて足す</param>
+inline void Increment(Handle _handle, uint64_t _count = 1) {
     if (_handle < 0) {
         return;
     }
-    ++g_rawCounts[static_cast<size_t>(_handle)];
+    g_rawCounts[static_cast<size_t>(_handle)] += _count;
 }
 
 /// <summary>1フレーム分の呼び出し回数統計(GetLastFrameStatsが返す配列の要素)</summary>
@@ -87,14 +91,14 @@ struct FrameStat {
 /// 呼び出し回数を確定させる(AllocationCounter::OnFrameBeginと同じ「差分を取る」設計)。
 /// OriGine::Profiler::BeginFrame() から1フレームに1回呼び出される。
 /// </summary>
-void OnFrameBegin();
+ORIGINE_API void OnFrameBegin();
 
 /// <summary>
 /// 直前フレームの全カウンタの統計を取得する。
 /// </summary>
 /// <param name="_outStats">統計配列の先頭を指すポインタの出力先</param>
 /// <returns>_outStatsが指す配列の要素数(=これまでに登録されたカウンタ数)</returns>
-size_t GetLastFrameStats(const FrameStat** _outStats);
+ORIGINE_API size_t GetLastFrameStats(const FrameStat** _outStats);
 
 } // namespace OriGine::CallCounter
 
@@ -106,11 +110,12 @@ size_t GetLastFrameStats(const FrameStat** _outStats);
 // これは「計測器を入れる前に記録したベースライン」と直接比較する際、計測器自身の
 // オーバーヘッド分だけ嘘の差が乗ってしまうのを避けるための脱出ハッチ。
 // ORIGINE_CALL_COUNTER_ENABLED は同じ条件を呼び出し側(例:
-// ComponentRepository::GetComponentArray<T>()のカウンタ名組み立て)でも再利用するためのフラグ。
+// 型名を埋め込んだカウンタ名の組み立て)でも再利用するためのフラグ。
 // ============================================================================
 #if defined(_RELEASE) || defined(ORIGINE_DISABLE_CALL_COUNTERS)
 #define ORIGINE_CALL_COUNTER_ENABLED 0
 #define PROFILE_COUNT(_name) ((void)0)
+#define PROFILE_COUNT_ADD(_name, _count) ((void)0)
 #else
 #define ORIGINE_CALL_COUNTER_ENABLED 1
 
@@ -123,9 +128,12 @@ size_t GetLastFrameStats(const FrameStat** _outStats);
 /// <summary>
 /// 現在行の呼び出しを1回数える。名前解決(Register)はstatic初期化により初回の1度だけ行われ、
 /// 以降はハンドル経由の配列添字アクセスだけになる。
-/// 例: PROFILE_COUNT("ComponentArray::GetComponents");
+/// 例: PROFILE_COUNT("ComponentRepository::AddComponentToEntity");
 /// </summary>
-#define PROFILE_COUNT(_name) \
+#define PROFILE_COUNT(_name) PROFILE_COUNT_ADD(_name, 1)
+
+/// <summary>現在行の計測点に _count をまとめて足す(要素数など、呼び出し回数以外の量を記録する用)</summary>
+#define PROFILE_COUNT_ADD(_name, _count) \
     static ::OriGine::CallCounter::Handle OriGine_CALLCOUNTER_CONCAT(origine_callCounter_, __LINE__) = ::OriGine::CallCounter::Register(_name); \
-    ::OriGine::CallCounter::Increment(OriGine_CALLCOUNTER_CONCAT(origine_callCounter_, __LINE__))
+    ::OriGine::CallCounter::Increment(OriGine_CALLCOUNTER_CONCAT(origine_callCounter_, __LINE__), (_count))
 #endif

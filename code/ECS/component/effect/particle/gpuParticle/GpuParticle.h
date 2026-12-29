@@ -149,14 +149,18 @@ struct GpuParticleEmitSphere {
 struct PerView {
     Matrix4x4 viewProjectionMat;
     Matrix4x4 billboardMat;
+    Vec3f cameraPos;
 
     struct ConstantBuffer {
         Matrix4x4 viewProjectionMat;
         Matrix4x4 billboardMat;
+        Vec3f cameraPos;
+        float padding;
 
         ConstantBuffer& operator=(const PerView& other) {
             viewProjectionMat = other.viewProjectionMat;
             billboardMat      = other.billboardMat;
+            cameraPos         = other.cameraPos;
             return *this;
         }
     };
@@ -174,11 +178,11 @@ public:
     GpuParticleEmitter()  = default;
     ~GpuParticleEmitter() = default;
 
-    void Initialize(Scene* _scene, const EntityHandle& _owner) override;
+    void Initialize(Scene* _scene, const EntityHandle& _owner);
 
-    void Edit(Scene* _scene, const EntityHandle& _owner, const std::string& _parentLabel) override;
+    void Edit(Scene* _scene, const EntityHandle& _owner, const std::string& _parentLabel);
 
-    void Finalize() override;
+    void Finalize();
 
     /// <summary>
     /// Buffer を作成

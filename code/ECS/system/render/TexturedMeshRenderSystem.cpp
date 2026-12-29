@@ -1,4 +1,11 @@
 #include "TexturedMeshRenderSystem.h"
+#include "SkyboxRender.h"
+#include "profiler/GpuTimer.h"
+
+/// stl
+#include <algorithm>
+#include <mutex>
+#include <typeinfo>
 
 /// engine
 #include "Engine.h"
@@ -9,6 +16,9 @@
 #include "directX12/DxDevice.h"
 // module
 #include "camera/CameraManager.h"
+#include "camera/Frustum.h"
+#include "profiler/Profiler.h"
+#include "system/render/RenderCulling.h"
 #include "asset/AssetSystem.h"
 
 /// ECS
@@ -17,6 +27,8 @@
 // component
 #include "component/material/light/LightManager.h"
 #include "component/renderer/ModelMeshRenderer.h"
+#include "component/renderer/NoRaytracingTag.h"
+#include "component/renderer/OverlayTag.h"
 #include "component/renderer/primitive/base/PrimitiveMeshRendererBase.h"
 #include "component/renderer/SkyboxRenderer.h"
 // primitives
@@ -27,6 +39,12 @@
 #include "component/renderer/primitive/SphereRenderer.h"
 
 using namespace OriGine;
+
+namespace {
+// レイトレ経路で描くのはタグ無しの Entity だけ。NoRaytracingTag は WithoutRaytracing 側、OverlayTag は Overlay 側が描くので、
+// ここで除かないと同じメッシュを複数のシステムが二重に描く
+using kExcluded = QueryDetail::Without<OverlayTag, NoRaytracingTag>;
+} // namespace
 
 namespace {
 static const std::string kVSName = "Object3dTextureColor.VS";
@@ -51,257 +69,195 @@ void TexturedMeshRenderSystem::Initialize() {
 }
 
 /// <summary>
-/// 毎フレームの更新処理。死んだエンティティのインスタンス解放、同一モデル数の集計、
+/// 毎フレームの更新処理。同一モデル数の集計、
 /// レンダラーの振り分け、レイトレーシングシーン/インスタンシングバッファの更新、描画までを一括して行う
 /// </summary>
 void OriGine::TexturedMeshRenderSystem::Update() {
-    // レンダリング対象が無ければスキップ
-    if (entities_.empty()) {
-        return;
-    }
+    PROFILE_SCOPE("Render.Total");
+    ComponentRepository& repo = *GetComponentRepository();
+    instancedMeshManager_.BeginFrame();
 
-    // 死んだエンティティのインスタンスをクリーンアップ
-    // (通常のコンポーネント破棄だけでは、GPU側インスタンスバッファに残った枠が解放されないため、
-    //  ここで明示的にinstancedMeshManager_からインスタンスハンドルを取り除く)
-    for (auto& entityID : entities_) {
-        Entity* entity = GetEntity(entityID);
-        if (!entityID.IsValid() || !entity || !entity->IsAlive()) {
-            // ModelMeshRenderer のインスタンスハンドルを解放
-            auto& modelRenderers = GetComponents<ModelMeshRenderer>(entityID);
-            for (auto& renderer : modelRenderers) {
-                if (renderer.GetInstanceHandle().IsValid()) {
-                    instancedMeshManager_.RemoveInstance(renderer.GetInstanceHandle());
-                    renderer.SetInstanceHandle(InstanceHandle{});
-                }
-            }
-
-            // Primitive のインスタンスハンドルを解放
-            auto cleanupPrimitive = [this](auto& renderers) {
-                for (auto& renderer : renderers) {
-                    if (renderer.GetInstanceHandle().IsValid()) {
-                        instancedMeshManager_.RemoveInstance(renderer.GetInstanceHandle());
-                        renderer.SetInstanceHandle(InstanceHandle{});
-                    }
-                }
-            };
-            cleanupPrimitive(GetComponents<PlaneRenderer>(entityID));
-            cleanupPrimitive(GetComponents<BoxRenderer>(entityID));
-            cleanupPrimitive(GetComponents<RingRenderer>(entityID));
-            cleanupPrimitive(GetComponents<SphereRenderer>(entityID));
-            cleanupPrimitive(GetComponents<CylinderRenderer>(entityID));
+    // 同じモデルを使うレンダラーの数を先に数える。まとめて描く価値があるか(kAutoInstanceThreshold 以上か)を ShouldInstance が見る
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, kExcluded, ModelMeshRenderer>(repo, [this](EntityId, ModelMeshRenderer& _renderer) {
+        ModelMeshData* modelData = _renderer.GetModelData();
+        if (modelData && !_renderer.IsForceNonInstanced() && modelData->rendererCount++ == 0) {
+            countedModels_.push_back(modelData);
         }
-    }
+    });
 
-    // 有効でないエンティティを削除
-    EraseDeadEntity();
-
-    // カウントプレパス: 同一モデルのエンティティ数を集計
-    // DispatchRenderer側で「インスタンシングする価値があるか(kAutoInstanceThreshold以上か)」を
-    // 判定するために、先に全エンティティを1回走査してモデルごとの出現数を数えておく
-    modelInstanceCounts_.clear();
-    for (auto& entityID : entities_) {
-        auto& modelMeshRenderers = GetComponents<ModelMeshRenderer>(entityID);
-        for (auto& renderer : modelMeshRenderers) {
-            ModelMeshData* modelData = renderer.GetModelData();
-            if (modelData && !renderer.IsForceNonInstanced()) {
-                modelInstanceCounts_[modelData]++;
+    // まとめて描く物の判定は GPU が行うので、ここでは個別に描く物だけを調べる
+    {
+        PROFILE_SCOPE("Render.Culling");
+        RenderCulling::UpdateVisibility<QueryDetail::With<>, kExcluded>(GetScene(), repo, [this]<typename Renderer>(const Renderer& _renderer) {
+            if constexpr (std::is_same_v<Renderer, ModelMeshRenderer>) {
+                return ShouldInstance(_renderer);
+            } else {
+                return _renderer.IsInstancing();
             }
-        }
+        });
     }
 
     // レンダラー登録
-    for (auto& entityID : entities_) {
-        DispatchRenderer(entityID);
+    {
+        PROFILE_SCOPE("Render.Dispatch");
+        DispatchRenderers();
     }
+    for (ModelMeshData* model : countedModels_) {
+        model->rendererCount = 0;
+    }
+    countedModels_.clear();
 
     // レンダリングスキップ判定
     if (ShouldSkipRender()) {
         return;
     }
 
-    // RaytracingSceneの更新
+    ID3D12GraphicsCommandList6* commandList = dxCommand_->GetCommandList().Get();
+    // 変わった物の転送と、カリング・LOD・描画の引数作り
+    {
+        PROFILE_SCOPE("Render.Instances");
+        PROFILE_GPU_SCOPE(commandList, "GpuNs.Culling");
+        const Frustum frustum(CameraManager::GetInstance()->GetTransform(GetScene()));
+        instancedMeshManager_.RecordCulling(commandList, frustum, RenderCulling::isEnabled, GetScene()->GetRaytracingSceneRef());
+    }
+    // RaytracingSceneの更新。影の形は LOD に合わせるので、カリングの後に行う
     ///! TODO: シーン側で更新するべき
     // だけど、メッシュのTransformをここで更新しているので、暫定対応としておく
-    GetScene()->UpdateRaytracingScene();
-    // インスタンシング描画のバッファ更新
-    instancedMeshManager_.UpdateBuffers(GetScene());
+    {
+        PROFILE_SCOPE("Render.Raytracing");
+        PROFILE_GPU_SCOPE(commandList, "GpuNs.Raytracing");
+        GetScene()->UpdateRaytracingScene(&instancedMeshManager_);
+    }
 
     // レンダリング実行
+    PROFILE_SCOPE("Render.Record");
+    PROFILE_GPU_SCOPE(commandList, "GpuNs.Draw");
     Rendering();
 }
 
-/// <summary>
-/// エンティティが持つ各レンダラーを、インスタンシング描画パスと個別描画パス(カリング×ブレンドモード別バケット)
-/// のどちらかへ振り分ける
-/// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void TexturedMeshRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto entityTransform = GetComponent<Transform>(_entity);
-
-    if (entityTransform) {
-        entityTransform->UpdateMatrix();
-    }
-
-    //==============================
-    // ModelMeshRenderer の振り分け
-    //==============================
-    auto& modelMeshRenderers = GetComponents<ModelMeshRenderer>(_entity);
-    if (!modelMeshRenderers.empty()) {
-
-        for (auto& renderer : modelMeshRenderers) {
-            if (renderer.GetMeshGroup()->empty() || !renderer.IsRender()) {
-                continue;
-            }
-
-            ModelMeshData* modelData = renderer.GetModelData();
-            auto countItr = modelData ? modelInstanceCounts_.find(modelData) : modelInstanceCounts_.end();
-            // 同一モデルを使うエンティティがkAutoInstanceThreshold体以上いる場合のみインスタンシングする。
-            // 少数しかいないモデルまでインスタンシング用バッファを確保すると、
-            // 1回のDrawIndexedInstancedで済ませられる効果よりバッファ管理コストの方が大きくなるため
-            bool shouldInstance = modelData
-                && !renderer.IsForceNonInstanced()
-                && countItr != modelInstanceCounts_.end()
-                && countItr->second >= kAutoInstanceThreshold;
-
-            if (shouldInstance) {
-                // インスタンシング描画パス
-                if (!renderer.GetInstanceHandle().IsValid()) {
-                    renderer.SetInstanceHandle(
-                        instancedMeshManager_.AddInstance(modelData, _entity));
-                }
-
-                // Material / Texture / BlendMode / Culling 同期
-                // インスタンスは複数エンティティで実体を共有するGPUバッファ上のエントリなので、
-                // 描画のたびにこのエンティティ固有のマテリアル・テクスチャ設定を都度書き戻して同期する
-                InstanceEntry& entry = instancedMeshManager_.GetInstance(renderer.GetInstanceHandle());
-                entry.blendMode  = renderer.GetCurrentBlend();
-                entry.isCulling  = renderer.IsCulling();
-                uint32_t submeshCount = static_cast<uint32_t>(renderer.GetMeshGroup()->size());
-                for (uint32_t i = 0; i < submeshCount; ++i) {
-                    ComponentHandle matHandle = renderer.GetMaterialHandle(i);
-                    Material* material = GetComponent<Material>(matHandle);
-                    if (material && i < entry.materials.size()) {
-                        material->UpdateUvMatrix();
-                        entry.materials[i] = *material;
-
-                        // customTexture の同期
-                        if (i < entry.customTextureHandles.size()) {
-                            if (material->hasCustomTexture()) {
-                                entry.customTextureHandles[i] = material->GetCustomTexture()->srv_.GetGpuHandle();
-                            } else {
-                                entry.customTextureHandles[i] = D3D12_GPU_DESCRIPTOR_HANDLE{0};
-                            }
-                        }
-                    }
-                    if (i < entry.textureIndices.size()) {
-                        entry.textureIndices[i] = renderer.GetTextureIndex(i);
-                    }
-                }
-            } else {
-                // 閾値未満に戻った場合：インスタンスを解除
-                // (同一モデルのエンティティが減った、または個別描画が強制された場合、
-                //  インスタンシング用バッファに残っていた分を解放し、通常の個別描画パスへ戻す)
-                if (renderer.GetInstanceHandle().IsValid()) {
-                    instancedMeshManager_.RemoveInstance(renderer.GetInstanceHandle());
-                    renderer.SetInstanceHandle(InstanceHandle{});
-                }
-
-                // 個別描画パス
-                for (int32_t i = 0; i < static_cast<int32_t>(renderer.GetMeshGroup()->size()); ++i) {
-                    auto& transform = renderer.GetTransformBuff(i);
-                    if (transform->parent == nullptr) {
-                        transform->parent = entityTransform;
-                    }
-                    transform->UpdateMatrix();
-                    transform.ConvertToBuffer();
-                }
-
-                BlendMode blendMode = renderer.GetCurrentBlend();
-                int32_t blendIndex  = static_cast<int32_t>(blendMode);
-                int32_t isCulling   = renderer.IsCulling() ? 1 : 0;
-                activeModelMeshRenderer_[isCulling][blendIndex].push_back(&renderer);
-            }
-        }
-    }
-
-    //==============================
-    // Primitive の振り分け
-    //==============================
-    auto dispatchPrimitive = [this, _entity, entityTransform](auto& renderers) {
-        for (auto& renderer : renderers) {
-            if (!renderer.IsRender()) {
-                continue;
-            }
-
-            // インスタンシング描画判定
-            if (renderer.IsInstancing()) {
-                if (!renderer.GetInstanceHandle().IsValid()) {
-                    // テンプレートメッシュを取得し、インスタンスを追加
-                    auto templateMesh = instancedMeshManager_.GetOrCreatePrimitiveTemplate(
-                        typeid(renderer).name(),
-                        [&renderer](TextureColorMesh* _mesh) {
-                            renderer.CreateMesh(_mesh);
-                        });
-                    renderer.SetInstanceHandle(
-                        instancedMeshManager_.AddInstance(templateMesh, _entity));
-                }
-
-                // Material / Texture / LocalTransform / BlendMode / Culling 同期
-                InstanceEntry& entry = instancedMeshManager_.GetInstance(renderer.GetInstanceHandle());
-                entry.blendMode  = renderer.GetCurrentBlend();
-                entry.isCulling  = renderer.IsCulling();
-                if (!entry.materials.empty()) {
-                    Material* material = GetComponent<Material>(_entity, renderer.GetMaterialIndex());
-                    if (material) {
-                        material->UpdateUvMatrix();
-                        entry.materials[0] = *material;
-
-                        // customTexture の同期
-                        if (!entry.customTextureHandles.empty()) {
-                            if (material->hasCustomTexture()) {
-                                entry.customTextureHandles[0] = material->GetCustomTexture()->srv_.GetGpuHandle();
-                            } else {
-                                entry.customTextureHandles[0] = D3D12_GPU_DESCRIPTOR_HANDLE{0};
-                            }
-                        }
-                    }
-                }
-                if (!entry.textureIndices.empty()) {
-                    entry.textureIndices[0] = renderer.GetTextureIndex();
-                }
-                // ローカル Transform 同期（レンダラーの transformBuff_ を使用）
-                if (!entry.localTransforms.empty()) {
-                    entry.localTransforms[0] = renderer.GetTransformBuff().openData_;
-                }
-                continue;
-            }
-
-            // 個別描画パス
-            auto& transform = renderer.GetTransformBuff();
-            if (transform->parent == nullptr) {
-                transform->parent = entityTransform;
-            }
-            transform->UpdateMatrix();
-            transform.ConvertToBuffer();
-
-            BlendMode blendMode = renderer.GetCurrentBlend();
-            int32_t blendIndex  = static_cast<int32_t>(blendMode);
-            int32_t isCulling   = renderer.IsCulling() ? 1 : 0;
-            activePrimitiveMeshRenderer_[isCulling][blendIndex].push_back(&renderer);
-
-            // lighting有効なマテリアルのみ、RaytracingSceneへ登録する
-            Material* meshMaterial = GetComponent<Material>(_entity, renderer.GetMaterialIndex());
-            if (!meshMaterial || !meshMaterial->enableLighting_) {
-                continue;
-            }
-        }
+template <typename Renderer, typename SourceOf, typename Dispatch>
+void TexturedMeshRenderSystem::SyncRenderers(SourceOf&& _sourceOf, Dispatch&& _dispatch) {
+    struct Rest {
+        EntityId id;
+        Renderer* renderer;
+        const Matrix4x4* world;
     };
+    std::vector<Rest> rest;
+    std::mutex mutex;
 
-    dispatchPrimitive(GetComponents<PlaneRenderer>(_entity));
-    dispatchPrimitive(GetComponents<RingRenderer>(_entity));
-    dispatchPrimitive(GetComponents<BoxRenderer>(_entity));
-    dispatchPrimitive(GetComponents<SphereRenderer>(_entity));
-    dispatchPrimitive(GetComponents<CylinderRenderer>(_entity));
+    // 1体が数十 ns なので、少ないうちは分けない
+    constexpr uint32_t kMinParallelRows = 512;
+    ComponentRepository& repo           = *GetComponentRepository();
+    auto sync                           = [&](EntityId _id, Renderer& _renderer, const Matrix4x4* _world) {
+        InstancedMeshManager::Source source;
+        source.owner = GetEntityRef(_id);
+        source.world = _world;
+        if (_sourceOf(_renderer, source) && instancedMeshManager_.SyncUnchanged(_renderer.GetInstanceHandle(), source, [&](uint32_t _part) { return PartSourceOf(source.owner, _renderer, _part); })) {
+            return;
+        }
+        std::lock_guard lock(mutex);
+        rest.push_back({_id, &_renderer, _world});
+    };
+    QueryDetail::ParallelForEachRowFiltered<QueryDetail::With<>, kExcluded, Renderer, Matrix>(repo, kMinParallelRows, [&](EntityId _id, Renderer& _renderer, Matrix& _matrix) { sync(_id, _renderer, &_matrix.value); });
+    QueryDetail::ForEachRowFiltered<QueryDetail::With<>, QueryDetail::Without<OverlayTag, NoRaytracingTag, Matrix>, Renderer>(repo, [&](EntityId _id, Renderer& _renderer) { sync(_id, _renderer, nullptr); });
+
+    // スレッドの進み方で並びが変わらないように揃える(半透明は描く順で絵が変わる)
+    std::sort(rest.begin(), rest.end(), [](const Rest& _a, const Rest& _b) { return _a.id < _b.id; });
+    for (const Rest& row : rest) {
+        InstancedMeshManager::Source source;
+        source.owner = GetEntityRef(row.id);
+        source.world = row.world;
+        if (_sourceOf(*row.renderer, source) || (source.model = SharedModelOf(*row.renderer)) != nullptr) {
+            row.renderer->SetInstanceHandle(instancedMeshManager_.SyncChanged(row.renderer->GetInstanceHandle(), source, [&](uint32_t _part) { return PartSourceOf(source.owner, *row.renderer, _part); }));
+            continue;
+        }
+        // 個別に描く。まとめて描いていた頃の番号は、このフレームに写されないので RemoveUnsynced が外す
+        row.renderer->SetInstanceHandle(InstanceHandle{});
+        if (row.renderer->IsRender() && (!row.world || row.renderer->IsVisible())) {
+            _dispatch(*row.renderer, row.world);
+        }
+    }
+}
+
+/// <summary>まとめて描くプリミティブの、型ごとに共有する形。個別に描くものなら nullptr</summary>
+template <typename Renderer>
+ModelMeshData* TexturedMeshRenderSystem::SharedModelOf(Renderer& _renderer) {
+    if constexpr (std::is_same_v<Renderer, ModelMeshRenderer>) {
+        return nullptr;
+    } else {
+        return _renderer.IsInstancing() ? instancedMeshManager_.GetOrCreatePrimitiveTemplate(typeid(_renderer).name(), [&_renderer](TextureColorMesh* _mesh) { _renderer.CreateMesh(_mesh); }) : nullptr;
+    }
+}
+
+InstancedMeshManager::PartSource TexturedMeshRenderSystem::PartSourceOf(EntityRef, const ModelMeshRenderer& _renderer, uint32_t _part) {
+    InstancedMeshManager::PartSource part;
+    if (static_cast<int32_t>(_part) < _renderer.GetMeshGroupSize()) {
+        part.material     = _renderer.FindMaterial(GetScene(), static_cast<int32_t>(_part)); // メッシュごとの子 Entity の Material
+        part.textureIndex = _renderer.GetTextureIndex(static_cast<int32_t>(_part));
+    }
+    return part;
+}
+
+InstancedMeshManager::PartSource TexturedMeshRenderSystem::PartSourceOf(EntityRef _owner, const PrimitiveMeshRendererBase& _renderer, uint32_t) {
+    return {GetComponent<Material>(_owner), _renderer.GetTextureIndex(), &_renderer.GetTransformBuff().openData_};
+}
+
+/// <summary>
+/// レンダラー(ModelMeshRenderer / プリミティブ各種)を持つ全 Entity を、
+/// まとめて描く経路と個別に描く経路(カリング×ブレンドモード別バケット)のどちらかへ振り分ける
+/// </summary>
+void TexturedMeshRenderSystem::DispatchRenderers() {
+    SyncRenderers<ModelMeshRenderer>(
+        [this](const ModelMeshRenderer& _renderer, InstancedMeshManager::Source& _source) {
+            if (_renderer.GetMeshGroupSize() == 0 || !ShouldInstance(_renderer)) {
+                return false;
+            }
+            _source.model     = _renderer.GetModelData();
+            _source.blendMode = _renderer.GetCurrentBlend();
+            _source.isCulling = _renderer.IsCulling();
+            _source.isEnabled = _renderer.IsRender();
+            return true;
+        },
+        [this](ModelMeshRenderer& _renderer, const Matrix4x4* _world) {
+            if (_renderer.GetMeshGroupSize() == 0) {
+                return;
+            }
+            for (int32_t i = 0; i < _renderer.GetMeshGroupSize(); ++i) {
+                auto& transform = _renderer.GetTransformBuff(i);
+                transform->UpdateMatrix(_world);
+                transform.ConvertToBuffer();
+            }
+            activeModelMeshRenderer_[_renderer.IsCulling() ? 1 : 0][static_cast<int32_t>(_renderer.GetCurrentBlend())].push_back(&_renderer);
+        });
+
+    auto syncPrimitive = [this]<typename Renderer>() {
+        SyncRenderers<Renderer>(
+            [](const Renderer& _renderer, InstancedMeshManager::Source& _source) {
+                _source.model     = _renderer.GetInstanceHandle().group; // 初めてなら無い。SharedModelOf が作る
+                _source.blendMode = _renderer.GetCurrentBlend();
+                _source.isCulling = _renderer.IsCulling();
+                _source.isEnabled = _renderer.IsRender();
+                return _renderer.IsInstancing() && _source.model != nullptr;
+            },
+            [this](Renderer& _renderer, const Matrix4x4* _world) {
+                auto& transform = _renderer.GetTransformBuff();
+                transform->UpdateMatrix(_world);
+                transform.ConvertToBuffer();
+                activePrimitiveMeshRenderer_[_renderer.IsCulling() ? 1 : 0][static_cast<int32_t>(_renderer.GetCurrentBlend())].push_back(&_renderer);
+            });
+    };
+    syncPrimitive.template operator()<PlaneRenderer>();
+    syncPrimitive.template operator()<RingRenderer>();
+    syncPrimitive.template operator()<BoxRenderer>();
+    syncPrimitive.template operator()<SphereRenderer>();
+    syncPrimitive.template operator()<CylinderRenderer>();
+
+    instancedMeshManager_.RemoveUnsynced();
+}
+
+bool TexturedMeshRenderSystem::ShouldInstance(const ModelMeshRenderer& _renderer) const {
+    // 少数しかいないモデルは、まとめても描画の回数があまり減らない
+    return _renderer.GetModelData() && !_renderer.IsForceNonInstanced() && _renderer.GetModelData()->rendererCount >= kAutoInstanceThreshold;
 }
 
 /// <summary>
@@ -368,20 +324,16 @@ void TexturedMeshRenderSystem::RenderingBy(BlendMode _blendMode, bool _isCulling
         }
 
         // 環境テクスチャ
-        EntityHandle skyboxEntity = GetUniqueEntity("Skybox");
-        if (skyboxEntity.IsValid()) {
-            SkyboxRenderer* skybox = GetComponent<SkyboxRenderer>(skyboxEntity);
-            commandList->SetGraphicsRootDescriptorTable(
-                environmentTextureBufferIndex_,
-                AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(skybox->GetTextureIndex()).srv.GetGpuHandle());
-        }
+        commandList->SetGraphicsRootDescriptorTable(environmentTextureBufferIndex_, GetEnvironmentTexture(GetScene()));
 
         // インスタンシング描画
+        // テクスチャは描画ごとに番号で引くので、ヒープの先頭を渡す
+        commandList->SetGraphicsRootDescriptorTable(textureBufferIndex_, ppHeaps[0]->GetGPUDescriptorHandleForHeapStart());
         instancedMeshManager_.Render(
-            commandList,
+            commandList.Get(),
+            *instancedPsoByBlendMode_[cullingIndex][blendIndex],
             instancedTransformBufferIndex_,
             instancedMaterialBufferIndex_,
-            textureBufferIndex_,
             instancedOffsetBufferIndex_,
             _blendMode,
             _isCulling);
@@ -657,42 +609,33 @@ void TexturedMeshRenderSystem::CreatePSO() {
 /// ライトの情報を更新してバインドする
 /// </summary>
 void TexturedMeshRenderSystem::LightUpdate() {
-    auto* directionalLight = GetComponentArray<DirectionalLight>();
-    auto* pointLight       = GetComponentArray<PointLight>();
-    auto* spotLight        = GetComponentArray<SpotLight>();
 
     auto* lightManager = LightManager::GetInstance();
 
     lightManager->ClearLights();
 
-    if (directionalLight) {
-        for (auto& lightVec : directionalLight->GetSlots()) {
-            for (auto& light : lightVec.components) {
-                if (light.isActive) {
-                    lightManager->PushDirectionalLight(light);
-                }
+    {
+        ForEachComponent<DirectionalLight>([&](const EntityHandle&, DirectionalLight& light) {
+            if (light.isActive) {
+                lightManager->PushDirectionalLight(light);
             }
-        }
+        });
     }
 
-    if (pointLight) {
-        for (auto& lightVec : pointLight->GetSlots()) {
-            for (auto& light : lightVec.components) {
-                if (light.isActive) {
-                    lightManager->PushPointLight(light);
-                }
+    {
+        ForEachComponent<PointLight>([&](const EntityHandle&, PointLight& light) {
+            if (light.isActive) {
+                lightManager->PushPointLight(light);
             }
-        }
+        });
     }
 
-    if (spotLight) {
-        for (auto& lightVec : spotLight->GetSlots()) {
-            for (auto& light : lightVec.components) {
-                if (light.isActive) {
-                    lightManager->PushSpotLight(light);
-                }
+    {
+        ForEachComponent<SpotLight>([&](const EntityHandle&, SpotLight& light) {
+            if (light.isActive) {
+                lightManager->PushSpotLight(light);
             }
-        }
+        });
     }
 
     LightManager::GetInstance()->Update();
@@ -732,14 +675,7 @@ void TexturedMeshRenderSystem::StartRender() {
     }
 
     /// 環境テクスチャ
-    EntityHandle skyboxEntity = GetUniqueEntity("Skybox");
-    if (!skyboxEntity.IsValid()) {
-        return;
-    }
-    SkyboxRenderer* skybox = GetComponent<SkyboxRenderer>(skyboxEntity);
-    commandList->SetGraphicsRootDescriptorTable(
-        environmentTextureBufferIndex_,
-        AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(skybox->GetTextureIndex()).srv.GetGpuHandle());
+    commandList->SetGraphicsRootDescriptorTable(environmentTextureBufferIndex_, GetEnvironmentTexture(GetScene()));
 }
 
 /// <summary>
@@ -748,7 +684,7 @@ void TexturedMeshRenderSystem::StartRender() {
 void TexturedMeshRenderSystem::RenderingMesh(
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
     const TextureColorMesh& _mesh,
-    IConstantBuffer<Transform>& _transformBuff,
+    IConstantBuffer<EmbeddedTransform>& _transformBuff,
     IConstantBuffer<Material>& _materialBuff,
     D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const {
     // ============================= テクスチャの設定 ============================= //
@@ -762,7 +698,7 @@ void TexturedMeshRenderSystem::RenderingMesh(
     _commandList->IASetIndexBuffer(&_mesh.GetIBView());
 
     // ============================= Transformのセット ============================= //
-    _transformBuff->UpdateMatrix();
+    // worldMat は DispatchRenderers で親の行列込みで確定済み(ここで作り直すと親が落ちる)
     _transformBuff.ConvertToBuffer();
     _transformBuff.SetForRootParameter(_commandList, transformBufferIndex_);
 
@@ -781,7 +717,7 @@ void TexturedMeshRenderSystem::RenderingMesh(
 void TexturedMeshRenderSystem::RenderingMesh(
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
     const TextureColorMesh& _mesh,
-    IConstantBuffer<Transform>& _transformBuff,
+    IConstantBuffer<EmbeddedTransform>& _transformBuff,
     SimpleConstantBuffer<Material>& _materialBuff,
     D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const {
     // ============================= テクスチャの設定 ============================= //
@@ -795,7 +731,7 @@ void TexturedMeshRenderSystem::RenderingMesh(
     _commandList->IASetIndexBuffer(&_mesh.GetIBView());
 
     // ============================= Transformのセット ============================= //
-    _transformBuff->UpdateMatrix();
+    // worldMat は DispatchRenderers で親の行列込みで確定済み(ここで作り直すと親が落ちる)
     _transformBuff.ConvertToBuffer();
     _transformBuff.SetForRootParameter(_commandList, transformBufferIndex_);
 
@@ -815,12 +751,12 @@ void TexturedMeshRenderSystem::RenderModelMesh(Microsoft::WRL::ComPtr<ID3D12Grap
     uint32_t index = 0;
 
     auto& meshGroup = _renderer->GetMeshGroup();
-    for (auto& mesh : *meshGroup) {
+    for (size_t meshIndex = 0; meshIndex < meshGroup->size(); ++meshIndex) {
+        const TextureColorMesh& mesh = _renderer->GetLodMesh(meshIndex);
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle       = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex(index)).srv.GetGpuHandle();
-        const IConstantBuffer<Transform>& meshTransform = _renderer->GetTransformBuff(index);
+        const IConstantBuffer<EmbeddedTransform>& meshTransform = _renderer->GetTransformBuff(index);
         auto& materialBuff                              = _renderer->GetMaterialBuff(index);
         Material* material                              = nullptr;
-        ComponentHandle materialHandle                  = _renderer->GetMaterialHandle(index);
 
         // ============================= Viewのセット ============================= //
         _commandList->IASetVertexBuffers(0, 1, &mesh.GetVBView());
@@ -831,7 +767,7 @@ void TexturedMeshRenderSystem::RenderModelMesh(Microsoft::WRL::ComPtr<ID3D12Grap
         meshTransform.SetForRootParameter(_commandList, transformBufferIndex_);
 
         // ============================= Materialのセット ============================= //
-        material = GetComponent<Material>(materialHandle);
+        material = _renderer->FindMaterial(GetScene(), static_cast<int32_t>(index)); // メッシュごとの子 Entity の Material
         if (material) {
             material->UpdateUvMatrix();
             materialBuff.ConvertToBuffer(*material);
@@ -870,7 +806,7 @@ void TexturedMeshRenderSystem::RenderPrimitiveMesh(
         int32_t materialIndex = _renderer->GetMaterialIndex();
         // ============================= Materialのセット ============================= //
         if (materialIndex >= 0) {
-            material = GetComponent<Material>(_renderer->GetHostEntityHandle(), static_cast<uint32_t>(materialIndex));
+            material = GetComponent<Material>(_renderer->GetHostEntityHandle()); // プリミティブはメッシュ1つなので、Entity 自身の Material を使う(旧 materialIndex は同型複数の添字で、1 Entity 1個になって不要)
             if (material) {
                 material->UpdateUvMatrix();
                 materialBuff.ConvertToBuffer(*material);
@@ -947,9 +883,10 @@ void TexturedMeshRenderSystem::CreateInstancedPSO() {
 #pragma region "RootParameter"
     D3D12_ROOT_PARAMETER rootParameter[11]{};
 
-    // [0] Transform StructuredBuffer (DescriptorTable, SRV t6)
-    rootParameter[0].ParameterType    = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    rootParameter[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    // [0] 描く物の列 (SRV t6)
+    rootParameter[0].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    rootParameter[0].ShaderVisibility          = D3D12_SHADER_VISIBILITY_VERTEX;
+    rootParameter[0].Descriptor.ShaderRegister = 6;
     instancedTransformBufferIndex_    = static_cast<int32_t>(shaderInfo.pushBackRootParameter(rootParameter[0]));
 
     // [1] Camera/ViewProjection (CBV b2)
@@ -960,9 +897,10 @@ void TexturedMeshRenderSystem::CreateInstancedPSO() {
     rootParameter[1].Descriptor.ShaderRegister = 2;
     [[maybe_unused]] int32_t instCameraIdx     = static_cast<int32_t>(shaderInfo.pushBackRootParameter(rootParameter[1]));
 
-    // [2] Material StructuredBuffer (DescriptorTable, SRV t7)
-    rootParameter[2].ParameterType    = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    rootParameter[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    // [2] Material StructuredBuffer (SRV t7)
+    rootParameter[2].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    rootParameter[2].ShaderVisibility          = D3D12_SHADER_VISIBILITY_PIXEL;
+    rootParameter[2].Descriptor.ShaderRegister = 7;
     instancedMaterialBufferIndex_     = static_cast<int32_t>(shaderInfo.pushBackRootParameter(rootParameter[2]));
 
     // [3] DirectionalLight (DescriptorTable)
@@ -1003,37 +941,20 @@ void TexturedMeshRenderSystem::CreateInstancedPSO() {
     rootParameter[9].Descriptor.RegisterSpace  = 0;
     [[maybe_unused]] int32_t instRaytracingIdx = static_cast<int32_t>(shaderInfo.pushBackRootParameter(rootParameter[9]));
 
-    // [10] InstanceOffset (Root Constants, b6) - テクスチャバッチ描画時のオフセット
-    // 同じStructuredBuffer(全インスタンス分)をまとめて確保しているため、SV_InstanceIDだけでは
-    // 「今回のDrawIndexedInstancedが何番目のインスタンスから描画しているか」が分からない。
-    // このオフセットをSV_InstanceIDに加算することで、バッチ(ブレンドモード/カリング/テクスチャ単位)ごとに
-    // バッファ内の正しい開始位置を参照できるようにする
+    // [10] 描く物の列の開始位置と、テクスチャの番号 (Root Constants, b6)。ExecuteIndirect が描画ごとに書き換える
     rootParameter[10].ParameterType            = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    rootParameter[10].ShaderVisibility         = D3D12_SHADER_VISIBILITY_VERTEX;
+    rootParameter[10].ShaderVisibility         = D3D12_SHADER_VISIBILITY_ALL;
     rootParameter[10].Constants.ShaderRegister = 6; // b6
     rootParameter[10].Constants.RegisterSpace  = 0;
-    rootParameter[10].Constants.Num32BitValues = 1;
+    rootParameter[10].Constants.Num32BitValues = 2;
     instancedOffsetBufferIndex_                = static_cast<int32_t>(shaderInfo.pushBackRootParameter(rootParameter[10]));
 
     // DescriptorRange 定義
-    // Transform StructuredBuffer (t6)
-    D3D12_DESCRIPTOR_RANGE instanceTransformRange[1]            = {};
-    instanceTransformRange[0].BaseShaderRegister                = 6;
-    instanceTransformRange[0].NumDescriptors                    = 1;
-    instanceTransformRange[0].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    instanceTransformRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-    // Material StructuredBuffer (t7)
-    D3D12_DESCRIPTOR_RANGE instanceMaterialRange[1]            = {};
-    instanceMaterialRange[0].BaseShaderRegister                = 7;
-    instanceMaterialRange[0].NumDescriptors                    = 1;
-    instanceMaterialRange[0].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    instanceMaterialRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-    // Texture (t0)
+    // Texture (t0, space1)。ヒープ全体を1つの配列として見せる
     D3D12_DESCRIPTOR_RANGE textureRange[1]            = {};
     textureRange[0].BaseShaderRegister                = 0;
-    textureRange[0].NumDescriptors                    = 1;
+    textureRange[0].RegisterSpace                     = 1;
+    textureRange[0].NumDescriptors                    = UINT_MAX;
     textureRange[0].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     textureRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
@@ -1064,8 +985,6 @@ void TexturedMeshRenderSystem::CreateInstancedPSO() {
     spotLightRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
     // DescriptorRange をルートパラメータに紐付け
-    shaderInfo.SetDescriptorRange2Parameter(instanceTransformRange, 1, instancedTransformBufferIndex_);
-    shaderInfo.SetDescriptorRange2Parameter(instanceMaterialRange, 1, instancedMaterialBufferIndex_);
     shaderInfo.SetDescriptorRange2Parameter(textureRange, 1, textureBufferIndex_);
     shaderInfo.SetDescriptorRange2Parameter(environmentTextureRange, 1, environmentTextureBufferIndex_);
     shaderInfo.SetDescriptorRange2Parameter(directionalLightRange, 1, directionalLightBufferIndex_);

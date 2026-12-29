@@ -14,7 +14,7 @@
 #include "myFileSystem/MyFileSystem.h"
 
 /// externals
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 #include "myGui/MyGui.h"
 #endif // _DEBUG
 
@@ -97,14 +97,14 @@ void SkyboxRenderer::Initialize(Scene* _scene, const EntityHandle& _hostEntity) 
         textureIndex_ = AssetSystem::GetInstance()->GetManager<TextureAsset>()->LoadAsset(filePath_);
     }
 
-    transformBuff_->Initialize(_scene, _hostEntity);
+    transformBuff_->UpdateMatrix();
     // Transform/Material用の定数バッファのGPUリソースを確保する
     transformBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
     materialBuff_.CreateBuffer(Engine::GetInstance()->GetDxDevice()->device_);
 }
 
 void SkyboxRenderer::Edit(Scene* /*_scene*/, const EntityHandle& /* _entity*/, [[maybe_unused]] const std::string& _parentLabel) {
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 
     ImGui::Text("FilePath : %s", filePath_.c_str());
     std::string label = "Load##" + _parentLabel;

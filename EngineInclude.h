@@ -52,33 +52,18 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #include "system/initialize/RegisterWindowResizeEvent.h"
 #include "system/initialize/ResolveEntityReferences.h"
 
-#include "system/transition/EffectAutoDestroySystem.h"
 
 #include "system/movement/MoveSystemByRigidBody.h"
-#include "system/movement/SubSceneUpdate.h"
 
 #include "system/collision/CollisionCheckSystem.h"
 #include "system/collision/CollisionPushBackSystem.h"
-#include "system/collision/CollisionTriggeredSceneTransition.h"
 
-#include "system/effect/CameraActionSystem.h"
-#include "system/effect/DissolveAnimationSystem.h"
-#include "system/effect/EntitySpawnerWorkSystem.h"
 #include "system/effect/GpuParticleEmitterWorkSystem.h"
 #include "system/effect/LightTransformSyncSystem.h"
-#include "system/effect/MaterialAnimationWorkSystem.h"
-#include "system/effect/MaterialEffect.h"
 #include "system/effect/ParticleSystemWorkSystem.h"
-#include "system/effect/PrimitiveNodeAnimationWorkSystem.h"
-#include "system/effect/ScaleDeformSystem.h"
 #include "system/effect/SkinningAnimationSystem.h"
-#include "system/effect/SpriteAnimationSystem.h"
-#include "system/effect/TransformAnimationWorkSystem.h"
-#include "system/effect/TransformRateAnimationWorkSystem.h"
 
-#include "system/render/BackGroundSpriteRenderSystem.h"
 #include "system/render/ColliderRenderingSystem.h"
-#include "system/render/EmitterShapeRenderingSystem.h"
 #include "system/render/GpuParticleRenderSystem.h"
 #include "system/render/LightDebugRenderingSystem.h"
 #include "system/render/LineRenderSystem.h"
@@ -88,56 +73,36 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #include "system/render/SkinningMeshRenderSystem.h"
 #include "system/render/SkyboxRender.h"
 #include "system/render/SpriteRenderSystem.h"
-#include "system/render/TextBoundsRenderSystem.h"
 #include "system/render/TexturedMeshRenderSystem.h"
 #include "system/render/VelocityRenderingSystem.h"
 
 #include "system/text/TextRenderSystem.h"
 #include "system/text/TextLayoutSystem.h"
-#include "system/text/TextStreamSystem.h"
 
-#include "system/postRender/DissolveEffect.h"
-#include "system/postRender/DistortionEffect.h"
-#include "system/postRender/GradationEffect.h"
-#include "system/postRender/GrayscaleEffect.h"
-#include "system/postRender/OutlineRenderSystem.h"
-#include "system/postRender/RadialBlurEffect.h"
-#include "system/postRender/RandomEffect.h"
-#include "system/postRender/SmoothingEffect.h"
-#include "system/postRender/SpeedlineEffect.h"
-#include "system/postRender/SubSceneRender.h"
-#include "system/postRender/VignetteEffect.h"
 #endif // ENGINE_SYSTEMS
 
 #ifdef ENGINE_COMPONENTS
-#include "component/ComponentArray.h"
+#include "component/ComponentReflection.h"
 #include "component/ComponentRegistry.h"
 #include "component/ComponentRepository.h"
 #include "component/IComponent.h"
+// Phase 3C: 型ディスクリプタのコード生成(project/engine/tools/ReflectionCodeGen)。
+// RegisterGeneratedComponentDescriptors() の宣言はここから来る。
+#include "component/generated/ComponentDescriptors.generated.h"
 
 #include "audio/Audio.h"
 
 #include "component/EntityReferenceList.h"
-#include "component/scene/SceneChanger.h"
-#include "component/scene/SubScene.h"
 
 #include "component/transform/CameraTransform.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 #include "component/material/light/DirectionalLight.h"
 #include "component/material/light/PointLight.h"
 #include "component/material/light/SpotLight.h"
 #include "component/material/Material.h"
 
-#include "component/animation/DissolveAnimation.h"
-#include "component/animation/MaterialAnimation.h"
-#include "component/animation/ModelNodeAnimation.h"
-#include "component/animation/PrimitiveNodeAnimation.h"
 #include "component/animation/SkinningAnimationComponent.h"
-#include "component/animation/SpriteAnimation.h"
-#include "component/animation/TransformAnimation.h"
-#include "component/animation/TransformRateAnimation.h"
-#include "component/effect/CameraAction.h"
 
 #include "component/collision/collider/AABBCollider.h"
 #include "component/collision/collider/base/Collider.h"
@@ -150,22 +115,10 @@ static const ::std::string kEngineResourceDirectory = "./engine/resource";
 #include "component/collision/CollisionPushBackInfo.h"
 #include "component/physics/Rigidbody.h"
 
-#include "component/effect/MaterialEffectPipeLine.h"
 #include "component/effect/particle/emitter/ParticleSystem.h"
 #include "component/effect/particle/gpuParticle/GpuParticle.h"
-#include "component/effect/post/DissolveEffectParam.h"
-#include "component/effect/post/DistortionEffectParam.h"
-#include "component/effect/post/GradationComponent.h"
-#include "component/effect/post/GrayscaleComponent.h"
-#include "component/effect/post/OutlineComponent.h"
-#include "component/effect/post/RadialBlurParam.h"
-#include "component/effect/post/RandomEffectParam.h"
-#include "component/effect/post/SpeedlineEffectParam.h"
-#include "component/effect/post/VignetteParam.h"
-#include "component/effect/SquashStretchComponent.h"
 
 #include "component/text/TextComponent.h"
-#include "component/text/TextStreamComponent.h"
 
 #include "component/renderer/MeshRenderer.h"
 #include "component/renderer/primitive/base/PrimitiveMeshRendererBase.h"

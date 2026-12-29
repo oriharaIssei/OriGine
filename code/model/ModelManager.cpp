@@ -1,10 +1,15 @@
 #include "ModelManager.h"
 
+/// stl
+#include <filesystem>
+#include <format>
+
 /// engine
 #include "Engine.h"
 // asset
 #include "asset/AssetSystem.h"
 #include "asset/manager/ModelAssetManager.h"
+#include "asset/TextureAsset.h"
 #include "Model.h"
 // dx12Object
 #include "directX12/DxDevice.h"
@@ -21,6 +26,47 @@ namespace {
 /// </summary>
 AssetManager<ModelAsset>* GetModelAssetManager() {
     return AssetSystem::GetInstance()->GetManager<ModelAsset>();
+}
+
+/// <summary>段を切り替える画面上の大きさ(画面の高さに対する直径の割合)。足りない段は半分ずつにする</summary>
+constexpr float kLodSwitchSizes[] = {0.25f, 0.06f, 0.03f};
+/// <summary>板に替える大きさ。720p で直径 14 画素ほど。これより大きいと、方位の切り替わりが目につく</summary>
+constexpr float kImpostorSwitchSize = 0.02f;
+
+/// <summary>
+/// 同じフォルダの「名前_LOD1.拡張子」「名前_LOD2.拡張子」…と「名前_impostor.png」を、あれば読む。
+/// 対応表のファイルを別に持たないのは、置くだけで効き、消せば元に戻るようにするため
+/// </summary>
+void LoadLods(ModelMeshData& _data, const std::string& _assetPath) {
+    // スキニングするモデルは頂点をその場で変形するので、別のメッシュへ替えられない
+    if (!_data.jointWeightData.empty() || _data.submeshes.empty()) {
+        return;
+    }
+    const std::filesystem::path path(_assetPath);
+    const std::string directory = path.parent_path().string();
+    const std::string stem      = path.stem().string();
+    // ponytail: 有無は元のフォルダだけで調べる。クック済みだけを配布する形にするなら、ResolvePath 側でも調べる
+    for (size_t level = 0;; ++level) {
+        const std::string fileName = std::format("{}_LOD{}{}", stem, level + 1, path.extension().string());
+        if (!std::filesystem::exists(std::filesystem::path(directory) / fileName)) {
+            break;
+        }
+        ModelMeshData* lod = ModelManager::GetInstance()->GetModelMeshData(directory, fileName);
+        // メッシュは添字で対応させるので、数が違うと別の部品のマテリアルで描いてしまう
+        if (!lod || lod->submeshes.size() != _data.submeshes.size()) {
+            LOG_ERROR("LOD is ignored because the mesh count differs from the base model. path : {}/{}", directory, fileName);
+            break;
+        }
+        const size_t known = std::size(kLodSwitchSizes);
+        _data.lodSwitchSizes.push_back(level < known ? kLodSwitchSizes[level] : _data.lodSwitchSizes.back() * 0.5f);
+        _data.lods.push_back(lod);
+    }
+    const std::string impostorPath = NormalizeString((std::filesystem::path(directory) / (stem + "_impostor.png")).string());
+    if (_data.bounds.IsKnown() && std::filesystem::exists(impostorPath)) {
+        _data.impostorTexture = AssetSystem::GetInstance()->GetManager<TextureAsset>()->LoadAsset(impostorPath);
+        _data.hasImpostor     = true;
+        _data.lodSwitchSizes.push_back(_data.lodSwitchSizes.empty() ? kImpostorSwitchSize : (std::min)(kImpostorSwitchSize, _data.lodSwitchSizes.back() * 0.5f));
+    }
 }
 } // namespace
 
@@ -66,7 +112,7 @@ std::shared_ptr<Model> ModelManager::Create(
     }
 
     for (auto& [name, data] : meshData->meshGroup) {
-        result->transforms_[&data] = Transform();
+        result->transforms_[&data] = EmbeddedTransform();
         result->transforms_[&data].UpdateMatrix();
     }
 
@@ -99,6 +145,10 @@ ModelMeshData* ModelManager::GetModelMeshData(const std::string& _directoryPath,
     if (index == kInvalidAssetIndex) {
         LOG_TRACE("Load Model \n Path : {}", assetPath);
         index = manager->LoadAsset(assetPath);
+        if (ModelAsset* loaded = manager->GetMutableAsset(index)) {
+            loaded->meshData.PrepareForRendering();
+            LoadLods(loaded->meshData, assetPath);
+        }
     }
 
     ModelAsset* asset = manager->GetMutableAsset(index);

@@ -17,7 +17,7 @@
 // component
 #include "component/transform/CameraTransform.h"
 #include "component/transform/ParticleTransform.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 /// math
 #include "math/Matrix4x4.h"
@@ -27,7 +27,6 @@
 namespace OriGine {
 // 前方宣言
 struct ParticleKeyFrames;
-class EmitterShapeRenderingSystem;
 
 enum class BillBoardType {
     NONE = 0,
@@ -51,16 +50,15 @@ class ParticleSystem
     // System から private メンバへアクセスするための friend 宣言
     friend class ParticleSystemWorkSystem;
     friend class ParticleRenderSystem;
-    friend class EmitterShapeRenderingSystem;
 
 public:
     ParticleSystem();
     ~ParticleSystem();
 
-    void Initialize(Scene* _scene, const EntityHandle& _entity) override;
-    void Finalize() override;
+    void Initialize(Scene* _scene, const EntityHandle& _entity);
+    void Finalize();
 
-    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel) override;
+    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
 
     /// <summary>
     /// 生成される Particle の 最大数を計算する
@@ -176,11 +174,12 @@ public:
 
     BlendMode GetBlendMode() const { return blendMode_; }
 
-    Transform* GetParent() const { return emitter_.GetParent(); }
-    void SetParent(Transform* _parent) { emitter_.SetParent(_parent); }
+    const Matrix4x4* GetParent() const { return emitter_.GetParent(); }
+    void SetParent(const Matrix4x4* _parentWorld) { emitter_.SetParent(_parentWorld); }
+    void ResolveParent(Scene* _scene, const EntityHandle& _owner) { emitter_.ResolveParent(_scene, _owner); }
 
-    const ComponentHandle& GetParentHandle() const { return emitter_.GetParentHandle(); }
-    void SetParentHandle(const ComponentHandle& _handle) { emitter_.SetParentHandle(_handle); }
+    const EntityHandle& GetParentHandle() const { return emitter_.GetParentHandle(); }
+    void SetParentHandle(const EntityHandle& _handle) { emitter_.SetParentHandle(_handle); }
 };
 
 } // namespace OriGine

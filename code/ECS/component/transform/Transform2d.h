@@ -1,5 +1,6 @@
 #pragma once
 #include "component/IComponent.h"
+#include "component/ComponentReflection.h"
 
 /// math
 #include "math/Matrix3x3.h"
@@ -14,6 +15,8 @@ namespace OriGine {
 struct Transform2d
     : public IComponent {
 public:
+    ORIGINE_COMPONENT();
+
     Transform2d() = default;
 
     Transform2d(const Vec2f& _scale, float _rotate, const Vec2f& _translate)
@@ -22,8 +25,8 @@ public:
 
     ~Transform2d() = default;
 
-    void Initialize(Scene* /*_scene*/, const EntityHandle& /*_owner*/) override {}
-    void Finalize() override {}
+    void Initialize(Scene* /*_scene*/, const EntityHandle& /*_owner*/) {}
+    void Finalize() {}
 
     /// <summary>
     /// ローカルの変換行列を更新
@@ -43,7 +46,7 @@ public:
     /// <summary>
     /// エディタ表示
     /// </summary>
-    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel) override;
+    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
 
 public:
     Vec2f scale     = {1.0f, 1.0f};
@@ -53,8 +56,10 @@ public:
     float rotate    = 0.0f; // ラジアン
     Vec2f translate = {0.0f, 0.0f};
 
+    ORIGINE_FIELD(no_save); // 毎フレーム UpdateMatrix() で再計算されるため保存しない
     Matrix3x3 worldMat = MakeMatrix3x3::Identity();
 
+    ORIGINE_FIELD(no_save); // 実行時の生ポインタは永続化できない
     Transform2d* parent = nullptr;
 
 public:
@@ -80,19 +85,10 @@ public:
     };
 };
 
-/// JSON 読み取り
-inline void from_json(const nlohmann::json& _j, Transform2d& _comp) {
-    _j.at("scale").get_to(_comp.scale);
-    _j.at("rotate").get_to(_comp.rotate);
-    _j.at("translate").get_to(_comp.translate);
-}
-
-/// JSON 書き込み
-inline void to_json(nlohmann::json& _j, const Transform2d& _comp) {
-    _j = nlohmann::json{
-        {"scale", _comp.scale},
-        {"rotate", _comp.rotate},
-        {"translate", _comp.translate}};
-}
+// D-1: 保存対象フィールドに Opaque が無いため、表経由でシリアライズする。
+// 手書きの to_json/from_json は D-4 で削除済み(ComponentInfo の toJson_/fromJson_ 経由以外の呼び出しが
+// 無いことを確認済み。docs/todo.html Phase 3 D-4 参照)。
+template <>
+inline constexpr bool kUsesDescriptorSerialization<Transform2d> = true;
 
 } // namespace OriGine

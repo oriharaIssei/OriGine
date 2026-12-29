@@ -25,7 +25,10 @@ struct VertexShaderInput {
 VertexShaderOutput main(VertexShaderInput input,uint instanceID : SV_InstanceID) {
     VertexShaderOutput output;
     //mul は 行列の 積
-    float4x4 vpvMat = mul(mul(gParticleData[instanceID].worldMat,gViewProjection.view),gViewProjection.projection);
+    // カメラからの相対位置にしてから掛ける。遠い場所では、大きな座標どうしの足し引きで mm 単位の桁が落ちて絵が震える
+    float4x4 relativeWorld = gParticleData[instanceID].worldMat;
+    relativeWorld[3].xyz -= gViewProjection.cameraPos;
+    float4x4 vpvMat = mul(mul(relativeWorld, gViewProjection.view), gViewProjection.projection);
     output.pos = mul(input.pos,vpvMat);
     output.texCoord = mul(float4(input.texCoord,0.0f,1.0f),gParticleData[instanceID].uvMat).xy;
     output.normal = normalize(mul(input.normal,(float3x3)gParticleData[instanceID].worldMat));

@@ -92,7 +92,9 @@ void DxDevice::Initialize() {
         //=========================================
         D3D12_MESSAGE_ID denyIds[] = {
             // Windows11 でのDXGIデバッグレイヤーとDx12デバッグレイヤーの相互作用によるエラーメッセージ
-            D3D12_MESSAGE_ID_RESOURCE_BARRIER_MISMATCHING_COMMAND_LIST_TYPE};
+            D3D12_MESSAGE_ID_RESOURCE_BARRIER_MISMATCHING_COMMAND_LIST_TYPE,
+            // 「ExecuteIndirect が頂点バッファを差し替えると、GPU 側の検査は不正確になる」という検査自身の断り。誤用の指摘ではない
+            D3D12_MESSAGE_ID_GPU_BASED_VALIDATION_RESOURCE_STATE_IMPRECISE};
         // 抑制するレベル
         D3D12_MESSAGE_SEVERITY severities[] = {D3D12_MESSAGE_SEVERITY_INFO};
         D3D12_INFO_QUEUE_FILTER filter{};
@@ -102,6 +104,19 @@ void DxDevice::Initialize() {
         filter.DenyList.pSeverityList = severities;
         // 指定したメッセージの表示を抑制する
         infoQueue->PushStorageFilter(&filter);
+
+        // 止まるだけでは、デバッガ無し(テスト)だと何が悪かったか残らないので、ログにも書く
+        Microsoft::WRL::ComPtr<ID3D12InfoQueue1> infoQueue1;
+        if (SUCCEEDED(infoQueue->QueryInterface(IID_PPV_ARGS(&infoQueue1)))) {
+            DWORD cookie = 0;
+            infoQueue1->RegisterMessageCallback(
+                [](D3D12_MESSAGE_CATEGORY, D3D12_MESSAGE_SEVERITY _severity, D3D12_MESSAGE_ID _id, LPCSTR _text, void*) {
+                    if (_severity <= D3D12_MESSAGE_SEVERITY_WARNING) {
+                        LOG_ERROR("D3D12 debug layer [{}] {}", static_cast<int>(_id), _text);
+                    }
+                },
+                D3D12_MESSAGE_CALLBACK_FLAG_NONE, nullptr, &cookie);
+        }
 
         infoQueue->Release(); // 解放
     }

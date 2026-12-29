@@ -45,12 +45,7 @@ struct Vector {
     // デフォルトコンストラクタ
     constexpr Vector() : v{} {} // ゼロ初期化
 
-    // コピーコンストラクタ
-    constexpr Vector(const Vector& other) {
-        for (int i = 0; i < dimension; i++) {
-            v[i] = other.v[i];
-        }
-    }
+    // コピー/ムーブはコンパイラ既定(配列メンバ単位コピー・noexcept)に任せる
 
     // 配列からのコンストラクタ
     constexpr Vector(const valueType* ptr) {
@@ -189,12 +184,6 @@ public:
             if (v[i] <= other.v[i])
                 return false;
         return true;
-    }
-
-    constexpr Vector& operator=(const Vector& other) {
-        for (int i = 0; i < dim; i++)
-            v[i] = other.v[i];
-        return *this;
     }
 
     // 数学系

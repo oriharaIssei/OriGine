@@ -1,63 +1,65 @@
 #pragma once
 
+/// stl
+#include <cstdint>
+#include <deque>
+#include <string>
+
 /// parent
 #include "component/IComponent.h"
 
 /// math
 #include "Vector3.h"
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine {
 
 /// <summary>
-/// Rigidbody コンポーネント
+/// Rigidbody コンポーネント。
+/// 移動の計算は全メンバをほぼ毎フレーム使うので、型を分けずに 1 キャッシュライン(64B)に収めてある。
+/// ローカル時間の名前(std::string)は表に置き、ここには番号だけを持つ
 /// </summary>
-class Rigidbody
+class alignas(64) ORIGINE_API Rigidbody
     : public IComponent {
-    friend void to_json(nlohmann::json& _j, const Rigidbody& _comp);
-    friend void from_json(const nlohmann::json& _j, Rigidbody& _comp);
+    // friend 関数はクラス本体への ORIGINE_API では覆われない(クラスのメンバではないため)ので、
+    // 個別に注釈する。
+    friend ORIGINE_API void to_json(nlohmann::json& _j, const Rigidbody& _comp);
+    friend ORIGINE_API void from_json(const nlohmann::json& _j, Rigidbody& _comp);
 
 public:
     Rigidbody();
-    virtual ~Rigidbody() = default;
+    ~Rigidbody() = default;
 
-    void Initialize(Scene* _scene, const EntityHandle& _entity) override;
+    void Initialize(Scene* _scene, const EntityHandle& _entity);
 
     void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
     void Debug();
 
-    virtual void Finalize();
+    void Finalize();
 
 private:
-    bool isActive_ = true;
+    friend class MoveSystemByRigidBody;
 
-    Vec3f prePos_       = Vec3f(0.0f, 0.0f, 0.0f); // 前フレームの位置
-    Vec3f acceleration_ = Vec3f(0.0f, 0.0f, 0.0f);
-    Vec3f velocity_     = Vec3f(0.0f, 0.0f, 0.0f);
-    Vec3f realVelocity_ = Vec3f(0.0f, 0.0f, 0.0f); // DeltaTimer をかけた実際の速度
+    // Vec3f の直後に float を置き、16B 単位で読めるようにしている
+    Vec3f acceleration_ = Vec3f(0.0f, 0.0f, 0.0f); // 重力を含まない
     float maxXZSpeed_   = 100.0f; // XZ 平面の最大速度
-
-    bool useGravity_    = false;
-    float mass_         = 1.0f;
+    Vec3f velocity_     = Vec3f(0.0f, 0.0f, 0.0f);
     float maxFallSpeed_ = 1000.0f; // 最大落下速度
+    Vec3f realVelocity_ = Vec3f(0.0f, 0.0f, 0.0f); // DeltaTimer をかけた実際の速度(1フレームの移動量)
+    float mass_         = 1.0f;
 
-    float restitution_ = 0.0f; // 反発係数 (0.0f = 非反発, 1.0f = 完全反発)
-
+    float restitution_              = 0.0f; // 反発係数 (0.0f = 非反発, 1.0f = 完全反発)
+    uint32_t localDeltaTimeId_      = 0; // GetLocalDeltaTimeNames() の添字。0 は名前なし
+    bool isActive_                  = true;
+    bool useGravity_                = false;
     bool isUsingLocalDeltaTime_     = false;
-    std::string localDeltaTimeName_ = "";
+    [[maybe_unused]] uint8_t padding_[5]{}; // 64B に揃える(暗黙の詰め物は警告 C4324 になる)
 
 public: // accsessor
     bool IsActive() const { return isActive_; }
     void SetIsActive(const bool _isActive) { isActive_ = _isActive; }
-
-    const Vec3f& GetPrePos() const { return prePos_; }
-    float GetPrePos(int32_t _index) const { return prePos_[_index]; }
-    void SetPrePos(const Vec3f& _prePos) { prePos_ = _prePos; }
-    void SetPrePos(int32_t _index, float _pos) {
-        if (_index < 0 || _index >= 3) {
-            throw std::out_of_range("Index must be between 0 and 2.");
-        }
-        prePos_[_index] = _pos;
-    }
 
     const Vec3f& GetAcceleration() const { return acceleration_; }
     float GetAcceleration(int32_t _index) const { return acceleration_[_index]; }
@@ -107,7 +109,15 @@ public: // accsessor
     void SetRestitution(float _restitution) { restitution_ = _restitution; }
 
     bool IsUsingLocalDeltaTime() const { return isUsingLocalDeltaTime_; }
-    const std::string& GetLocalDeltaTimeName() const { return localDeltaTimeName_; }
+    const std::string& GetLocalDeltaTimeName() const { return GetLocalDeltaTimeNames()[localDeltaTimeId_]; }
+    void SetLocalDeltaTime(bool _isUsing, const std::string& _name);
+
+    /// <summary>
+    /// これまでに使われたローカル時間の名前(先頭は空文字)。種類は数個なので増える一方でよい。
+    /// 要素の参照は名前が増えても無効にならない
+    /// </summary>
+    static const std::deque<std::string>& GetLocalDeltaTimeNames();
 };
+static_assert(sizeof(Rigidbody) == 64);
 
 } // namespace OriGine

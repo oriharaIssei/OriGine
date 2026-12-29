@@ -1,4 +1,5 @@
 #include "SkinningMeshRenderSystem.h"
+#include "SkyboxRender.h"
 
 /// engine
 #include "Engine.h"
@@ -43,31 +44,27 @@ void SkinningMeshRenderSystem::Initialize() {
 }
 
 /// <summary>
-/// エンティティのレンダラーを登録する
+/// SkinningAnimationComponent を持つ全 Entity のレンダラーを登録する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void SkinningMeshRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto& skinningAnimationComponents = GetComponents<SkinningAnimationComponent>(_entity);
-    if (skinningAnimationComponents.empty()) {
-        return;
-    }
-    auto* entityTransform = GetComponent<Transform>(_entity);
+void SkinningMeshRenderSystem::DispatchRenderers() {
+    QueryDetail::ForEachRow<SkinningAnimationComponent>(*GetComponentRepository(), [this](EntityId _id, SkinningAnimationComponent& _skinningAnimation) {
+        const EntityRef entityRef = GetEntityRef(_id);
+        const Matrix* entityMatrix = GetComponent<Matrix>(entityRef);
 
-    for (auto& skinningAnimation : skinningAnimationComponents) {
-        ModelMeshRenderer* renderer = GetComponent<ModelMeshRenderer>(_entity, skinningAnimation.GetBindModeMeshRendererIndex());
+        ModelMeshRenderer* renderer = GetComponent<ModelMeshRenderer>(entityRef);
         if (renderer == nullptr) {
-            continue;
+            return;
         }
         if (!renderer->IsRender()) {
-            continue;
+            return;
         }
 
-        RenderingData data{&skinningAnimation, renderer, entityTransform};
+        RenderingData data{&_skinningAnimation, renderer, entityMatrix};
         // ブレンドモードごとにPSOが切り替わるため、描画時にPSOの張り替え回数を減らせるよう
         // 事前にブレンドモード別のリストへ振り分けておく
         int32_t blendIndex = static_cast<int32_t>(renderer->GetCurrentBlend());
         activeRenderersByBlendMode_[blendIndex].push_back(data);
-    }
+    });
 }
 
 /// <summary>
@@ -103,7 +100,7 @@ void SkinningMeshRenderSystem::RenderingBy(BlendMode _blendMode, bool /*_isCulli
     StartRender();
 
     for (auto& data : renderers) {
-        RenderModelMesh(data._entityTransform, commandList, data._skinningAnimationComponent, data._renderer);
+        RenderModelMesh(data._entityMatrix, commandList, data._skinningAnimationComponent, data._renderer);
     }
 }
 
@@ -331,35 +328,26 @@ void SkinningMeshRenderSystem::CreatePSO() {
 /// ライトの情報を更新してバインドする
 /// </summary>
 void SkinningMeshRenderSystem::LightUpdate() {
-    auto* directionalLight = GetComponentArray<DirectionalLight>();
-    auto* pointLight       = GetComponentArray<PointLight>();
-    auto* spotLight        = GetComponentArray<SpotLight>();
 
     auto* lightManager = LightManager::GetInstance();
 
     lightManager->ClearLights();
 
-    for (auto& lightVec : directionalLight->GetSlots()) {
-        for (auto& light : lightVec.components) {
-            if (light.isActive) {
-                lightManager->PushDirectionalLight(light);
-            }
+    ForEachComponent<DirectionalLight>([&](const EntityHandle&, DirectionalLight& light) {
+        if (light.isActive) {
+            lightManager->PushDirectionalLight(light);
         }
-    }
-    for (auto& lightVec : pointLight->GetSlots()) {
-        for (auto& light : lightVec.components) {
-            if (light.isActive) {
-                lightManager->PushPointLight(light);
-            }
+    });
+    ForEachComponent<PointLight>([&](const EntityHandle&, PointLight& light) {
+        if (light.isActive) {
+            lightManager->PushPointLight(light);
         }
-    }
-    for (auto& lightVec : spotLight->GetSlots()) {
-        for (auto& light : lightVec.components) {
-            if (light.isActive) {
-                lightManager->PushSpotLight(light);
-            }
+    });
+    ForEachComponent<SpotLight>([&](const EntityHandle&, SpotLight& light) {
+        if (light.isActive) {
+            lightManager->PushSpotLight(light);
         }
-    }
+    });
 
     LightManager::GetInstance()->Update();
 }
@@ -385,26 +373,18 @@ void SkinningMeshRenderSystem::StartRender() {
     commandList->SetDescriptorHeaps(1, ppHeaps);
 
     /// 環境テクスチャ
-    EntityHandle skyboxEntityHandle = GetUniqueEntity("Skybox");
-    if (skyboxEntityHandle.IsValid()) {
-        return;
-    }
-
-    SkyboxRenderer* skybox = GetComponent<SkyboxRenderer>(skyboxEntityHandle);
-    commandList->SetGraphicsRootDescriptorTable(
-        environmentTextureBufferIndex_,
-        AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(skybox->GetTextureIndex()).srv.GetGpuHandle());
+    commandList->SetGraphicsRootDescriptorTable(environmentTextureBufferIndex_, GetEnvironmentTexture(GetScene()));
 }
 
 /// <summary>
 /// モデルメッシュを実際に描画する
 /// </summary>
-/// <param name="_entityTransform">エンティティのトランスフォーム</param>
+/// <param name="_entityMatrix">エンティティのワールド行列</param>
 /// <param name="_commandList">コマンドリスト</param>
 /// <param name="_skinningAnimationComponent">スキニングアニメーションコンポーネント</param>
 /// <param name="_renderer">モデルメッシュレンダラー</param>
 void SkinningMeshRenderSystem::RenderModelMesh(
-    Transform* _entityTransform,
+    const Matrix* _entityMatrix,
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
     SkinningAnimationComponent* _skinningAnimationComponent,
     ModelMeshRenderer* _renderer) {
@@ -415,15 +395,16 @@ void SkinningMeshRenderSystem::RenderModelMesh(
 
     // メッシュ単位(index)でテクスチャ・Transform・マテリアル・スキニング済み頂点バッファが
     // それぞれ個別に管理されているため、メッシュごとに1回ずつ描画コマンドを積む
-    uint32_t index = 0;
-
-    auto& meshGroup = _renderer->GetMeshGroup();
-    for (auto& mesh : *meshGroup) {
+    // 描画するのは、スキニングを束縛したモデル(ModelMeshRenderer の型内配列の1要素)のメッシュだけ。
+    // スキニング済み頂点バッファはその範囲にしか作られていない
+    auto& meshGroup                          = _renderer->GetMeshGroup();
+    const auto [boundMeshBegin, boundMeshCount] = _renderer->GetModelMeshRange(_skinningAnimationComponent->GetBindModelIndex());
+    for (uint32_t index = boundMeshBegin; index < boundMeshBegin + boundMeshCount && index < meshGroup->size(); ++index) {
+        auto& mesh = (*meshGroup)[index];
         D3D12_GPU_DESCRIPTOR_HANDLE textureHandle = AssetSystem::GetInstance()->GetManager<TextureAsset>()->GetAsset(_renderer->GetTextureIndex(index)).srv.GetGpuHandle();
-        IConstantBuffer<Transform>& meshTransform = _renderer->GetTransformBuff(index);
+        IConstantBuffer<EmbeddedTransform>& meshTransform = _renderer->GetTransformBuff(index);
         auto& materialBuff                        = _renderer->GetMaterialBuff(index);
         Material* material                        = nullptr;
-        ComponentHandle materialHandle            = _renderer->GetMaterialHandle(index);
 
         // ============================= Viewのセット ============================= //
         // 頂点バッファはCPU側の元メッシュではなく、SkinningAnimationSystemがGPU上で
@@ -432,19 +413,15 @@ void SkinningMeshRenderSystem::RenderModelMesh(
         _commandList->IASetIndexBuffer(&mesh.GetIBView());
 
         // ============================= Transformのセット ============================= //
-        // メッシュ単体のTransformにエンティティのTransformを親として繋ぎ、
-        // エンティティの位置・回転・スケールがメッシュ全体へ伝播するようにする(初回のみ設定)
-        if (meshTransform->parent == nullptr) {
-            meshTransform->parent = _entityTransform;
-        }
-
-        meshTransform->UpdateMatrix();
+        // メッシュ単体のTransformにエンティティのワールド行列を掛け、
+        // エンティティの位置・回転・スケールがメッシュ全体へ伝播するようにする
+        meshTransform->UpdateMatrix(_entityMatrix ? &_entityMatrix->value : nullptr);
         meshTransform.ConvertToBuffer();
         meshTransform.SetForRootParameter(_commandList, transformBufferIndex_);
 
         // ============================= Materialのセット ============================= //
 
-        material = GetComponent<Material>(materialHandle);
+        material = _renderer->FindMaterial(GetScene(), static_cast<int32_t>(index)); // メッシュごとの子 Entity の Material
         if (material) {
             material->UpdateUvMatrix();
             materialBuff.ConvertToBuffer(*material);
@@ -465,7 +442,5 @@ void SkinningMeshRenderSystem::RenderModelMesh(
 
         // ============================= 描画 ============================= //
         _commandList->DrawIndexedInstanced(UINT(mesh.GetIndexSize()), 1, 0, 0, 0);
-
-        ++index;
     }
 }

@@ -24,6 +24,9 @@
 #include <cstdint>
 #include <Vector2.h>
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine {
 
 /// engine
@@ -31,6 +34,9 @@ namespace OriGine {
 class LightManager;
 class InputManager;
 class WinApp;
+// ECS
+class ChunkAllocator;
+
 // DirectX Object
 class DxCommand;
 struct DxDevice;
@@ -41,7 +47,7 @@ class DxSwapChain;
 /// OriGine エンジンの核となる統括クラス (シングルトン).
 /// ウィンドウの生成、DirectX 12 の初期化、フレームのライフサイクル管理、主要なマネージャークラスの保持を担当する.
 /// </summary>
-class Engine {
+class ORIGINE_API Engine {
 public:
     /// <summary> エンジンの唯一のインスタンスを取得する. </summary>
     static Engine* GetInstance();
@@ -116,6 +122,8 @@ private:
     ::std::unique_ptr<DxDescriptorHeap<DxDescriptorHeapType::CBV_SRV_UAV>> srvHeap_; // SRV ヒープ
     ::std::unique_ptr<DxDescriptorHeap<DxDescriptorHeapType::DSV>> dsvHeap_; // DSV ヒープ
 
+	::std::unique_ptr<ChunkAllocator> chunkAllocator_; // ChunkAllocator - ECSのChunk管理
+
     LightManager* lightManager_ = nullptr; // ライト管理
     ::std::unique_ptr<DeltaTimer> deltaTimer_; // デルタタイマー
 
@@ -128,6 +136,8 @@ public:
 
     /// <summary> D3D12 デバイス管理オブジェクトを取得する. </summary>
     DxDevice* GetDxDevice() const { return dxDevice_.get(); }
+    /// <summary> ECS の Chunk 管理用アロケータを取得する. </summary>
+    ChunkAllocator* GetChunkAllocator() const { return chunkAllocator_.get(); }
     /// <summary> メインコマンド管理オブジェクトを取得する. </summary>
     DxCommand* GetDxCommand() const { return dxCommand_.get(); }
     /// <summary> スワップチェイン管理オブジェクトを取得する. </summary>

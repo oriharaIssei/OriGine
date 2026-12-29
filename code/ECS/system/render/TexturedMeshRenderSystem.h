@@ -21,7 +21,8 @@
 
 // component
 #include "component/material/Material.h"
-#include "component/transform/Transform.h"
+#include "component/transform/EmbeddedTransform.h"
+#include "component/transform/TransformComponents.h"
 
 namespace OriGine {
 /// 前方宣言
@@ -63,8 +64,7 @@ public:
     /// <summary>
     /// レンダラーを登録する
     /// </summary>
-    /// <param name="_entity">対象のエンティティハンドル</param>
-    void DispatchRenderer(const EntityHandle& _entity) override;
+    void DispatchRenderers() override;
 
     /// <summary>
     /// レンダリング開始処理
@@ -95,7 +95,7 @@ public:
     void RenderingMesh(
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
         const TextureColorMesh& _mesh,
-        IConstantBuffer<Transform>& _transformBuff,
+        IConstantBuffer<EmbeddedTransform>& _transformBuff,
         IConstantBuffer<Material>& _materialBuff,
         D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const;
 
@@ -110,7 +110,7 @@ public:
     void RenderingMesh(
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
         const TextureColorMesh& _mesh,
-        IConstantBuffer<Transform>& _transformBuff,
+        IConstantBuffer<EmbeddedTransform>& _transformBuff,
         SimpleConstantBuffer<Material>& _materialBuff,
         D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const;
 
@@ -133,6 +133,19 @@ protected:
     /// ライトの情報を更新してバインドする
     /// </summary>
     void LightUpdate();
+
+    /// <summary>同じモデルを使う Entity が kAutoInstanceThreshold 体以上いて、まとめて描くべきか</summary>
+    bool ShouldInstance(const ModelMeshRenderer& _renderer) const;
+
+    /// <summary>
+    /// 全レンダラーの設定を GPU 側へ写す。写しきれないもの(個別に描く、描き方が変わった)だけを1体ずつ _dispatch に渡す
+    /// </summary>
+    template <typename Renderer, typename SourceOf, typename Dispatch>
+    void SyncRenderers(SourceOf&& _sourceOf, Dispatch&& _dispatch);
+    template <typename Renderer>
+    ModelMeshData* SharedModelOf(Renderer& _renderer);
+    InstancedMeshManager::PartSource PartSourceOf(EntityRef _owner, const ModelMeshRenderer& _renderer, uint32_t _part);
+    InstancedMeshManager::PartSource PartSourceOf(EntityRef _owner, const PrimitiveMeshRendererBase& _renderer, uint32_t _part);
 
 protected:
     bool currentCulling_        = true; // 現在のカリング設定
@@ -167,8 +180,8 @@ protected:
     // インスタンシング描画管理
     InstancedMeshManager instancedMeshManager_;
 
-    // Model 自動インスタンシング用：ModelMeshData* 別のエンティティカウント（フレーム毎に再構築）
-    std::unordered_map<ModelMeshData*, uint32_t> modelInstanceCounts_;
+    // 今フレームに rendererCount を使っているモデル(終わったら 0 に戻す)
+    std::vector<ModelMeshData*> countedModels_;
 
 public:
     /// <summary>

@@ -25,7 +25,7 @@
 /// ECS
 // component
 #include "component/material/Material.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 namespace OriGine {
 
@@ -58,23 +58,23 @@ public:
     }
     MeshRenderer(const std::shared_ptr<std::vector<MeshTemplate>>& _meshGroup) : meshGroup_(_meshGroup) {}
 
-    virtual ~MeshRenderer() {}
+    ~MeshRenderer() {}
 
     /// <summary>
-    /// 初期化処理(派生クラスでオーバーライドされる想定の共通実装)
+    /// 初期化処理(派生クラスで同名の非仮想メンバとして隠す想定の共通実装)
     /// </summary>
     /// <param name="_owner">このレンダラーを所有するエンティティ</param>
-    virtual void Initialize(Scene* /*_scene*/, const EntityHandle& _owner) {
+    void Initialize(Scene* /*_scene*/, const EntityHandle& _owner) {
         hostEntityHandle_ = _owner;
     }
 
-    // 基底クラスでは編集UIを持たないため既定は何もしない(派生クラスが必要に応じてオーバーライドする)
-    void Edit(Scene* /*_scene*/, const EntityHandle& /*_owner*/, const std::string& /*_parentLabel*/) override {}
+    // 基底クラスでは編集UIを持たないため既定は何もしない(派生クラスが必要に応じて同名で隠す)
+    void Edit(Scene* /*_scene*/, const EntityHandle& /*_owner*/, const std::string& /*_parentLabel*/) {}
 
     /// <summary>
     /// 終了処理。保持している全メッシュのGPUリソースを解放してからmeshGroup_自体を手放す
     /// </summary>
-    virtual void Finalize() {
+    void Finalize() {
         for (auto& mesh : *meshGroup_) {
             mesh.Finalize();
         }
@@ -88,6 +88,7 @@ protected:
 
     bool isRender_  = true; // 描画を行うかどうか
     bool isCulling_ = true; // カリングを行うかどうか
+    bool isVisible_ = true; // 今フレーム画面に入る可能性があるか(毎フレーム計算し直す。保存しない)
 
     std::shared_ptr<std::vector<MeshTemplate>> meshGroup_; // 描画対象のメッシュ群
     std::vector<RaytracingMeshType> meshRaytracingTypes_; // 各メッシュのレイトレーシング種別
@@ -120,6 +121,11 @@ public: // ↓ Accessor
         isCulling_ = _isCulling;
     }
 
+    //------------------------------ isVisible ------------------------------//
+    /// <summary>今フレーム画面に入る可能性があるか(RenderCulling::UpdateVisibility が書く)</summary>
+    bool IsVisible() const { return isVisible_; }
+    void SetVisible(bool _isVisible) { isVisible_ = _isVisible; }
+
     //------------------------------ MeshGroup ------------------------------//
     int32_t GetMeshGroupSize() const {
         return static_cast<int32_t>(meshGroup_->size());
@@ -137,14 +143,16 @@ public: // ↓ Accessor
 
     /// <summary>
     /// 特定のメッシュを識別するためのハンドルを取得。
-    /// このコンポーネント自身のComponentHandleとmeshGroup_内のインデックスを組み合わせることで、
-    /// 「どのコンポーネントの何番目のメッシュか」を一意に表現する
+    /// 持ち主の Entity(hostEntityHandle_)と meshGroup_ 内のインデックスの組で、「どの Entity の何番目のメッシュか」を表す
+    /// (旧実装は自分自身の ComponentHandle を使っていたが廃止された)。
+    /// 注意: 同じ Entity に複数種のレンダラ(ModelMeshRenderer と BoxRenderer など)が載ると、キーが衝突する。
+    /// 1 Entity に載せるレンダラは1種類にすること(複数モデルは ModelMeshRenderer の型内配列で表せる)
     /// </summary>
     /// <param name="_meshIndex"></param>
     /// <returns></returns>
     MeshHandle GetMeshHandle(int32_t _meshIndex) const {
         MeshHandle handle{};
-        handle.handle    = this->GetHandle();
+        handle.handle    = hostEntityHandle_;
         handle.meshIndex = static_cast<uint32_t>(_meshIndex);
         return handle;
     }
@@ -156,7 +164,7 @@ public: // ↓ Accessor
         std::vector<MeshHandle> handles;
         for (size_t i = 0; i < meshGroup_->size(); ++i) {
             MeshHandle handle{};
-            handle.handle    = this->GetHandle();
+            handle.handle    = hostEntityHandle_;
             handle.meshIndex = static_cast<uint32_t>(i);
             handles.push_back(handle);
         }

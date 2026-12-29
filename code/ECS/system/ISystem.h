@@ -9,14 +9,15 @@
 #include "entity/Entity.h"
 #include "entity/EntityHandle.h"
 // component
-#include "component/ComponentArray.h"
-#include "component/ComponentHandle.h"
 #include "component/ComponentRepository.h"
 // system
 #include "system/SystemCategory.h"
 
 /// util
 #include "deltaTime/DeltaTimer.h"
+
+/// DLL境界
+#include "OriGineApi.h"
 
 namespace OriGine {
 
@@ -26,7 +27,7 @@ namespace OriGine {
 	/// <summary>
 	/// システムの基底インターフェース
 	/// </summary>
-	class ISystem{
+	class ORIGINE_API ISystem{
 	public:
 		/// <summary>
 		/// コンストラクタ
@@ -59,21 +60,13 @@ namespace OriGine {
 		/// </summary>
 		virtual void Edit();
 
-		/// <summary>
-		/// 無効Entityの削除処理
-		/// </summary>
-		void EraseDeadEntity();
-
 	public:
 		/// <summary>
-		/// Run() から呼ばれる処理
+		/// Run() から呼ばれる処理。
+		/// 対象 Entity は持っているコンポーネントで決まる(QuerySystem / QueryDetail::ForEachRow)ので、
+		/// 基底は何もしない
 		/// </summary>
-		virtual void Update();
-		/// <summary>
-		/// 更新処理 (Entity単位)
-		/// </summary>
-		/// <param name="_handle">対象のエンティティハンドル</param>
-		virtual void UpdateEntity([[maybe_unused]] const EntityHandle& _handle){}
+		virtual void Update(){}
 
 		//==========================================
 		// ECS Accessors (Handle based)
@@ -101,68 +94,67 @@ namespace OriGine {
 		EntityHandle GetUniqueEntity(const std::string& _dataType);
 
 		/// <summary>
-		/// コンポーネント配列を取得する
-		/// </summary>
-		/// <param name="_typeName">コンポーネントのタイプ名</param>
-		/// <returns>コンポーネント配列のインターフェース</returns>
-		IComponentArray* GetComponentArray(const std::string& _typeName);
-
-		/// <summary>
-		/// コンポーネントを取得する
-		/// </summary>
-		/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
-		/// <param name="_handle">コンポーネントハンドル</param>
-		/// <returns>コンポーネントのポインタ</returns>
-		template <IsComponent ComponentType>
-		ComponentType* GetComponent(ComponentHandle _handle);
-
-		/// <summary>
-		/// コンポーネントを取得する
+		/// コンポーネントを取得する(1 Entity につき同じ型は1個)。持たない型は静かに nullptr を返す(ログなし)。
+		/// 取得したポインタは、同じ Entity への Add/RemoveComponent や Entity の削除で無効になるので保持しない。
 		/// </summary>
 		/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
 		/// <param name="_handle">対象のエンティティハンドル</param>
-		/// <param name="_index">同種のコンポーネントが複数ある場合のインデックス</param>
 		/// <returns>コンポーネントのポインタ</returns>
 		template <IsComponent ComponentType>
-		ComponentType* GetComponent(const EntityHandle& _handle,int32_t _index = 0);
+		ComponentType* GetComponent(const EntityHandle& _handle);
+
+		/// <summary>世代付き参照版。古い参照・持たない型は静かに nullptr</summary>
+		template <IsComponent ComponentType>
+		ComponentType* GetComponent(EntityRef _ref);
 
 		/// <summary>
-		/// エンティティに属する特定の型のコンポーネントリストを取得する
+		/// EntityId から世代付き参照を作る。QuerySystem の UpdateEntity(EntityId, ...) の中で、
+		/// 同じ Entity の他のコンポーネントを GetComponent(EntityRef) で引くときに使う(uuid のハッシュ引きを挟まない)
+		/// </summary>
+		EntityRef GetEntityRef(EntityId _id) const{ return entityRepository_->GetRef(_id); }
+
+		/// <summary>
+		/// EntityId から EntityHandle を引く。ログ出力や、Handle しか受け取らない API(他システムへの受け渡し等)用。
+		/// 生きていない Id なら無効なハンドルを返す
+		/// </summary>
+		EntityHandle GetEntityHandle(EntityId _id) const{
+			const Entity* entity = entityRepository_->GetEntity(entityRepository_->GetRef(_id));
+			return entity ? entity->GetHandle() : EntityHandle{};
+		}
+
+		/// <summary>
+		/// 型 ComponentType を持つ全 Entity を走査する。
+		/// _fn(const EntityHandle&, ComponentType&)。_fn の中で Component の追加・削除をしてはいけない。
+		/// </summary>
+		template <IsComponent ComponentType,typename Fn>
+		void ForEachComponent(Fn&& _fn);
+
+		/// <summary>型 ComponentType を持つ Entity が1つでもあるか</summary>
+		template <IsComponent ComponentType>
+		bool HasAnyComponent() const;
+
+		/// <summary>
+		/// コンポーネントを追加する(既定構築 + Initialize)
 		/// </summary>
 		/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
 		/// <param name="_entity">対象のエンティティハンドル</param>
-		/// <returns>コンポーネントのリストへの参照</returns>
+		/// <returns>追加できたら true</returns>
 		template <IsComponent ComponentType>
-		std::vector<ComponentType>& GetComponents(const EntityHandle& _entity);
+		bool AddComponent(const EntityHandle& _entity);
 
 		/// <summary>
-		/// コンポーネント配列を取得する
-		/// </summary>
-		/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
-		/// <returns>特定の型のコンポーネント配列へのポインタ</returns>
-		template <IsComponent ComponentType>
-		ComponentArray<ComponentType>* GetComponentArray();
-
-		/// <summary>
-		/// コンポーネントを追加する
-		/// </summary>
-		/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
-		/// <param name="_entity">対象のエンティティハンドル</param>
-		/// <returns>追加されたコンポーネントのハンドル</returns>
-		template <IsComponent ComponentType>
-		ComponentHandle AddComponent(const EntityHandle& _entity);
-
-		/// <summary>
-		/// コンポーネントを追加する
+		/// コンポーネントを追加する(型名指定。既定構築 + Initialize)
 		/// </summary>
 		/// <param name="_entity">対象のエンティティハンドル</param>
 		/// <param name="_typeName">型名</param>
-		/// <returns>追加されたコンポーネントのハンドル</returns>
-		ComponentHandle AddComponent(const EntityHandle& _entity,const ::std::string& _typeName);
+		/// <returns>追加できたら true</returns>
+		bool AddComponent(const EntityHandle& _entity,const ::std::string& _typeName);
+
+	private:
+		/// <summary>型IDで追加する本体(Scene が完全型である .cpp に置くため非テンプレート)</summary>
+		bool AddComponentById(const EntityHandle& _entity,ComponentTypeId _typeId);
 
 	protected:
-		std::vector<EntityHandle> entities_;
-
 	#ifndef _RELEASE
 		DeltaTimer deltaTimer_;
 	#endif
@@ -189,6 +181,10 @@ namespace OriGine {
 		/// <returns>Sceneへのポインタ</returns>
 		Scene* GetScene() const{ return scene_; }
 		/// <summary>
+		/// 所属Sceneの ComponentRepository を取得する(QuerySystem が Archetype を走査するため)
+		/// </summary>
+		ComponentRepository* GetComponentRepository() const{ return componentRepository_; }
+		/// <summary>
 		/// 所属するSceneを設定する
 		/// </summary>
 		/// <param name="_scene">所属させるScene</param>
@@ -199,60 +195,6 @@ namespace OriGine {
 		/// </summary>
 		/// <returns>SystemCategoryの値</returns>
 		SystemCategory GetCategory() const{ return category_; }
-
-		/// <summary>
-		/// 登録されているEntityHandleリストを取得する
-		/// </summary>
-		/// <returns>EntityHandleのリストへの参照</returns>
-		const std::vector<EntityHandle>& GetEntities() const{ return entities_; }
-		/// <summary>
-		/// 登録されているEntity数を取得する
-		/// </summary>
-		/// <returns>Entity数</returns>
-		int32_t GetEntityCount() const{ return static_cast<int32_t>(entities_.size()); }
-
-		/// <summary>
-		/// 特定のEntityがシステムに登録されているか
-		/// </summary>
-		/// <param name="_entity">対象のエンティティハンドル</param>
-		/// <returns>登録されていればtrue</returns>
-		bool HasEntity(const EntityHandle& _entity) const{
-			return std::find_if(
-				entities_.begin(),
-				entities_.end(),
-				[&](const EntityHandle& e){ return e.uuid == _entity.uuid; })
-				!= entities_.end();
-		}
-
-		/// <summary>
-		/// Entityをシステムに登録する
-		/// </summary>
-		/// <param name="_entity">登録するエンティティハンドル</param>
-		void AddEntity(const EntityHandle& _entity){
-			if(!HasEntity(_entity)){
-				entities_.push_back(_entity);
-			}
-		}
-
-		/// <summary>
-		/// Entityをシステムから除外する
-		/// </summary>
-		/// <param name="_entity">除外するエンティティハンドル</param>
-		void RemoveEntity(const EntityHandle& _entity){
-			entities_.erase(
-				std::remove_if(
-				entities_.begin(),
-				entities_.end(),
-				[&](const EntityHandle& e){ return e.uuid == _entity.uuid; }),
-				entities_.end());
-		}
-
-		/// <summary>
-		/// 全てのEntityをシステムから除外する
-		/// </summary>
-		void ClearEntities(){
-			entities_.clear();
-		}
 
 		/// <summary>
 		/// 更新優先度を設定する
@@ -288,79 +230,30 @@ namespace OriGine {
 		const ::std::string& GetSystemTypeName() const{ return systemTypeName_; }
 	};
 
-	/// <summary>
-	/// コンポーネントを取得する
-	/// </summary>
-	/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
-	/// <param name="_handle">コンポーネントハンドル</param>
-	/// <returns>コンポーネントのポインタ</returns>
 	template <IsComponent ComponentType>
-	inline ComponentType* ISystem::GetComponent(ComponentHandle _handle){
-		if(!componentRepository_){
-			LOG_ERROR("ComponentRepository is not set.");
-			return nullptr;
-		}
-		return componentRepository_->GetComponent<ComponentType>(_handle);
+	inline ComponentType* ISystem::GetComponent(EntityRef _ref){
+		return componentRepository_->GetComponent<ComponentType>(*entityRepository_,_ref);
 	}
 
-	/// <summary>
-	/// コンポーネントを取得する (非推奨 ComponentHandleの使用を推奨します)
-	/// </summary>
-	/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
-	/// <param name="_handle">対象のエンティティハンドル</param>
-	/// <param name="_index">インデックス</param>
-	/// <returns>コンポーネントのポインタ</returns>
 	template <IsComponent ComponentType>
-	inline ComponentType* ISystem::GetComponent(const EntityHandle& _handle,int32_t _index){
-		auto* componentArray = GetComponentArray<ComponentType>();
-		if(!componentArray){
-			LOG_ERROR("ComponentArray is not found.");
-			return nullptr;
-		}
-		return componentArray->GetComponent(_handle,_index);
+	inline ComponentType* ISystem::GetComponent(const EntityHandle& _handle){
+		// 持たない型の問い合わせは通常の使い方(CollisionCheckSystem が毎フレーム行う)なので、ログは出さない
+		return componentRepository_->GetComponent<ComponentType>(*entityRepository_,_handle);
 	}
 
-	/// <summary>
-	/// コンポーネントのリストを取得する
-	/// </summary>
-	/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
-	/// <param name="_entity">対象のエンティティハンドル</param>
-	/// <returns>コンポーネントリストの参照</returns>
-	template <IsComponent ComponentType>
-	inline std::vector<ComponentType>& ISystem::GetComponents(const EntityHandle& _entity){
-		auto* componentArray = GetComponentArray<ComponentType>();
-		if(!componentArray){
-			LOG_ERROR("ComponentArray is not found.");
-			// ダミーの空配列を返す
-			static std::vector<ComponentType> emptyComponents;
-			return emptyComponents;
-		}
-		return componentArray->GetComponents(_entity);
+	template <IsComponent ComponentType,typename Fn>
+	inline void ISystem::ForEachComponent(Fn&& _fn){
+		componentRepository_->ForEachComponent<ComponentType>(*entityRepository_,std::forward<Fn>(_fn));
 	}
 
-	/// <summary>
-	/// コンポーネント配列を取得する
-	/// </summary>
-	/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
-	/// <returns>コンポーネント配列へのポインタ</returns>
 	template <IsComponent ComponentType>
-	inline ComponentArray<ComponentType>* ISystem::GetComponentArray(){
-		if(!componentRepository_){
-			LOG_ERROR("ComponentRepository is not set.");
-			return nullptr;
-		}
-		return componentRepository_->GetComponentArray<ComponentType>();
+	inline bool ISystem::HasAnyComponent() const{
+		return componentRepository_->HasAnyComponent<ComponentType>();
 	}
 
-	/// <summary>
-	/// コンポーネントを追加する
-	/// </summary>
-	/// <typeparam name="ComponentType">コンポーネントの型</typeparam>
-	/// <param name="_entity">対象のエンティティハンドル</param>
-	/// <returns>追加されたコンポーネントのハンドル</returns>
 	template <IsComponent ComponentType>
-	inline ComponentHandle ISystem::AddComponent(const EntityHandle& _entity){
-		return GetComponentArray<ComponentType>()->AddComponent(scene_,_entity);
+	inline bool ISystem::AddComponent(const EntityHandle& _entity){
+		return AddComponentById(_entity,GetComponentTypeId<std::remove_cvref_t<ComponentType>>());
 	}
 
 	// Systemを継承しているかどうか

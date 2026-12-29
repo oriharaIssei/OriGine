@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MeshRenderer.h"
+#include "component/transform/EmbeddedTransform.h"
 
 namespace OriGine {
 
@@ -24,37 +25,30 @@ public:
     ///< summary>
     /// 初期化
     ///</summary>
-    void Initialize(Scene* _scene, const EntityHandle& _owner) override;
+    void Initialize(Scene* _scene, const EntityHandle& _owner);
 
     /// <summary>
     /// エディタ上でライン描画パラメータを編集するGUIを描画する
     /// </summary>
-    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel) override;
+    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
     /// <summary>
     /// 保持しているリソースを解放する
     /// </summary>
-    void Finalize() override;
+    void Finalize();
 
 private:
-    IConstantBuffer<Transform> transformBuff_; // 座標変換用定数バッファ
+    IConstantBuffer<EmbeddedTransform> transformBuff_; // 座標変換用定数バッファ
     bool lineIsStrip_ = false; // trueの場合ラインストリップとして描画する
 
 public:
     //------------------------------ Transform ------------------------------//
-    const Transform& GetTransform() const {
+    const EmbeddedTransform& GetTransform() const {
         return transformBuff_.openData_;
     }
-    void SetTransform(const Transform& _transform) {
+    void SetTransform(const EmbeddedTransform& _transform) {
         transformBuff_.openData_ = _transform;
     }
-    /// <summary>
-    /// 親Transformを設定
-    /// </summary>
-    /// <param name="_parent"></param>
-    void SetParentTransform(Transform* _parent) {
-        transformBuff_.openData_.parent = _parent;
-    }
-    IConstantBuffer<Transform>& GetTransformBuff() {
+    IConstantBuffer<EmbeddedTransform>& GetTransformBuff() {
         return transformBuff_;
     }
 

@@ -1,5 +1,6 @@
 #pragma once
-#include "system/ISystem.h"
+#include "system/QuerySystem.h"
+#include "component/animation/SkinningAnimationComponent.h"
 
 /// stl
 #include <memory>
@@ -15,7 +16,7 @@ class DxCommand;
 /// SkinningAnimation を再生するシステム
 /// </summary>
 class SkinningAnimationSystem
-    : public ISystem {
+    : public QuerySystem<SkinningAnimationSystem, SkinningAnimationComponent> {
 public:
     /// <summary>
     /// コンストラクタ
@@ -37,13 +38,14 @@ public:
     /// </summary>
     void Finalize() override;
 
-protected:
     /// <summary>
-    /// 各エンティティのスキニングアニメーションを更新する
+    /// 1行分(SkinningAnimationComponent)のスキニングアニメーションを更新する。
+    /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。
+    /// 同じ Entity の ModelMeshRenderer は GetComponent で引く(再生中だけ必要で、無ければログを出す従来の挙動を保つため Ts には入れない)。
     /// </summary>
-    /// <param name="_handle">対象のエンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& _handle) override;
+    void UpdateEntity(EntityId _id, SkinningAnimationComponent& _animationComponent);
 
+protected:
     /// <summary>
     /// PSOを生成する
     /// </summary>

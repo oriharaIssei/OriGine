@@ -65,8 +65,7 @@ public:
     /// <summary>
     /// エンティティのラインレンダラーを登録し、トランスフォームを更新する
     /// </summary>
-    /// <param name="_entity">対象のエンティティハンドル</param>
-    void DispatchRenderer(const EntityHandle& _entity) override;
+    void DispatchRenderers() override;
 
     /// <summary>
     /// レンダリングをスキップするかどうかを判定する

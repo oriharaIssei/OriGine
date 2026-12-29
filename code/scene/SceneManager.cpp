@@ -21,7 +21,6 @@
 #define DELTA_TIME
 #include "EngineInclude.h"
 // ecs
-#include "component/ComponentArray.h"
 #include "entity/Entity.h"
 #include "system/ISystem.h"
 #include "system/SystemRunner.h"
@@ -53,14 +52,17 @@ SceneManager::~SceneManager() {}
 /// <param name="_keyInput">キーボード入力へのポインタ</param>
 /// <param name="_mouseInput">マウス入力へのポインタ</param>
 /// <param name="_padInput">ゲームパッド入力へのポインタ</param>
-void SceneManager::Initialize(const ::std::string& _startScene, KeyboardInput* _keyInput, MouseInput* _mouseInput, GamepadInput* _padInput) {
+/// <param name="_chunkAllocator">ChunkAllocatorへのポインタ</param>
+void SceneManager::Initialize(const ::std::string& _startScene, KeyboardInput* _keyInput, MouseInput* _mouseInput, GamepadInput* _padInput,ChunkAllocator* _chunkAllocator) {
     // 入力デバイスの設定。各シーンに引き継がれる
     keyInput_   = _keyInput;
     mouseInput_ = _mouseInput;
     padInput_   = _padInput;
+	// ECSのChunkAllocatorを設定。各シーンに引き継がれる
+	chunkAllocator_ = _chunkAllocator;
 
     // シーンの初期化。指定された名前で Scene インスタンスを生成
-    currentScene_ = ::std::make_unique<Scene>(_startScene);
+    currentScene_ = ::std::make_unique<Scene>(_startScene, chunkAllocator_);
     // シーンに入力デバイスをセット
     currentScene_->SetInputDevices(keyInput_, mouseInput_, padInput_);
     // シーンの内部初期化 (ECS、システム、外部データのロード)
@@ -80,8 +82,8 @@ void SceneManager::Initialize(const ::std::string& _startScene, KeyboardInput* _
 /// <summary>
 /// デフォルトのスタートアップシーンを使用して初期化する.
 /// </summary>
-void SceneManager::Initialize(KeyboardInput* _keyInput, MouseInput* _mouseInput, GamepadInput* _padInput) {
-    this->Initialize(startupSceneName_, _keyInput, _mouseInput, _padInput);
+void SceneManager::Initialize(KeyboardInput* _keyInput, MouseInput* _mouseInput, GamepadInput* _padInput, ChunkAllocator* _chunkAllocator) {
+    this->Initialize(startupSceneName_, _keyInput, _mouseInput, _padInput, _chunkAllocator);
 }
 
 /// <summary>
@@ -141,7 +143,7 @@ void SceneManager::ExecuteSceneChange() {
     currentScene_.reset();
 
     // 新シーンの生成
-    currentScene_ = ::std::make_unique<Scene>(changingSceneName_);
+    currentScene_ = ::std::make_unique<Scene>(changingSceneName_, chunkAllocator_);
 
     // 入力デバイスの継承設定
     currentScene_->SetInputDevices(keyInput_, mouseInput_, padInput_);

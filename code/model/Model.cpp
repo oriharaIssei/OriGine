@@ -7,6 +7,29 @@
 
 namespace OriGine {
 
+namespace {
+void CollectSubmeshes(ModelMeshData& _data, const ModelNode& _node) {
+    auto itr = _data.meshGroup.find(_node.name);
+    if (itr != _data.meshGroup.end()) {
+        const EmbeddedTransform& transform = _node.transform;
+        _data.submeshes.push_back({&itr->second, MakeMatrix4x4::Affine(transform.scale, transform.rotate, transform.translate)});
+    }
+    for (const ModelNode& child : _node.children) {
+        CollectSubmeshes(_data, child);
+    }
+}
+} // namespace
+
+void ModelMeshData::PrepareForRendering() {
+    submeshes.clear();
+    CollectSubmeshes(*this, rootNode);
+    bounds = {};
+    for (size_t i = 0; i < submeshes.size(); ++i) {
+        const BoundingSphere mesh = submeshes[i].mesh->GetBounds().Transformed(submeshes[i].local);
+        bounds                    = i == 0 ? mesh : BoundingSphere::Merge(bounds, mesh);
+    }
+}
+
 void Model::LoadTexture(int32_t _part, const std::string& _texturePath) {
     materialData_[_part].texturePath   = _texturePath;
     materialData_[_part].textureIndex= AssetSystem::GetInstance()->GetManager<TextureAsset>()->LoadAsset(_texturePath);

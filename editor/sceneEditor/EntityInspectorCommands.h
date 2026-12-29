@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 
 /// parent
 #include "editor/IEditor.h"
@@ -12,6 +12,7 @@
 
 /// ECS
 #include "component/IComponent.h"
+#include "component/transform/TransformComponents.h"
 #include "system/ISystem.h"
 #include "system/SystemCategory.h"
 
@@ -21,7 +22,6 @@
 /// Forward declarations
 class EntityInspectorArea;
 class SelectAddComponentArea;
-class SelectAddSystemArea;
 class SceneEditorWindow;
 
 namespace OriGine {
@@ -48,8 +48,6 @@ private:
     EntityInspectorArea* inspectorArea_ = nullptr;
     OriGine::EntityHandle toHandle_     = OriGine::EntityHandle();
     OriGine::EntityHandle fromHandle_   = OriGine::EntityHandle();
-    nlohmann::json toEntityData_;
-    nlohmann::json fromEntityData_;
 };
 
 // ==========================================
@@ -92,6 +90,29 @@ private:
     OriGine::EntityHandle entityHandle_ = OriGine::EntityHandle();
     bool oldValue_                      = false;
     bool newValue_                      = true;
+};
+
+/// <summary>
+/// 座標の親を付け替えるコマンド(見た目の位置は保つ)
+/// </summary>
+class ChangeParentCommand
+    : public IEditCommand {
+public:
+    /// <param name="_newParent">無効なハンドルなら親なしにする</param>
+    ChangeParentCommand(EntityInspectorArea* _inspectorArea, const OriGine::EntityHandle& _child, const OriGine::EntityHandle& _newParent);
+    ~ChangeParentCommand() override = default;
+    void Execute() override;
+    void Undo() override;
+
+private:
+    EntityInspectorArea* inspectorArea_ = nullptr;
+    OriGine::EntityHandle child_;
+    OriGine::EntityHandle newParent_;
+    OriGine::EntityHandle oldParent_;
+    // 行列からの分解では元の値に正確には戻らないので、Undo 用に変更前のローカル値を持つ
+    OriGine::Vec3f oldScale_;
+    OriGine::Quaternion oldRotate_;
+    OriGine::Vec3f oldTranslate_;
 };
 
 /// <summary>
@@ -139,7 +160,7 @@ private:
 class RemoveComponentFromEditListCommand
     : public IEditCommand {
 public:
-    RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea, const ::std::string& _componentTypeName, int32_t _compIndex);
+    RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea, const ::std::string& _componentTypeName);
     ~RemoveComponentFromEditListCommand() override = default;
     void Execute() override;
     void Undo() override;
@@ -147,7 +168,6 @@ public:
 private:
     EntityInspectorArea* parentArea_ = nullptr;
     ::std::string componentTypeName_;
-    int32_t componentIndex_ = 0;
     nlohmann::json componentData_;
 };
 
@@ -241,113 +261,6 @@ private:
 };
 
 // ==========================================
-// SelectAddSystemArea Commands
-// ==========================================
-
-/// <summary>
-/// Entityに追加するSystemを追加するコマンド
-/// </summary>
-class AddSystemNamesCommand
-    : public IEditCommand {
-public:
-    AddSystemNamesCommand(SelectAddSystemArea* _parentArea, const ::std::string& _systemTypeName)
-        : parentArea_(_parentArea), systemTypeName_(_systemTypeName) {}
-    ~AddSystemNamesCommand() override = default;
-    void Execute() override;
-    void Undo() override;
-
-private:
-    SelectAddSystemArea* parentArea_ = nullptr;
-    ::std::string systemTypeName_;
-};
-
-/// <summary>
-/// Entityに追加するSystemを削除するコマンド
-/// </summary>
-class RemoveSystemNamesCommand
-    : public IEditCommand {
-public:
-    RemoveSystemNamesCommand(SelectAddSystemArea* _parentArea, const ::std::string& _systemTypeName)
-        : parentArea_(_parentArea), systemTypeName_(_systemTypeName) {}
-    ~RemoveSystemNamesCommand() override = default;
-    void Execute() override;
-    void Undo() override;
-
-private:
-    SelectAddSystemArea* parentArea_ = nullptr;
-    ::std::string systemTypeName_;
-};
-
-/// <summary>
-/// Entityに追加するSystemを全て取り消すコマンド
-/// </summary>
-class ClearSystemNamesCommand
-    : public IEditCommand {
-public:
-    ClearSystemNamesCommand(SelectAddSystemArea* _parentArea)
-        : parentArea_(_parentArea) {}
-    ~ClearSystemNamesCommand() override = default;
-
-    void Execute() override;
-    void Undo() override;
-
-private:
-    SelectAddSystemArea* parentArea_ = nullptr;
-    ::std::vector<::std::string> systemTypeNames_;
-};
-
-/// <summary>
-/// エンティティに追加するSystemの対象エンティティを設定するコマンド
-/// </summary>
-class SetSystemTargetEntitiesCommand
-    : public IEditCommand {
-public:
-    SetSystemTargetEntitiesCommand(SelectAddSystemArea* _parentArea, const ::std::list<OriGine::EntityHandle>& _targets);
-    ~SetSystemTargetEntitiesCommand() override = default;
-    void Execute() override;
-    void Undo() override;
-
-private:
-    SelectAddSystemArea* parentArea_ = nullptr;
-    ::std::list<OriGine::EntityHandle> targetEntityHandles_;
-    ::std::list<OriGine::EntityHandle> previousTargetEntityHandles_;
-};
-
-/// <summary>
-/// システムの追加対象のエンティティをクリアするコマンド
-/// </summary>
-class ClearSystemTargetEntitiesCommand
-    : public IEditCommand {
-public:
-    ClearSystemTargetEntitiesCommand(SelectAddSystemArea* _parentArea);
-    ~ClearSystemTargetEntitiesCommand() override = default;
-    void Execute() override;
-    void Undo() override;
-
-private:
-    SelectAddSystemArea* parentArea_ = nullptr;
-    ::std::list<OriGine::EntityHandle> previousTargetEntityHandles_;
-};
-
-/// <summary>
-/// システムを追加する対象のエンティティにシステムを追加するコマンド
-/// </summary>
-class AddSystemsForTargetEntitiesCommand
-    : public IEditCommand {
-public:
-    AddSystemsForTargetEntitiesCommand(SelectAddSystemArea* _parentArea, const ::std::list<OriGine::EntityHandle>& _targets, const ::std::vector<::std::string>& _systemTypeNames)
-        : parentArea_(_parentArea), targetEntityHandles_(_targets), systemTypeNames_(_systemTypeNames) {}
-    ~AddSystemsForTargetEntitiesCommand() override = default;
-    void Execute() override;
-    void Undo() override;
-
-private:
-    SelectAddSystemArea* parentArea_ = nullptr;
-    ::std::list<OriGine::EntityHandle> targetEntityHandles_;
-    ::std::vector<::std::string> systemTypeNames_;
-};
-
-// ==========================================
 // Standalone Commands
 // ==========================================
 
@@ -357,7 +270,7 @@ private:
 class RemoveComponentForEntityCommand
     : public IEditCommand {
 public:
-    RemoveComponentForEntityCommand(OriGine::Scene* _scene, const ::std::string& _componentTypeName, const OriGine::EntityHandle& _entityHandle, int32_t _compIndex = 0);
+    RemoveComponentForEntityCommand(OriGine::Scene* _scene, const ::std::string& _componentTypeName, const OriGine::EntityHandle& _entityHandle);
     ~RemoveComponentForEntityCommand() override = default;
     void Execute() override;
     void Undo() override;
@@ -366,7 +279,6 @@ private:
     OriGine::Scene* scene_ = nullptr;
     ::std::string componentTypeName_;
     OriGine::EntityHandle entityHandle_ = OriGine::EntityHandle();
-    int32_t compIndex_                  = 0;
     nlohmann::json componentData_;
 };
 

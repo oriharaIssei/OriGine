@@ -15,7 +15,7 @@
 #include "myFileSystem/MyFileSystem.h"
 
 /// externals
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 #include "myGui/MyGui.h"
 #include <imgui/imgui.h>
 #endif // _DEBUG
@@ -49,7 +49,7 @@ void BoxRenderer::Initialize(Scene* _scene, const EntityHandle& _entity) {
 }
 
 void BoxRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const EntityHandle& _entity, [[maybe_unused]] const std::string& _parentLabel) {
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
     ImGui::SeparatorText("Material");
     ImGui::Spacing();
 
@@ -81,7 +81,7 @@ void BoxRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const En
     ImGui::Spacing();
 
     label                      = "MaterialIndex##" + _parentLabel;
-    auto& materials            = _scene->GetComponents<Material>(_entity);
+    auto materials            = ToComponentSpan(_scene->GetComponent<Material>(_entity));
     int32_t entityMaterialSize = static_cast<int32_t>(materials.size()) - 1;
     InputGuiCommand(label, materialIndex_);
 

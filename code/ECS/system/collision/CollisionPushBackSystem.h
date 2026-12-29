@@ -1,5 +1,8 @@
 #pragma once
-#include "system/ISystem.h"
+#include "system/QuerySystem.h"
+
+#include "component/collision/CollisionPushBackInfo.h"
+#include "component/transform/TransformComponents.h"
 
 namespace OriGine {
 
@@ -7,13 +10,13 @@ namespace OriGine {
 /// 衝突判定後に押し戻し処理を行うシステム
 /// </summary>
 class CollisionPushBackSystem
-    : public ISystem {
+    : public QuerySystem<CollisionPushBackSystem, CollisionPushBackInfo, Translate> {
 public:
     /// <summary>
     /// コンストラクタ
     /// </summary>
     CollisionPushBackSystem()
-        : ISystem(SystemCategory::Collision) {}
+        : QuerySystem(SystemCategory::Collision) {}
 
     /// <summary>
     /// デストラクタ
@@ -30,12 +33,12 @@ public:
     /// </summary>
     void Finalize() override;
 
-protected:
     /// <summary>
-    /// エンティティの押し戻し処理を行う
+    /// 1行分(CollisionPushBackInfo + Translate)の押し戻し処理を行う。
+    /// QuerySystem(CRTP)から静的に呼ばれるので public かつ非 virtual。
+    /// 親の有無は行ごとに見る(衝突した行にしか仕事が無く、走査を分けるほどの量ではない)
     /// </summary>
-    /// <param name="_handle">対象のエンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& _handle) override;
+    void UpdateEntity(EntityId _id, CollisionPushBackInfo& _pushBackInfo, Translate& _translate);
 };
 
 } // namespace OriGine

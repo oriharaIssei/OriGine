@@ -17,7 +17,7 @@
 #include "directX12/mesh/Mesh.h"
 // component
 #include "component/material/Material.h"
-#include "component/transform/Transform.h"
+#include "component/transform/EmbeddedTransform.h"
 
 // math
 #include "Matrix4x4.h"
@@ -46,7 +46,7 @@ struct ModelNode {
     std::string name;
 
     /// <summary>ノードのトランスフォーム</summary>
-    Transform transform;
+    EmbeddedTransform transform;
     /// <summary>親の影響を含まないローカル行列</summary>
     Matrix4x4 localMatrix;
     /// <summary>子ノードのリスト</summary>
@@ -63,7 +63,7 @@ struct Joint {
     int32_t index = -1;
 
     /// <summary>デフォルトのトランスフォーム</summary>
-    Transform transform;
+    EmbeddedTransform transform;
     /// <summary>ローカル行列</summary>
     Matrix4x4 localMatrix;
     /// <summary>モデル（スケルトン）空間での行列</summary>
@@ -210,6 +210,9 @@ struct ModelMeshData {
     /// <summary>メッシュ名とスキンクラスター（GPUバッファ）のマップ</summary>
     std::map<std::string, SkinCluster> skinClusterDataMap;
 
+    /// <summary>ノードの変換まで含めた、モデル全体を包む球(PrepareForRendering が作る)</summary>
+    BoundingSphere bounds;
+
     /// <summary>ノード構成のルート</summary>
     ModelNode rootNode;
     /// <summary>ボーン構造データ（任意）</summary>
@@ -222,6 +225,34 @@ struct ModelMeshData {
     /// GPU バッファはインスタンス側で作成する
     /// </summary>
     std::vector<TexturedMaterial> defaultMaterials;
+
+    /// <summary>ノード階層を根から葉へ辿った順のメッシュ。インスタンス描画・LOD・レイトレが同じ添字で引くための並び</summary>
+    struct Submesh {
+        TextureColorMesh* mesh = nullptr;
+        Matrix4x4 local; // ノードの変換
+    };
+    std::vector<Submesh> submeshes;
+
+    /// <summary>粗い段のモデル([0] が LOD1)。「名前_LOD1.拡張子」から読む</summary>
+    std::vector<ModelMeshData*> lods;
+    /// <summary>段を切り替える画面上の大きさ(SelectLod に渡す)。インポスタがあれば、その境目も最後に入る</summary>
+    std::vector<float> lodSwitchSizes;
+    /// <summary>一番遠い段に使う板の絵。無ければ hasImpostor が false</summary>
+    size_t impostorTexture = 0;
+    bool hasImpostor       = false;
+
+    /// <summary>描画システムが、まとめて描くかを決めるために数える欄。1フレームの中だけで使い、終わったら 0 に戻す(検索表を引かずに済ませるため)</summary>
+    uint32_t rendererCount = 0;
+
+    bool IsImpostor(uint32_t _lod) const { return _lod > lods.size(); }
+    /// <summary>その段で描くメッシュ。インポスタの段を渡すと、一番粗いメッシュを返す(板で描けない経路のため)</summary>
+    TextureColorMesh* GetLodMesh(uint32_t _lod, size_t _index) const {
+        const size_t level = (std::min)(static_cast<size_t>(_lod), lods.size());
+        return (level == 0 ? *this : *lods[level - 1]).submeshes[_index].mesh;
+    }
+
+    /// <summary>読み込み直後に1度だけ呼び、描画に使う派生データ(submeshes と bounds)を作る</summary>
+    void PrepareForRendering();
 };
 
 /// <summary>
@@ -236,7 +267,7 @@ struct Model {
     ModelMeshData* meshData_;
 
     /// <summary>各メッシュパーツに対応するトランスフォーム情報</summary>
-    std::map<TextureColorMesh*, Transform> transforms_;
+    std::map<TextureColorMesh*, EmbeddedTransform> transforms_;
 
     /// <summary>インスタンス固有のマテリアル・テクスチャデータのリスト</summary>
     using ModelMaterialData = std::vector<TexturedMaterial>;

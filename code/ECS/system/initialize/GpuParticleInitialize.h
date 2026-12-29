@@ -2,6 +2,7 @@
 
 /// parent
 #include "system/ISystem.h"
+#include "component/effect/particle/gpuParticle/GpuParticle.h"
 
 /// stl
 #include <cstdint>
@@ -40,10 +41,9 @@ public:
 
 protected:
     /// <summary>
-    /// エンティティの更新（パーティクルエミッターの初期化）
+    /// 1行分(GpuParticleEmitter)の初期化ディスパッチを発行する(Update から呼ばれる)
     /// </summary>
-    /// <param name="_handle">エンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& _handle) override;
+    void UpdateEntity(EntityId _id, GpuParticleEmitter& _gpuParticleEmitter);
 
     /// <summary>
     /// PSOの作成

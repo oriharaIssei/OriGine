@@ -1,6 +1,6 @@
 #include "Emitter.h"
 
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 #include "scene/Scene.h"
 #include "logger/Logger.h"
 
@@ -59,8 +59,8 @@ Vec3f Emitter::GetInterpolatedOriginPos(int32_t _index, int32_t _total) const {
 
 void Emitter::UpdateWorldOriginPos() {
     preWorldOriginPos_ = worldOriginPos_;
-    if (parent_) {
-        worldOriginPos_ = parent_->GetWorldTranslate() + originPos_;
+    if (parentWorld_) {
+        worldOriginPos_ = Vec3f((*parentWorld_)[3]) + originPos_;
     } else {
         worldOriginPos_ = originPos_;
     }
@@ -71,20 +71,27 @@ void Emitter::PlayStart() {
     leftActiveTime_  = activeTime_;
     currentCoolTime_ = 0.f;
     // 初回は pre/current を同じ値に揃えてフレーム間補間を無効化
-    if (parent_) {
-        worldOriginPos_ = parent_->GetWorldTranslate() + originPos_;
+    if (parentWorld_) {
+        worldOriginPos_ = Vec3f((*parentWorld_)[3]) + originPos_;
     } else {
         worldOriginPos_ = originPos_;
     }
     preWorldOriginPos_ = worldOriginPos_;
 }
 
-void Emitter::ResolveParent(Scene* _scene) {
-    if (_scene && parentHandle_.IsValid()) {
-        parent_ = _scene->GetComponent<Transform>(parentHandle_);
-    } else {
-        parent_ = nullptr;
+void Emitter::ResolveParent(Scene* _scene, const EntityHandle& _owner) {
+    const Matrix* matrix = nullptr;
+    if (_scene) {
+        // EntityRef 経由にするのは、親が削除済みでも毎フレームのエラーログを出さないため
+        const EntityRepository* entityRepository = _scene->GetEntityRepository();
+        if (parentHandle_.IsValid()) {
+            matrix = _scene->GetComponent<Matrix>(entityRepository->GetRef(parentHandle_));
+        }
+        if (!matrix && _owner.IsValid()) {
+            matrix = _scene->GetComponent<Matrix>(entityRepository->GetRef(_owner));
+        }
     }
+    parentWorld_ = matrix ? &matrix->value : nullptr;
 }
 
 void Emitter::PlayContinue() {

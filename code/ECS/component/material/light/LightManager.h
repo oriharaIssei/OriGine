@@ -18,6 +18,9 @@
 /// util
 #include "globalVariables/SerializedField.h"
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine {
 
 /// <summary>
@@ -45,12 +48,13 @@ struct LightCounts {
 /// <summary>
 /// ライトを管理するクラス
 /// </summary>
-class LightManager {
+class ORIGINE_API LightManager {
 public:
-    static LightManager* GetInstance() {
-        static LightManager instance;
-        return &instance;
-    }
+    /// <summary>
+    /// .cpp に出しているのは DxDebug と同じ理由(docs/plans/phase-04.md 4D 3):
+    /// inlineのままだとDLLとEXEの両方に別々の実体(関数ローカルstatic)が生まれる。
+    /// </summary>
+    static LightManager* GetInstance();
     LightManager();
     ~LightManager();
     LightManager(const LightManager&)            = delete;
@@ -63,9 +67,10 @@ public:
     void SetForRootParameter(Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _cmdList, int32_t _lightCountIndex, int32_t _directionalLightIndex, int32_t _pointLightIndex, int32_t _spotLightIndex);
 
 private:
-    SerializedField<int32_t> directionalLightSize_{"LightManager", "LightCounts", "directionalLightSize"};
-    SerializedField<int32_t> pointLightSize_{"LightManager", "LightCounts", "pointLightSize"};
-    SerializedField<int32_t> spotLightSize_{"LightManager", "LightCounts", "spotLightSize"};
+    // 既定値は設定ファイルに無いときの上限。0 だとバッファが作られず、置いたライトが黙って無視される
+    SerializedField<int32_t> directionalLightSize_{"LightManager", "LightCounts", "directionalLightSize", 4};
+    SerializedField<int32_t> pointLightSize_{"LightManager", "LightCounts", "pointLightSize", 64};
+    SerializedField<int32_t> spotLightSize_{"LightManager", "LightCounts", "spotLightSize", 64};
 
     IConstantBuffer<LightCounts> lightCounts_;
 

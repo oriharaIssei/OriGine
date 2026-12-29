@@ -18,7 +18,7 @@
 #include "component/animation/SkinningAnimationComponent.h"
 #include "component/material/Material.h"
 #include "component/renderer/MeshRenderer.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 namespace OriGine {
 /// 前方宣言
@@ -64,8 +64,7 @@ public:
     /// <summary>
     /// 描画する物を登録
     /// </summary>
-    /// <param name="_entity">対象のエンティティハンドル</param>
-    void DispatchRenderer(const EntityHandle& _entity) override;
+    void DispatchRenderers() override;
 
     /// <summary>
     /// レンダリングをスキップするかどうか(描画オブジェクトが無いときは描画をスキップする)
@@ -76,12 +75,12 @@ public:
     /// <summary>
     /// モデルメッシュのレンダリング
     /// </summary>
-    /// <param name="_entityTransform">エンティティのトランスフォーム</param>
+    /// <param name="_entityMatrix">エンティティのトランスフォーム</param>
     /// <param name="_commandList">コマンドリスト</param>
     /// <param name="_skinningAnimationComponent">スキニングアニメーションコンポーネント</param>
     /// <param name="_renderer">モデルメッシュレンダラー</param>
     void RenderModelMesh(
-        Transform* _entityTransform,
+        const Matrix* _entityMatrix,
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
         SkinningAnimationComponent* _skinningAnimationComponent,
         ModelMeshRenderer* _renderer);
@@ -99,7 +98,7 @@ private:
     struct RenderingData {
         SkinningAnimationComponent* _skinningAnimationComponent;
         ModelMeshRenderer* _renderer;
-        Transform* _entityTransform;
+        const Matrix* _entityMatrix;
     };
 
 private:

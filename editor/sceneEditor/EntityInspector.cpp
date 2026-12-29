@@ -1,7 +1,7 @@
 #include "EntityInspector.h"
 #include "EntityInspectorCommands.h"
 
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 
 /// engine
 #define RESOURCE_DIRECTORY
@@ -13,13 +13,16 @@
 #include "scene/SceneJsonRegistry.h"
 
 /// ECS
+#include "component/transform/TransformComponents.h"
 #include "system/SystemRunner.h"
+#include "system/transform/TransformHierarchy.h"
 
 // scene
 #include "scene/SceneManager.h"
 
 /// editor
 #include "editor/EditorController.h"
+#include "editor/sceneEditor/ComponentDescriptorDrawer.h"
 #include "editor/sceneEditor/SceneEditor.h"
 #include "editor/sceneEditor/SystemInspector.h"
 
@@ -36,7 +39,6 @@ EntityInspectorArea::~EntityInspectorArea() {}
 void EntityInspectorArea::Initialize() {
     AddRegion(::std::make_shared<EntityInformationRegion>(this));
     AddRegion(::std::make_shared<EntityComponentRegion>(this));
-    AddRegion(::std::make_shared<EntitySystemRegion>(this));
 }
 void EntityInspectorArea::Finalize() {
     for (auto& [name, region] : regions_) {
@@ -108,6 +110,42 @@ void EntityInformationRegion::DrawGui() {
         auto command = ::std::make_unique<ChangeEntityShouldSaveCommand>(parentArea_, editEntityHandle, !ShouldSave /*変更前に戻す*/);
         OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
     }
+
+    // 座標の親。姿勢を持つ Entity 同士でだけ選べる
+    const EntityRepository* entities    = currentScene->GetEntityRepository();
+    const TransformHierarchy* hierarchy = currentScene->GetTransformHierarchy();
+    const EntityRef editRef             = entities->GetRef(editEntityHandle);
+    if (hierarchy->HasPose(editRef)) {
+        const EntityRef parent       = hierarchy->GetParent(editRef);
+        const ::std::string preview  = parent.IsValid() ? entities->GetEntities()[parent.index_].GetUniqueID() : "(none)";
+        const ::std::string comboTag = "Parent##" + handleStr;
+        if (::ImGui::BeginCombo(comboTag.c_str(), preview.c_str())) {
+            // 走査中は Chunk を動かせないが、コマンドは積まれるだけで実行は後なので問題ない
+            const auto select = [&](const EntityHandle& _newParent) {
+                OriGine::EditorController::GetInstance()->PushCommand(::std::make_unique<ChangeParentCommand>(parentArea_, editEntityHandle, _newParent));
+            };
+            if (::ImGui::Selectable("(none)", !parent.IsValid()) && parent.IsValid()) {
+                select(EntityHandle());
+            }
+            currentScene->ForEachComponent<Matrix>([&](const EntityHandle& _handle, Matrix&) {
+                const EntityRef candidate = entities->GetRef(_handle);
+                if (!hierarchy->HasPose(candidate)) {
+                    return;
+                }
+                // 自分と自分の子孫を親にすると循環するので、候補に出さない
+                for (EntityRef ancestor = candidate; ancestor.IsValid(); ancestor = hierarchy->GetParent(ancestor)) {
+                    if (ancestor == editRef) {
+                        return;
+                    }
+                }
+                const bool selected = candidate == parent;
+                if (::ImGui::Selectable(entities->GetEntities()[candidate.index_].GetUniqueID().c_str(), selected) && !selected) {
+                    select(_handle);
+                }
+            });
+            ::ImGui::EndCombo();
+        }
+    }
 }
 void EntityInformationRegion::Finalize() {}
 
@@ -145,129 +183,63 @@ void EntityComponentRegion::DrawGui() {
 
     ::ImGui::Spacing();
 
-    Scene* editScene = parentArea_->GetParentWindow()->GetCurrentScene();
+    // 型を知らずに、このエンティティの Archetype の mask(型ID の集合)を辿り、実際に持つ型だけ描く。
+    // エディタ専用の低頻度パス(1フレームに1回、エンティティ選択中のみ)。
+    ComponentRegistry* registry = ComponentRegistry::GetInstance();
+    const ComponentMask mask    = currentScene->GetComponentMask(editEntityHandle);
 
-    for (const auto& [componentTypeName, components] : editScene->GetComponentRepositoryRef()->GetAllComponentsOfEntity(editEntityHandle)) {
-        if (::ImGui::CollapsingHeader(componentTypeName.c_str())) {
-            ::ImGui::Indent();
-            if (components.size() > 1) {
-                int32_t componentIndex = 0;
-                ::std::string label    = "";
-                for (const auto& component : components) {
-                    label = componentTypeName + ::std::to_string(componentIndex);
-
-                    if (::ImGui::Button(::std::string("X##" + label).c_str())) {
-                        auto removeCommand = ::std::make_unique<RemoveComponentFromEditListCommand>(parentArea_, componentTypeName, componentIndex);
-                        OriGine::EditorController::GetInstance()->PushCommand(::std::move(removeCommand));
-                        continue; // ボタンが押されたら次のコンポーネントへ
-                    }
-                    ::ImGui::SameLine();
-
-                    label = ::std::format("{} : [{}]##{}", componentTypeName, ::std::to_string(componentIndex), editEntity->GetUniqueID());
-                    if (::ImGui::TreeNode(label.c_str())) {
-                        component->Edit(editScene, editEntityHandle, label);
-                        ::ImGui::TreePop();
-                    }
-
-                    ++componentIndex;
-                }
-            } else if (components.size() == 1) {
-                const auto& component = components.back();
-
-                ::std::string label = "";
-                label               = componentTypeName;
-
-                if (::ImGui::Button(::std::string("X##" + label).c_str())) {
-                    auto removeCommand = ::std::make_unique<RemoveComponentFromEditListCommand>(parentArea_, componentTypeName, 0);
-                    OriGine::EditorController::GetInstance()->PushCommand(::std::move(removeCommand));
-                    continue; // ボタンが押されたら次のコンポーネントへ
-                }
-                ::ImGui::SameLine();
-
-                ::ImGui::Text("%s", componentTypeName.c_str());
-
-                label = ::std::format("{}:[{}]{}", componentTypeName, ::std::to_string(0), editEntity->GetUniqueID());
-                component->Edit(editScene, editEntityHandle, label);
-            }
-            ::ImGui::Unindent();
+    for (uint32_t typeId = 0; typeId < kMaxComponentTypes; ++typeId) {
+        if (!mask.test(typeId)) {
+            continue;
         }
+
+        const std::string& typeName = registry->GetTypeName(typeId);
+
+        if (!::ImGui::CollapsingHeader(typeName.c_str())) {
+            continue;
+        }
+        ::ImGui::Indent();
+
+        // この型のディスクリプタは1回だけ引けばよい(同じ型の複数インデックスで共通)。
+        const TypeDesc* desc = GetTypeDescriptor(typeId);
+        if (desc && ::std::string(desc->typeName_) != typeName) {
+            // ここに来るのは ComponentRegistry の型名<->型ID対応と生成コードが登録した typeId_ が
+            // ずれている場合だけ(通常はあり得ない)。オフセット経由の書き込みは型の取り違えが
+            // 即クラッシュに繋がるため、疑わしい場合は編集経路ごと止める(書き込まない)。
+            LOG_ERROR("EntityComponentRegion: 型ID {} のディスクリプタ名 '{}' が ComponentRegistry の型名 '{}' と一致しません。編集を無効化します。",
+                typeId, desc->typeName_, typeName);
+            desc = nullptr;
+        }
+
+        // 1 Entity につき同じ型は1個になったので、旧実装の「同じ型の複数インデックス」のループは無い
+        {
+            const ::std::string& instanceLabel = typeName;
+
+            if (::ImGui::Button(::std::string("X##" + instanceLabel + editEntity->GetUniqueID()).c_str())) {
+                auto removeCommand = ::std::make_unique<RemoveComponentFromEditListCommand>(parentArea_, typeName);
+                OriGine::EditorController::GetInstance()->PushCommand(::std::move(removeCommand));
+            } else {
+                ::ImGui::SameLine();
+                ::ImGui::Text("%s", instanceLabel.c_str());
+
+                if (!desc) {
+                    // 10型(tools/ReflectionCodeGen/targets.txt)以外は未登録。黙って何も出さないのが
+                    // 一番悪いので、削除以外は編集できないことを明示する。
+                    ::ImGui::TextDisabled("  (型ディスクリプタが未登録のため値は編集できません)");
+                } else if (void* comp = currentScene->GetComponentRaw(editEntityHandle, typeId)) {
+                    ::ImGui::Indent();
+                    DrawComponentFieldsViaDescriptor(comp, *desc, editEntity->GetUniqueID() + "_" + instanceLabel);
+                    ::ImGui::Unindent();
+                }
+            }
+        }
+
+        ::ImGui::Unindent();
     }
 
     ::ImGui::Unindent();
 }
 void EntityComponentRegion::Finalize() {}
-
-EntitySystemRegion::EntitySystemRegion(EntityInspectorArea* _parent)
-    : Editor::Region(nameof<EntitySystemRegion>()), parentArea_(_parent) {}
-EntitySystemRegion::~EntitySystemRegion() {}
-void EntitySystemRegion::Initialize() {}
-void EntitySystemRegion::DrawGui() {
-    auto currentScene             = parentArea_->GetParentWindow()->GetCurrentScene();
-    EntityHandle editEntityHandle = parentArea_->GetEditEntityHandle();
-    auto editEntity               = currentScene->GetEntityRepositoryRef()->GetEntity(editEntityHandle);
-
-    ::ImGui::SeparatorText("Entity Systems");
-    ::ImGui::Spacing();
-
-    if (!editEntity) {
-        return;
-    }
-
-    ::ImGui::Indent();
-
-    if (::ImGui::Button("+ System")) {
-        auto selectAddSystemArea = parentArea_->GetParentWindow()->GetAreas().find("SelectAddSystemArea")->second.get();
-        if (selectAddSystemArea) {
-            auto selectArea = dynamic_cast<SelectAddSystemArea*>(selectAddSystemArea);
-            if (selectArea) {
-                ::std::list<EntityHandle> targets = {editEntityHandle};
-                auto SetTargetsCommand            = ::std::make_unique<SetSystemTargetEntitiesCommand>(selectArea, targets);
-                OriGine::EditorController::GetInstance()->PushCommand(::std::move(SetTargetsCommand));
-                selectArea->SetOpen(true);
-                selectArea->SetFocused(true);
-            } else {
-                LOG_ERROR("Failed to cast SelectAddSystemArea.");
-            }
-        } else {
-            LOG_ERROR("SelectAddSystemArea not found in parent window.");
-        }
-    }
-
-    auto& systemMap = parentArea_->GetSystemMap();
-    for (size_t i = 0; i < systemMap.size(); ++i) {
-        auto& systems = systemMap[i];
-        if (systems.empty()) {
-            continue;
-        }
-        if (::ImGui::CollapsingHeader(kSystemCategoryString[i].c_str())) {
-            ::ImGui::Indent();
-            for (auto& [systemName, system] : systems) {
-                ::std::string popupId = "ConfirmRemoveSystem##" + systemName;
-                if (::ImGui::Button(systemName.c_str())) {
-                    ::ImGui::OpenPopup(popupId.c_str());
-                }
-                if (::ImGui::BeginPopup(popupId.c_str())) {
-                    ::ImGui::Text("Are you sure you want to remove the system '%s'?", systemName.c_str());
-                    if (::ImGui::Button("Yes")) {
-                        ::std::list<EntityHandle> editEntityHandles = {editEntityHandle};
-                        auto command                                = ::std::make_unique<RemoveSystemCommand>(editEntityHandles, systemName, system->GetCategory());
-                        OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
-                        ::ImGui::CloseCurrentPopup();
-                    }
-                    ::ImGui::SameLine();
-                    if (::ImGui::Button("No")) {
-                        ::ImGui::CloseCurrentPopup();
-                    }
-                    ::ImGui::EndPopup();
-                }
-            }
-            ::ImGui::Unindent();
-        }
-    }
-
-    ::ImGui::Unindent();
-}
-void EntitySystemRegion::Finalize() {}
 
 SelectAddComponentArea::SelectAddComponentArea(SceneEditorWindow* _parentWindow)
     : Editor::Area(nameof(this)), parentWindow_(_parentWindow) {
@@ -432,207 +404,10 @@ void SelectAddComponentArea::ComponentListRegion::DrawGui() {
 
 void SelectAddComponentArea::ComponentListRegion::Finalize() {}
 
-SelectAddSystemArea::SelectAddSystemArea(SceneEditorWindow* _parentWindow)
-    : Editor::Area(nameof<SelectAddSystemArea>()), parentWindow_(_parentWindow) {}
-SelectAddSystemArea::~SelectAddSystemArea() {}
-
-void SelectAddSystemArea::Initialize() {
-    AddRegion(::std::make_shared<SystemListRegion>(this));
-
-    isOpen_.Set(false); // 初期状態では閉じている
-    isFocused_.Set(false); // 初期状態ではフォーカスされていない
-}
-void SelectAddSystemArea::DrawGui() {
-    bool isOpen = isOpen_.Current();
-
-    if (!isOpen) {
-        isOpen_.Set(isOpen);
-        isFocused_.Set(::ImGui::IsWindowFocused());
-        UpdateFocusAndOpenState();
-        return;
-    }
-
-    if (::ImGui::Begin(name_.c_str(), &isOpen)) {
-        if (!::ImGui::IsWindowFocused()) {
-            ::ImGui::SetWindowFocus(); // このウィンドウを最前面に
-        }
-
-        areaSize_ = ::ImGui::GetWindowSize();
-
-        for (auto& [name, region] : regions_) {
-            if (region) {
-                ::ImGui::BeginGroup();
-                region->DrawGui();
-                ::ImGui::EndGroup();
-            }
-        }
-    }
-
-    isOpen_.Set(isOpen);
-    isFocused_.Set(::ImGui::IsWindowFocused());
-    UpdateFocusAndOpenState();
-
-    ::ImGui::End();
-}
-void SelectAddSystemArea::Finalize() {
-    Editor::Area::Finalize();
-    systemTypeNames_.clear(); // システムのタイプ名をクリア
-    targetEntityHandles_.clear(); // 対象のエンティティIDリストをクリア
-}
-void SelectAddSystemArea::SetTargets(const ::std::list<EntityHandle>& _targets) {
-    targetEntityHandles_ = _targets;
-}
-
-SelectAddSystemArea::SystemListRegion::SystemListRegion(SelectAddSystemArea* _parentArea) : Editor::Region(nameof(this)), parentArea_(_parentArea) {}
-SelectAddSystemArea::SystemListRegion::~SystemListRegion() {}
-void SelectAddSystemArea::SystemListRegion::Initialize() {
-}
-void SelectAddSystemArea::SystemListRegion::DrawGui() {
-    ::std::string label = "Search##SelectAddSystem";
-    ::ImGui::InputText(label.c_str(), &searchBuff_[0], sizeof(char) * 256);
-    searchBuff_ = ::std::string(searchBuff_.c_str());
-
-    float parentHeight = ::ImGui::GetWindowHeight();
-    float itemHeight   = ::ImGui::GetItemRectSize().y * 2.f; // 直前のアイテムの高さ
-    float padding      = ::ImGui::GetStyle().WindowPadding.y * 6.f;
-
-    // 必要に応じてパディングを2倍（上下分）にする場合も
-    float childHeight = parentHeight - (itemHeight + padding);
-
-    ::ImGui::BeginChild(
-        "ComponentList",
-        ImVec2(0, childHeight),
-        ImGuiChildFlags_Border | ImGuiChildFlags_AlwaysUseWindowPadding);
-
-    auto sceneEditorWindow = OriGine::EditorController::GetInstance()->GetWindow<SceneEditorWindow>();
-    auto currentScene      = sceneEditorWindow->GetCurrentScene();
-    auto systemInspector   = dynamic_cast<SystemInspectorArea*>(sceneEditorWindow->GetArea(nameof<SystemInspectorArea>()).get());
-    auto& systemsMap       = systemInspector->GetSystemMap();
-
-    const auto& c         = EditorConfig::Color::kWinSelectColor;
-    ImVec4 winSelectColor = ImVec4(c[R], c[G], c[B], c[A]);
-    ::ImGui::PushStyleColor(ImGuiCol_Header, winSelectColor);
-    ::ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(c[R], c[G], c[B], EditorConfig::Color::kWinSelectHeaderAlpha));
-    ::ImGui::PushStyleColor(ImGuiCol_HeaderActive, winSelectColor);
-
-    if (searchBuff_.empty()) {
-        // カテゴリごとに見出しをつけて表示
-        for (size_t i = 0; i < systemsMap.size(); ++i) {
-            auto& systemsByCategory = systemsMap[i];
-            if (systemsByCategory.empty()) {
-                continue;
-            }
-            const ::std::string& categoryName = kSystemCategoryString[i];
-            if (::ImGui::CollapsingHeader(categoryName.c_str())) {
-                ::ImGui::Indent();
-                for (auto& [name, priority] : systemsByCategory) {
-                    std::shared_ptr<OriGine::ISystem> system = currentScene->GetSystem(name);
-
-                    if (!system) {
-                        continue;
-                    }
-                    if (!system->IsActive()) {
-                        continue;
-                    }
-
-                    bool isSelected = ::std::find(parentArea_->systemTypeNames_.begin(), parentArea_->systemTypeNames_.end(), name) != parentArea_->systemTypeNames_.end();
-                    if (::ImGui::Selectable(name.c_str(), isSelected)) {
-                        if (!isSelected) {
-                            if (!::ImGui::GetIO().KeyShift) {
-                                auto clearCommand = ::std::make_unique<ClearSystemNamesCommand>(parentArea_);
-                                OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearCommand));
-                            }
-                            auto command = ::std::make_unique<AddSystemNamesCommand>(parentArea_, name);
-                            OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
-                        } else {
-                            auto command = ::std::make_unique<RemoveSystemNamesCommand>(parentArea_, name);
-                            OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
-                        }
-                    }
-                }
-                ::ImGui::Unindent();
-            }
-        }
-    } else {
-        // 検索結果のみカテゴリ見出しなしで表示
-        for (size_t i = 0; i < systemsMap.size(); ++i) {
-            auto& systemsByCategory = systemsMap[i];
-            for (auto& [name, priority] : systemsByCategory) {
-                std::shared_ptr<OriGine::ISystem> system = currentScene->GetSystem(name);
-
-                if (!system) {
-                    continue;
-                }
-                if (!system->IsActive()) {
-                    continue;
-                }
-
-                if (name.find(searchBuff_) == ::std::string::npos) {
-                    continue;
-                }
-
-                bool isSelected = ::std::find(parentArea_->systemTypeNames_.begin(), parentArea_->systemTypeNames_.end(), name) != parentArea_->systemTypeNames_.end();
-                if (::ImGui::Selectable(name.c_str(), isSelected)) {
-                    if (!isSelected) {
-                        if (!::ImGui::GetIO().KeyShift) {
-                            auto clearCommand = ::std::make_unique<ClearSystemNamesCommand>(parentArea_);
-                            OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearCommand));
-                        }
-                        auto command = ::std::make_unique<AddSystemNamesCommand>(parentArea_, name);
-                        OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
-                    } else {
-                        auto command = ::std::make_unique<RemoveSystemNamesCommand>(parentArea_, name);
-                        OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
-                    }
-                }
-            }
-        }
-    }
-    ::ImGui::PopStyleColor(3);
-
-    ::ImGui::EndChild();
-
-    ::ImGui::Spacing();
-
-    if (parentArea_->systemTypeNames_.empty()) {
-        bool selected = false;
-        ::ImGui::Selectable("OK", &selected, ImGuiSelectableFlags_Disabled);
-    } else {
-        if (::ImGui::Button("OK")) {
-            auto addSystemCommand = ::std::make_unique<AddSystemsForTargetEntitiesCommand>(parentArea_, parentArea_->targetEntityHandles_, parentArea_->systemTypeNames_);
-            OriGine::EditorController::GetInstance()->PushCommand(::std::move(addSystemCommand));
-            auto clearEntitiesCommand = ::std::make_unique<ClearSystemTargetEntitiesCommand>(parentArea_);
-            OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearEntitiesCommand));
-            auto clearSystemNamesCommand = ::std::make_unique<ClearSystemNamesCommand>(parentArea_);
-            OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearSystemNamesCommand));
-            parentArea_->isOpen_.Set(false);
-            parentArea_->isFocused_.Set(false);
-        }
-    }
-    ::ImGui::SameLine();
-    if (::ImGui::Button("CANCEL")) {
-        auto clearEntitiesCommand = ::std::make_unique<ClearSystemTargetEntitiesCommand>(parentArea_);
-        OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearEntitiesCommand));
-        auto clearSystemNamesCommand = ::std::make_unique<ClearSystemNamesCommand>(parentArea_);
-        OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearSystemNamesCommand));
-        parentArea_->isOpen_.Set(false);
-        parentArea_->isFocused_.Set(false);
-    }
-}
-void SelectAddSystemArea::SystemListRegion::Finalize() {}
-
 #pragma endregion
 
 void SelectAddComponentArea::RemoveComponentTypeName(const ::std::string& _name) {
     auto& names = componentTypeNames_;
-    auto it     = ::std::remove(names.begin(), names.end(), _name);
-    if (it != names.end()) {
-        names.erase(it, names.end());
-    }
-}
-
-void SelectAddSystemArea::RemoveSystemTypeName(const ::std::string& _name) {
-    auto& names = systemTypeNames_;
     auto it     = ::std::remove(names.begin(), names.end(), _name);
     if (it != names.end()) {
         names.erase(it, names.end());

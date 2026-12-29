@@ -10,16 +10,16 @@ namespace OriGine {
 /// Sphereコライダー。
 /// ローカル空間の中心(center_)と半径(radius_)で形状を表す。
 /// </summary>
-class SphereCollider
+class ORIGINE_API SphereCollider
     : public Collider<Bounds::Sphere> {
     /// <summary>
     /// SphereColliderの状態をJSONへ書き出す
     /// </summary>
-    friend void to_json(nlohmann::json& _json, const SphereCollider& _s);
+    friend ORIGINE_API void to_json(nlohmann::json& _json, const SphereCollider& _s);
     /// <summary>
     /// JSONからSphereColliderの状態を復元する
     /// </summary>
-    friend void from_json(const nlohmann::json& _json, SphereCollider& _s);
+    friend ORIGINE_API void from_json(const nlohmann::json& _json, SphereCollider& _s);
 
 public:
     SphereCollider() : Collider<Bounds::Sphere>() {}
@@ -31,18 +31,18 @@ public:
     /// <param name="_scene">対象シーン</param>
     /// <param name="_entity">対象エンティティ</param>
     /// <param name="_parentLabel">ImGuiのID衝突を避けるための親ラベル</param>
-    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel) override;
+    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
 
-    /// <summary>
-    /// ローカル形状(shape_)とTransformの現在値から、ワールド空間のSphere(worldShape_)を再計算する
-    /// </summary>
-    void CalculateWorldShape() override;
+    // CalculateWorldShape()はここにはない。ローカル形状(shape_)とTransformから
+    // ワールド空間のSphere(worldShape_)を計算する式自体はSphereCollider.cppの
+    // Bounds::CalculateWorldShape(const Sphere&, Sphere&, const EmbeddedTransform&, const Quaternion*)に移した
+    // (Collider<Bounds::Sphere>::CalculateWorldShape()が形状型で選んで呼ぶ。Phase 3 3B)。
 
     /// <summary>
     /// ワールド空間のAABBを取得する
     /// </summary>
     /// <returns>広域フェーズ（空間ハッシュ登録など）に使うワールド空間の外接AABB</returns>
-    Bounds::AABB ToWorldAABB() const override;
+    Bounds::AABB ToWorldAABB() const;
 
 public: // accessor
     const Vec3f& GetLocalCenter() const { return shape_.center_; }

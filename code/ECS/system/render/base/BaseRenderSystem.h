@@ -1,6 +1,8 @@
 #pragma once
 
 #include "system/ISystem.h"
+// 派生システムが QueryDetail::ForEachRow で DispatchRenderers を書くため
+#include "system/QuerySystem.h"
 
 /// stl
 #include <memory>
@@ -68,10 +70,12 @@ public:
     virtual void Rendering();
 
     /// <summary>
-    /// エンティティに関連する描画情報をレンダリングパイプラインに登録する
+    /// 描画対象のコンポーネントを持つ全 Entity を走査し、描画情報をレンダリングパイプラインに登録する。
+    /// 対象は entities_ への登録ではなくコンポーネントで決まる。
+    /// 派生は QueryDetail::ForEachRow&lt;描画に使うコンポーネント...&gt; で走査する(走査中に構造変更をしてはいけない)。
+    /// 1 システムにつき1回の仮想呼び出しにして、Entity ごとの仮想呼び出しをホットループに入れない。
     /// </summary>
-    /// <param name="_entity">対象のエンティティハンドル</param>
-    virtual void DispatchRenderer(const EntityHandle& /*_entity*/){};
+    virtual void DispatchRenderers(){};
 
     /// <summary>
     /// レンダリングをスキップするかどうかを判定する

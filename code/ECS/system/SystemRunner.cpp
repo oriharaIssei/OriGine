@@ -287,59 +287,6 @@ void SystemRunner::DeactivateSystem(const std::string& _systemName) {
 }
 
 /// <summary>
-/// 指定したシステムにエンティティを登録する
-/// </summary>
-/// <param name="_systemTypeName">対象のシステム名</param>
-/// <param name="_handle">対象のエンティティハンドル</param>
-void SystemRunner::RegisterEntity(const std::string& _systemTypeName, const EntityHandle& _handle) {
-    // システム名からシステムを取得し、エンティティを登録
-    auto systemItr = systems_.find(_systemTypeName);
-    if (systemItr == systems_.end()) {
-        LOG_ERROR("SystemRunner: System '{}' not found .", _systemTypeName);
-        return;
-    }
-
-    if (systemItr->second.get()) {
-        systemItr->second.get()->AddEntity(_handle);
-    } else {
-        LOG_ERROR("SystemRunner: System '{}' not found.", _systemTypeName);
-    }
-}
-
-/// <summary>
-/// 指定したシステムからエンティティを削除する
-/// </summary>
-/// <param name="_systemTypeName">対象のシステム名</param>
-/// <param name="_handle">対象のエンティティハンドル</param>
-void SystemRunner::RemoveEntity(const std::string& _systemTypeName, const EntityHandle& _handle) {
-    // システム名からシステムを取得し、エンティティを登録
-    auto systemItr = systems_.find(_systemTypeName);
-    if (systemItr == systems_.end()) {
-        LOG_ERROR("SystemRunner: System '{}' not found .", _systemTypeName);
-        return;
-    }
-    // システム名からシステムを取得し、エンティティを削除
-    if (systemItr->second) {
-        systemItr->second->RemoveEntity(_handle);
-    } else {
-        LOG_ERROR("SystemRunner: System '{}' not found.", _systemTypeName);
-    }
-}
-
-/// <summary>
-/// 全てのシステムから指定したエンティティを削除する
-/// </summary>
-/// <param name="_handle">対象のエンティティハンドル</param>
-void SystemRunner::RemoveEntityFromAllSystems(const EntityHandle& _handle) {
-    // 各システムからエンティティを削除
-    for (auto& [name, system] : systems_) {
-        if (system) {
-            system->RemoveEntity(_handle);
-        }
-    }
-}
-
-/// <summary>
 /// システム名からシステムを取得する
 /// </summary>
 /// <param name="_systemName">システム名</param>

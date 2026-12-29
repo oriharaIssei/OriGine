@@ -30,7 +30,32 @@ void RaytracingScene::Finalize() {
         }
         blasMap_.clear();
     }
+    for (auto& [buffer, shared] : sharedBlasMap_) {
+        shared.blas.Finalize();
+    }
+    sharedBlasMap_.clear();
     tlas_.Finalize();
+}
+
+static void CreateBlas(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, BottomLevelAccelerationStructure& _blas, TextureColorMesh& _mesh, bool _isDynamic) {
+    _blas.CreateResource(
+        _device,
+        _commandList,
+        _mesh.GetVertexBuffer().GetResource()->GetGPUVirtualAddress(),
+        _mesh.GetVertexSize(),
+        _mesh.GetIndexBuffer().GetResource()->GetGPUVirtualAddress(),
+        _mesh.GetIndexSize(),
+        _isDynamic);
+}
+
+ID3D12Resource* RaytracingScene::GetOrCreateSharedBlas(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, TextureColorMesh& _mesh) {
+    const auto& buffer = _mesh.GetVertexBuffer().GetResource();
+    auto [it, isNew]   = sharedBlasMap_.try_emplace(buffer.Get());
+    if (isNew) {
+        it->second.vertexBuffer = buffer;
+        CreateBlas(_device, _commandList, it->second.blas, _mesh, false);
+    }
+    return it->second.blas.GetResultResource().GetResource().Get();
 }
 
 /// <summary>
@@ -39,31 +64,25 @@ void RaytracingScene::Finalize() {
 /// <remarks>
 /// BLASはメッシュ単体（頂点・インデックスバッファ）が持つ三角形群の空間構造で、メッシュ1つにつき1つ持つ。
 /// 同じメッシュを使い回すインスタンスが複数あっても、頂点データそのものが変化しない限りBLASは共有できるため、
-/// メッシュハンドル単位でキャッシュ(blasMap_)しておき、初回のみ構築し以降は更新のみを行う。
+/// 頂点が動かないものは頂点バッファ単位(sharedBlasMap_)、動くものはメッシュハンドル単位(blasMap_)でキャッシュする。
 /// スキニングアニメーション等で頂点位置が変化するメッシュ(isDynamic)は毎フレームUpdateが必要になる。
 /// </remarks>
 void RaytracingScene::UpdateBlases(
     ID3D12Device8* _device,
     ID3D12GraphicsCommandList6* _commandList,
-    const std::vector<RaytracingMeshEntry>& _entries) {
-    for (const auto& entry : _entries) {
-        auto it = blasMap_.find(entry.meshHandle);
-        if (it == blasMap_.end()) {
-            // BLAS未作成なら作成
-            BottomLevelAccelerationStructure blas;
-            blas.CreateResource(
-                _device,
-                _commandList,
-                entry.mesh->GetVertexBuffer().GetResource()->GetGPUVirtualAddress(),
-                entry.mesh->GetVertexSize(),
-                entry.mesh->GetIndexBuffer().GetResource()->GetGPUVirtualAddress(),
-                entry.mesh->GetIndexSize(),
-                entry.isDynamic);
-            blasMap_.emplace(entry.meshHandle, std::move(blas));
+    std::vector<RaytracingMeshEntry>& _entries) {
+    for (auto& entry : _entries) {
+        if (!entry.isDynamic) {
+            entry.blas = GetOrCreateSharedBlas(_device, _commandList, *entry.mesh);
+            continue;
+        }
+        auto [it, isNew] = blasMap_.try_emplace(entry.meshHandle);
+        if (isNew) {
+            CreateBlas(_device, _commandList, it->second, *entry.mesh, true);
         } else {
-            // BLAS更新
             it->second.Update(_commandList);
         }
+        entry.blas = it->second.GetResultResource().GetResource().Get();
     }
 }
 
@@ -77,24 +96,25 @@ void RaytracingScene::UpdateBlases(
 /// オブジェクトの位置やBLASの中身が変わるたびに再構築・更新する必要がある。
 /// 初回のみCreateResource(フル構築)し、以降は差分更新(Update)で済ませることでコストを抑える。
 /// </remarks>
-void RaytracingScene::UpdateTlas(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, const std::vector<RayTracingInstance>& _instances) {
-    if (_instances.empty()) {
+void RaytracingScene::UpdateTlas(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, const std::vector<RayTracingInstance>& _instances,
+    uint32_t _gpuCount, const std::function<void(D3D12_GPU_VIRTUAL_ADDRESS)>& _recordGpuInstances) {
+    if (_instances.empty() && _gpuCount == 0) {
+        // 前のフレームの TLAS を残すと、もう居ない物の影が落ち続ける
+        if (tlasIsCreated_) {
+            tlas_.Finalize();
+            tlasIsCreated_ = false;
+        }
         return;
     }
-
-    if (!tlasIsCreated_) {
-        tlas_.CreateResource(_device, _commandList, _instances, true);
-        tlasIsCreated_ = true;
-    } else {
-        tlas_.Update(_device, _commandList, _instances);
-    }
+    tlas_.Build(_device, _commandList, _instances, _gpuCount, _recordGpuInstances);
+    tlasIsCreated_ = true;
 }
 
 /// <summary>
-/// TLASが未構築、またはBLASが1つも無ければ「シーンが空」とみなす。
+/// TLASが未構築なら「シーンが空」とみなす。
 /// </summary>
 bool OriGine::RaytracingScene::IsEmpty() const {
-    return !tlasIsCreated_ || blasMap_.empty();
+    return !tlasIsCreated_;
 }
 
 /// <summary>

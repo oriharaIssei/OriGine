@@ -58,7 +58,7 @@ void SpriteRenderSystem::Rendering() {
     std::sort(
         rendererHandles_.begin(),
         rendererHandles_.end(),
-        [](std::pair<int32_t, ComponentHandle>& a, std::pair<int32_t, ComponentHandle>& b) {
+        [](std::pair<int32_t, EntityHandle>& a, std::pair<int32_t, EntityHandle>& b) {
             return a.first < b.first;
         });
 
@@ -116,22 +116,16 @@ void SpriteRenderSystem::Rendering() {
 }
 
 /// <summary>
-/// エンティティのスプライトレンダラーを登録する
+/// SpriteRenderer を持つ全 Entity のスプライトレンダラーを登録する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void SpriteRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    std::vector<SpriteRenderer> renderers = GetComponents<SpriteRenderer>(_entity);
-
-    if (renderers.empty()) {
-        return;
-    }
-    for (auto& renderer : renderers) {
-        if (!renderer.IsRender()) {
-            continue;
+void SpriteRenderSystem::DispatchRenderers() {
+    QueryDetail::ForEachRow<SpriteRenderer>(*GetComponentRepository(), [this](EntityId _id, SpriteRenderer& _renderer) {
+        if (!_renderer.IsRender()) {
+            return;
         }
 
-        rendererHandles_.push_back({renderer.GetRenderPriority(), renderer.GetHandle()});
-    }
+        rendererHandles_.push_back({_renderer.GetRenderPriority(), GetEntityHandle(_id)}); // ComponentHandle 廃止: Entity で引く(1 Entity 1個)
+    });
 }
 
 /// <summary>

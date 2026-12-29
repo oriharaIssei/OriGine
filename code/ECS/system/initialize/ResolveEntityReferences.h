@@ -22,12 +22,10 @@ public:
     /// </summary>
     void Finalize() override;
 
-private:
     /// <summary>
-    /// エンティティの更新（Entity間の参照を解決する）
+    /// EntityReferenceList を持つ全 Entity について、参照先の Entity ファイルを読み込む
     /// </summary>
-    /// <param name="_handle">エンティティハンドル</param>
-    void UpdateEntity(const EntityHandle& _handle) override;
+    void Update() override;
 };
 
 } // namespace OriGine

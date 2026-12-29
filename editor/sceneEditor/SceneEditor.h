@@ -2,7 +2,7 @@
 
 #include "editor/IEditor.h"
 
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 
 /// stl
 #include <list>
@@ -26,7 +26,7 @@
 /// <summary>
 /// 1つのシーンを編集するためのウィンドウ(Editor)
 /// </summary>
-class SceneEditorWindow
+class ORIGINE_API SceneEditorWindow
     : public Editor::Window {
 public:
     SceneEditorWindow() : Editor::Window(nameof<SceneEditorWindow>()) {}
@@ -82,6 +82,7 @@ public:
 private:
     ::std::list<OriGine::EntityHandle> entityHandles_;
     ::std::string componentTypeName_; // 追加するコンポーネントのタイプ名
+    ::std::list<::std::pair<OriGine::EntityHandle, OriGine::ComponentMask>> added_; // Execute で実際に足した型(姿勢の型は1つ足すと4つ付くので、型名ではなくマスクで持つ)
 };
 /// <summary>
 /// コンポーネントを削除するコマンド
@@ -89,8 +90,8 @@ private:
 class RemoveComponentCommand
     : public IEditCommand {
 public:
-    RemoveComponentCommand(OriGine::EntityHandle _entityHandle, const ::std::string& _compTypeName, int32_t _compIndex)
-        : entityHandle_(_entityHandle), componentTypeName_(_compTypeName), componentIndex_(_compIndex) {}
+    RemoveComponentCommand(OriGine::EntityHandle _entityHandle, const ::std::string& _compTypeName)
+        : entityHandle_(_entityHandle), componentTypeName_(_compTypeName) {}
     ~RemoveComponentCommand() override = default;
     void Execute() override;
     void Undo() override;
@@ -99,41 +100,7 @@ private:
     OriGine::EntityHandle entityHandle_;
 
     // nlohmann::json componentData_; // 削除するコンポーネントのデータ
-    int32_t componentIndex_ = -1; // 削除するコンポーネントのインデックス
     ::std::string componentTypeName_; // 削除するコンポーネントのタイプ名
-};
-
-/// <summary>
-/// システムを追加するコマンド
-/// </summary>
-class AddSystemCommand
-    : public IEditCommand {
-public:
-    AddSystemCommand(const ::std::list<OriGine::EntityHandle>& _entityHandles, const ::std::string& _systemTypeName, OriGine::SystemCategory _category);
-    ~AddSystemCommand() override = default;
-    void Execute() override;
-    void Undo() override;
-
-private:
-    ::std::list<OriGine::EntityHandle> entityHandles_; // 対象のエンティティIDリスト
-    ::std::string systemTypeName_; // 追加するシステムのタイプ名
-    OriGine::SystemCategory systemCategory_; // システムのカテゴリ
-};
-/// <summary>
-/// システムを削除するコマンド
-/// </summary>
-class RemoveSystemCommand
-    : public IEditCommand {
-public:
-    RemoveSystemCommand(const ::std::list<OriGine::EntityHandle>& _entityHandles, const ::std::string& _systemTypeName, OriGine::SystemCategory _category);
-    ~RemoveSystemCommand() override = default;
-    void Execute() override;
-    void Undo() override;
-
-private:
-    ::std::list<OriGine::EntityHandle> entityHandles_; // 対象のエンティティIDリスト
-    ::std::string systemTypeName_; // 削除するシステムのタイプ名
-    OriGine::SystemCategory systemCategory_; // システムのカテゴリ
 };
 
 #endif // _DEBUG

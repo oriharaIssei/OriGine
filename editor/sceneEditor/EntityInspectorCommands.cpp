@@ -1,6 +1,6 @@
 #include "EntityInspectorCommands.h"
 
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 
 /// engine
 #define RESOURCE_DIRECTORY
@@ -9,11 +9,12 @@
 #include "EngineInclude.h"
 
 /// scene
-#include "scene/SceneFactory.h"
+#include "scene/SceneSerializer.h"
 #include "scene/SceneManager.h"
 
 /// ECS
 #include "system/SystemRunner.h"
+#include "system/transform/TransformHierarchy.h"
 
 /// editor
 #include "editor/EditorController.h"
@@ -23,31 +24,63 @@
 using namespace OriGine;
 
 // ==========================================
+// ChangeParentCommand
+// ==========================================
+
+ChangeParentCommand::ChangeParentCommand(EntityInspectorArea* _inspectorArea,const EntityHandle& _child,const EntityHandle& _newParent)
+	: inspectorArea_(_inspectorArea),child_(_child),newParent_(_newParent){
+	Scene* scene = inspectorArea_->GetParentWindow()->GetCurrentScene();
+	if(!scene || !scene->GetEntity(child_)){
+		return;
+	}
+	const EntityRepository* entities = scene->GetEntityRepository();
+	const EntityRef parent = scene->GetTransformHierarchy()->GetParent(entities->GetRef(child_));
+	if(parent.IsValid()){
+		oldParent_ = entities->GetEntities()[parent.index_].GetHandle();
+	}
+	if(const Scale* scale = scene->GetComponent<Scale>(child_)){ oldScale_ = scale->value; }
+	if(const Rotate* rotate = scene->GetComponent<Rotate>(child_)){ oldRotate_ = rotate->value; }
+	if(const Translate* translate = scene->GetComponent<Translate>(child_)){ oldTranslate_ = translate->value; }
+}
+
+void ChangeParentCommand::Execute(){
+	Scene* scene = inspectorArea_->GetParentWindow()->GetCurrentScene();
+	if(!scene || !scene->GetEntity(child_)){
+		return;
+	}
+	const EntityRepository* entities = scene->GetEntityRepository();
+	if(!newParent_.IsValid()){
+		scene->GetTransformHierarchyRef()->ClearParent(entities->GetRef(child_));
+	} else if(!scene->GetTransformHierarchyRef()->SetParentKeepWorld(entities->GetRef(child_),entities->GetRef(newParent_))){
+		LOG_WARN("ChangeParentCommand: '{}' can not be the parent of '{}'.",uuids::to_string(newParent_.uuid),uuids::to_string(child_.uuid));
+	}
+}
+
+void ChangeParentCommand::Undo(){
+	Scene* scene = inspectorArea_->GetParentWindow()->GetCurrentScene();
+	if(!scene || !scene->GetEntity(child_)){
+		return;
+	}
+	const EntityRepository* entities = scene->GetEntityRepository();
+	if(oldParent_.IsValid()){
+		scene->GetTransformHierarchyRef()->SetParent(entities->GetRef(child_),entities->GetRef(oldParent_));
+	} else{
+		scene->GetTransformHierarchyRef()->ClearParent(entities->GetRef(child_));
+	}
+	if(Scale* scale = scene->GetComponent<Scale>(child_)){ scale->value = oldScale_; }
+	if(Rotate* rotate = scene->GetComponent<Rotate>(child_)){ rotate->value = oldRotate_; }
+	if(Translate* translate = scene->GetComponent<Translate>(child_)){ translate->value = oldTranslate_; }
+}
+
+// ==========================================
 // ChangeEditEntityCommand
 // ==========================================
 
 ChangeEditEntityCommand::ChangeEditEntityCommand(EntityInspectorArea* _inspectorArea,const OriGine::EntityHandle& _toHandle,const OriGine::EntityHandle& _fromHandle)
-	: inspectorArea_(_inspectorArea),toHandle_(_toHandle),fromHandle_(_fromHandle){
-	Scene* currentScene = inspectorArea_->GetParentWindow()->GetCurrentScene();
-
-	if(!currentScene){
-		return;
-	}
-
-	SceneFactory factory;
-	if(toHandle_.IsValid()){
-		Entity* toEntity = currentScene->GetEntityRepositoryRef()->GetEntity(toHandle_);
-		toEntityData_    = factory.CreateEntityJsonFromEntity(currentScene,toEntity);
-	}
-	if(fromHandle_.IsValid()){
-		Entity* fromEntity = currentScene->GetEntityRepositoryRef()->GetEntity(fromHandle_);
-		fromEntityData_    = factory.CreateEntityJsonFromEntity(currentScene,fromEntity);
-	}
-}
+	: inspectorArea_(_inspectorArea),toHandle_(_toHandle),fromHandle_(_fromHandle){}
 
 void ChangeEditEntityCommand::Execute(){
 	inspectorArea_->SetEditEntityHandle(toHandle_);
-	inspectorArea_->ClearSystemMap();
 
 	if(!toHandle_.IsValid()){
 		return;
@@ -55,35 +88,10 @@ void ChangeEditEntityCommand::Execute(){
 	Scene* currentScene = inspectorArea_->GetParentWindow()->GetCurrentScene();
 	Entity* toEntity    = currentScene->GetEntityRepositoryRef()->GetEntity(toHandle_);
 	inspectorArea_->SetEditEntityName(toEntity->GetDataType());
-
-	if(toEntityData_.empty()){
-		LOG_DEBUG("ChangeEditEntityCommand::Execute: toEntityData is empty, skipping entity change.");
-		return;
-	}
-
-	/// Systems の読み込み
-	auto& entitySystemData = toEntityData_.at("Systems");
-	auto& systemMap        = currentScene->GetSystemRunnerRef()->GetSystems();
-	for(auto& systemData : entitySystemData.items()){
-		const ::std::string& systemName = systemData.value().at("SystemName");
-		auto systemItr                  = systemMap.find(systemName);
-		if(systemItr == systemMap.end()){
-			LOG_ERROR("System '{}' not found .",systemName);
-			continue;
-		}
-		std::shared_ptr<OriGine::ISystem> system = systemItr->second;
-		if(!system){
-			LOG_ERROR("System '{}' not found for entity ID '{}'.",systemName,uuids::to_string(toHandle_.uuid));
-			continue;
-		}
-
-		inspectorArea_->GetSystemMap()[int32_t(system->GetCategory())][systemName] = system;
-	}
 }
 
 void ChangeEditEntityCommand::Undo(){
 	inspectorArea_->SetEditEntityHandle(fromHandle_);
-	inspectorArea_->ClearSystemMap();
 
 	Scene* currentScene = inspectorArea_->GetParentWindow()->GetCurrentScene();
 	Entity* fromEntity  = currentScene->GetEntityRepositoryRef()->GetEntity(fromHandle_);
@@ -92,29 +100,6 @@ void ChangeEditEntityCommand::Undo(){
 		return;
 	}
 	inspectorArea_->SetEditEntityName(fromEntity->GetDataType());
-
-	if(fromEntityData_.empty()){
-		LOG_DEBUG("fromEntityData is empty, skipping entity change.");
-		return;
-	}
-
-	/// Systems の読み込み
-	auto& entitySystemData = fromEntityData_.at("Systems");
-	auto& systemMap        = currentScene->GetSystemRunnerRef()->GetSystems();
-	for(auto& systemData : entitySystemData.items()){
-		const ::std::string& systemName = systemData.value().at("SystemName");
-		auto systemItr                  = systemMap.find(systemName);
-		if(systemItr == systemMap.end()){
-			LOG_ERROR("System '{}' not found .",systemName);
-			continue;
-		}
-		std::shared_ptr<OriGine::ISystem> system = systemItr->second;
-		if(!system){
-			LOG_ERROR("System '{}' not found for entity ID '{}'.",systemName,uuids::to_string(toHandle_.uuid));
-			continue;
-		}
-		inspectorArea_->GetSystemMap()[int32_t(system->GetCategory())][systemName] = system;
-	}
 }
 
 // ==========================================
@@ -250,9 +235,8 @@ void DeleteEntityCommand::Execute(){
 		return;
 	}
 
-	SceneFactory factory;
 
-	entityData_ = factory.CreateEntityJsonFromEntity(currentScene,entity);
+	entityData_ = SceneSerializer::CreateEntityJsonFromEntity(currentScene,entity);
 	currentScene->AddDeleteEntity(entityHandle_);
 	LOG_DEBUG("DeleteEntityCommand::Execute: Deleted entity with ID '{}'.",uuids::to_string(entityHandle_.uuid));
 }
@@ -264,9 +248,8 @@ void DeleteEntityCommand::Undo(){
 		return;
 	}
 
-	SceneFactory factory;
 	// エンティティを復元
-	Entity* entity = factory.BuildEntity(currentScene,entityData_);
+	Entity* entity = SceneSerializer::BuildEntity(currentScene,entityData_);
 	entityHandle_  = entity->GetHandle(); // 復元後のエンティティIDを更新
 	// 編集対象エンティティを復元したエンティティに変更
 	ChangeEditEntityCommand changeEditEntity = ChangeEditEntityCommand(parentArea_,entityHandle_,parentArea_->GetEditEntityHandle());
@@ -283,28 +266,22 @@ void DeleteEntityCommand::Undo(){
 // RemoveComponentFromEditListCommand
 // ==========================================
 
-RemoveComponentFromEditListCommand::RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea,const ::std::string& _componentTypeName,int32_t _compIndex)
-	: parentArea_(_parentArea),componentTypeName_(_componentTypeName),componentIndex_(_compIndex){
+RemoveComponentFromEditListCommand::RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea,const ::std::string& _componentTypeName)
+	: parentArea_(_parentArea),componentTypeName_(_componentTypeName){
 	if(!parentArea_){
 		LOG_ERROR("RemoveComponentFromEditListCommand: parentArea is null.");
 		return;
 	}
-	// 現在のコンポーネントデータを保存
+	// 現在のコンポーネントデータを保存(Undo で値を戻すため)
 	auto* scene = parentArea_->GetParentWindow()->GetCurrentScene();
 	if(!scene){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	const auto& compArray = scene->GetComponentArray(componentTypeName_);
-	if(compArray){
-		EntityHandle editEntityHandle = parentArea_->GetEditEntityHandle();
-		// コンポーネントデータを保存
-		// 失敗したらエラーログを出す
-		if(!compArray->SaveComponent(editEntityHandle,componentIndex_,componentData_)){
-			LOG_ERROR("RemoveComponentFromEditListCommand: Edit entity is null.");
-		}
-	} else{
-		LOG_ERROR("RemoveComponentFromEditListCommand: Component array '{}' not found.",componentTypeName_);
+	const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
+	// 失敗したらエラーログを出す
+	if(typeId == kInvalidComponentTypeId || !SceneSerializer::SaveComponentToJson(scene,parentArea_->GetEditEntityHandle(),typeId,componentData_)){
+		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be saved.",componentTypeName_);
 	}
 }
 
@@ -318,7 +295,7 @@ void RemoveComponentFromEditListCommand::Execute(){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	scene->RemoveComponent(componentTypeName_,parentArea_->GetEditEntityHandle(),componentIndex_);
+	scene->RemoveComponent(componentTypeName_,parentArea_->GetEditEntityHandle());
 }
 
 void RemoveComponentFromEditListCommand::Undo(){
@@ -331,15 +308,9 @@ void RemoveComponentFromEditListCommand::Undo(){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	EntityHandle editEntity = parentArea_->GetEditEntityHandle();
-	auto componentArray     = scene->GetComponentArray(componentTypeName_);
-	if(!componentArray){
-		LOG_ERROR("RemoveComponentFromEditListCommand: Component array '{}' not found.",componentTypeName_);
-		return;
+	if(!SceneSerializer::RestoreComponent(scene,parentArea_->GetEditEntityHandle(),componentTypeName_,componentData_)){
+		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be restored.",componentTypeName_);
 	}
-
-	componentArray->InsertComponent(scene,editEntity,componentIndex_);
-	componentArray->LoadComponent(editEntity,componentIndex_,componentData_);
 }
 
 // ==========================================
@@ -416,175 +387,11 @@ void ClearComponentTargetEntitiesCommand::Undo(){
 }
 
 // ==========================================
-// AddSystemNamesCommand
-// ==========================================
-
-void AddSystemNamesCommand::Execute(){
-	parentArea_->AddSystemTypeName(systemTypeName_);
-	LOG_DEBUG("AddSystemNamesCommand::Execute: Added system type name '{}'.",systemTypeName_);
-}
-
-void AddSystemNamesCommand::Undo(){
-	parentArea_->RemoveSystemTypeName(systemTypeName_);
-	LOG_DEBUG("AddSystemNamesCommand::Undo: Removed system type name '{}'.",systemTypeName_);
-}
-
-// ==========================================
-// RemoveSystemNamesCommand
-// ==========================================
-
-void RemoveSystemNamesCommand::Execute(){
-	parentArea_->RemoveSystemTypeName(systemTypeName_);
-	LOG_DEBUG("RemoveSystemNamesCommand::Execute: Removed system type name '{}'.",systemTypeName_);
-}
-
-void RemoveSystemNamesCommand::Undo(){
-	parentArea_->AddSystemTypeName(systemTypeName_);
-	LOG_DEBUG("RemoveSystemNamesCommand::Undo: Added system type name '{}' back.",systemTypeName_);
-}
-
-// ==========================================
-// ClearSystemNamesCommand
-// ==========================================
-
-void ClearSystemNamesCommand::Execute(){
-	systemTypeNames_ = parentArea_->GetSystemTypeNames();
-	parentArea_->ClearSystemTypeNames();
-	LOG_DEBUG("ClearSystemNamesCommand::Execute: Cleared system type names.");
-}
-
-void ClearSystemNamesCommand::Undo(){
-	parentArea_->SetSystemTypeNames(systemTypeNames_);
-	LOG_DEBUG("ClearSystemNamesCommand::Undo: Restored system type names.");
-}
-
-// ==========================================
-// SetSystemTargetEntitiesCommand
-// ==========================================
-
-SetSystemTargetEntitiesCommand::SetSystemTargetEntitiesCommand(SelectAddSystemArea* _parentArea,const ::std::list<OriGine::EntityHandle>& _targets)
-	: parentArea_(_parentArea),targetEntityHandles_(_targets){
-	previousTargetEntityHandles_ = parentArea_->GetTargetEntityHandles();
-}
-
-void SetSystemTargetEntitiesCommand::Execute(){
-	parentArea_->SetTargetEntityHandles(targetEntityHandles_);
-}
-
-void SetSystemTargetEntitiesCommand::Undo(){
-	parentArea_->SetTargetEntityHandles(previousTargetEntityHandles_);
-}
-
-// ==========================================
-// ClearSystemTargetEntitiesCommand
-// ==========================================
-
-ClearSystemTargetEntitiesCommand::ClearSystemTargetEntitiesCommand(SelectAddSystemArea* _parentArea)
-	: parentArea_(_parentArea){
-	previousTargetEntityHandles_ = parentArea_->GetTargetEntityHandles();
-}
-
-void ClearSystemTargetEntitiesCommand::Execute(){
-	parentArea_->ClearTarget();
-}
-
-void ClearSystemTargetEntitiesCommand::Undo(){
-	parentArea_->SetTargetEntityHandles(previousTargetEntityHandles_);
-}
-
-// ==========================================
-// AddSystemsForTargetEntitiesCommand
-// ==========================================
-
-void AddSystemsForTargetEntitiesCommand::Execute(){
-	auto window = parentArea_->GetParentWindow();
-	if(!window){
-		LOG_ERROR("AddSystemsForTargetEntitiesCommand::Execute: No SceneEditorWindow found.");
-		return;
-	}
-	auto currentScene = window->GetCurrentScene();
-	if(!currentScene){
-		LOG_ERROR("AddSystemsForTargetEntitiesCommand::Execute: No current scene found.");
-		return;
-	}
-	auto* entityInspectorArea = dynamic_cast<EntityInspectorArea*>(window->GetArea(nameof<EntityInspectorArea>()).get());
-	if(!entityInspectorArea){
-		LOG_ERROR("entityInspectorArea not found in SceneEditorWindow.");
-		return;
-	}
-	EntityHandle editEntityHandle = entityInspectorArea->GetEditEntityHandle();
-	for(const auto& entityId : targetEntityHandles_){
-		Entity* entity = currentScene->GetEntity(entityId);
-		if(!entity){
-			LOG_ERROR("Entity with ID '{}' not found.",uuids::to_string(entityId.uuid));
-			continue;
-		}
-
-		if(editEntityHandle == entityId){
-			for(const auto& systemTypeName : systemTypeNames_){
-				currentScene->GetSystemRunnerRef()->RegisterEntity(systemTypeName,entityId);
-
-				std::shared_ptr<OriGine::ISystem> system                                            = currentScene->GetSystemRunnerRef()->GetSystem(systemTypeName);
-				entityInspectorArea->GetSystemMap()[int32_t(system->GetCategory())][systemTypeName] = system;
-			}
-		} else{
-			for(const auto& systemTypeName : systemTypeNames_){
-				currentScene->GetSystemRunnerRef()->RegisterEntity(systemTypeName,entityId);
-			}
-		}
-	}
-}
-
-void AddSystemsForTargetEntitiesCommand::Undo(){
-	auto window = parentArea_->GetParentWindow();
-	if(!window){
-		LOG_ERROR("AddSystemsForTargetEntitiesCommand::Undo: No SceneEditorWindow found.");
-		return;
-	}
-	auto currentScene = window->GetCurrentScene();
-	if(!currentScene){
-		LOG_ERROR("AddSystemsForTargetEntitiesCommand::Undo: No current scene found.");
-		return;
-	}
-	auto* entityInspectorArea = dynamic_cast<EntityInspectorArea*>(window->GetArea(nameof<EntityInspectorArea>()).get());
-	if(!entityInspectorArea){
-		LOG_ERROR("entityInspectorArea not found in SceneEditorWindow.");
-		return;
-	}
-	EntityHandle editEntityHandle = entityInspectorArea->GetEditEntityHandle();
-	for(const auto& entityId : targetEntityHandles_){
-		Entity* entity = currentScene->GetEntity(entityId);
-		if(!entity){
-			LOG_ERROR("Entity with ID '{}' not found.",uuids::to_string(entityId.uuid));
-			continue;
-		}
-
-		if(editEntityHandle == entityId){
-			for(const auto& systemTypeName : systemTypeNames_){
-				currentScene->GetSystemRunnerRef()->RemoveEntity(systemTypeName,entityId);
-				std::shared_ptr<OriGine::ISystem> system = currentScene->GetSystemRunnerRef()->GetSystem(systemTypeName);
-				auto& systems                            = entityInspectorArea->GetSystemMap()[int32_t(system->GetCategory())];
-				auto itr                                 = systems.find(systemTypeName);
-				if(itr != systems.end()){
-					systems.erase(itr);
-				} else{
-					LOG_ERROR("System '{}' not found in EntityInspectorArea's system map.",systemTypeName);
-				}
-			}
-		} else{
-			for(const auto& systemTypeName : systemTypeNames_){
-				currentScene->GetSystemRunnerRef()->RemoveEntity(systemTypeName,entityId);
-			}
-		}
-	}
-}
-
-// ==========================================
 // RemoveComponentForEntityCommand
 // ==========================================
 
-RemoveComponentForEntityCommand::RemoveComponentForEntityCommand(Scene* _scene,const ::std::string& _componentTypeName,const EntityHandle& _entityHandle,int32_t _compIndex)
-	: scene_(_scene),componentTypeName_(_componentTypeName),entityHandle_(_entityHandle),compIndex_(_compIndex){
+RemoveComponentForEntityCommand::RemoveComponentForEntityCommand(Scene* _scene,const ::std::string& _componentTypeName,const EntityHandle& _entityHandle)
+	: scene_(_scene),componentTypeName_(_componentTypeName),entityHandle_(_entityHandle){
 	if(!scene_){
 		LOG_ERROR("RemoveComponentForEntityCommand: Scene is null.");
 		return;
@@ -596,8 +403,10 @@ RemoveComponentForEntityCommand::RemoveComponentForEntityCommand(Scene* _scene,c
 			LOG_ERROR("RemoveComponentForEntityCommand: Entity with ID '{}' not found.",uuids::to_string(entityHandle_.uuid));
 			return;
 		}
-		const auto& compArray = scene_->GetComponentArray(componentTypeName_);
-		compArray->SaveComponent(entityHandle_,compIndex_,componentData_);
+		const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
+		if(typeId == kInvalidComponentTypeId || !SceneSerializer::SaveComponentToJson(scene_,entityHandle_,typeId,componentData_)){
+			LOG_ERROR("RemoveComponentForEntityCommand: Component '{}' can not be saved.",componentTypeName_);
+		}
 	}
 }
 
@@ -611,12 +420,7 @@ void RemoveComponentForEntityCommand::Execute(){
 		LOG_ERROR("RemoveComponentForEntityCommand::Execute: Entity with ID '{}' not found.",uuids::to_string(entityHandle_.uuid));
 		return;
 	}
-	const auto& compArray = scene_->GetComponentArray(componentTypeName_);
-	if(!compArray){
-		LOG_ERROR("RemoveComponentForEntityCommand::Execute: Component array '{}' not found.",componentTypeName_);
-		return;
-	}
-	compArray->RemoveComponent(entityHandle_,compIndex_);
+	scene_->RemoveComponent(componentTypeName_,entityHandle_);
 }
 
 void RemoveComponentForEntityCommand::Undo(){
@@ -629,13 +433,12 @@ void RemoveComponentForEntityCommand::Undo(){
 		LOG_ERROR("RemoveComponentForEntityCommand::Undo: Entity with ID '{}' not found.",uuids::to_string(entityHandle_.uuid));
 		return;
 	}
-	const auto& compArray = scene_->GetComponentArray(componentTypeName_);
-	if(!compArray){
-		LOG_ERROR("RemoveComponentForEntityCommand::Undo: Component array '{}' not found.",componentTypeName_);
+	if(!scene_->AddComponent(componentTypeName_,entityHandle_)){
+		LOG_ERROR("RemoveComponentForEntityCommand::Undo: Component '{}' can not be restored.",componentTypeName_);
 		return;
 	}
-	compArray->InsertComponent(scene_,entityHandle_,compIndex_);
-	compArray->LoadComponent(entityHandle_,compIndex_,componentData_);
+	const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
+	SceneSerializer::LoadComponentFromJson(scene_,entityHandle_,typeId,componentData_);
 }
 
 #endif // _DEBUG

@@ -8,7 +8,7 @@
 // entity
 #include "entity/EntityHandle.h"
 // component
-#include "component/ComponentHandle.h"
+#include "component/ComponentTypeId.h"
 
 /// externals
 #include <nlohmann/json.hpp>
@@ -16,70 +16,38 @@
 /// utility
 #include <util/nameof.h>
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine {
 /// 前方宣言
 class Entity;
 class Scene;
 
-///< summary>
-/// 1コンポーネントを表すクラス(基底クラス)。
-/// すべての具象コンポーネントはこれを継承することで、ComponentArray/ComponentRepository が
-/// 具体的な型を知らなくても IComponent* として一様に初期化・編集・破棄できるようになる(型消去の要)。
-/// 実際の格納は ComponentArray<T> がテンプレートで型付きの配列を保持し、
-/// IComponentArray インターフェース越しに ComponentRepository から型を意識せず扱われる。
-///</summary>
-class IComponent {
+/// <summary>
+/// 全てのコンポーネントの基底クラス。IsComponent concept の判定対象としてのみ存在し、状態は持たない。
+/// 以前は ComponentHandle(uuid 16byte)を持っていたが、コンポーネントは (EntityHandle, 型) で引く設計になり
+/// 個体を識別する必要が無くなったため削除した(全コンポーネントの sizeof が 16byte 以内で縮む)。
+/// Initialize/Finalize/Edit は非仮想メンバとして派生クラス側にだけ実体を持ち、ComponentInfo の関数ポインタ経由で呼ばれる。
+/// </summary>
+class ORIGINE_API IComponent {
 public:
     IComponent();
-    virtual ~IComponent();
+    ~IComponent();
 
-    /// <summary>
-    /// 初期化処理(派生クラスで実装)
-    /// </summary>
-    /// <param name="_scene">所属するScene</param>
-    /// <param name="_owner">このComponentを所有するEntity</param>
-    virtual void Initialize(Scene* _scene, const EntityHandle& _owner) = 0;
-    /// <summary>
-    /// 終了処理(派生クラスで実装)
-    /// </summary>
-    virtual void Finalize()                                     = 0;
-
-    /// <summary>
-    /// エディタ上での編集UIを描画する処理(派生クラスで実装)
-    /// </summary>
-    /// <param name="_scene">所属するScene</param>
-    /// <param name="_owner">このComponentを所有するEntity</param>
-    /// <param name="_parentLabel">親階層のImGuiラベル(ID衝突回避用)</param>
-    virtual void Edit(Scene* _scene, const EntityHandle& _owner, const std::string& _parentLabel) = 0;
-    /// <summary>
-    /// デバッグ表示処理。デフォルトではEditと同じ内容を表示する
-    /// </summary>
-    virtual void Debug(Scene* _scene, const EntityHandle& _owner, const std::string& _parentLabel) {
-        Edit(_scene, _owner, _parentLabel);
-    }
-
-private:
-    ComponentHandle handle_{}; // このComponent自身を一意に識別するHandle
-
-public:
-    /// <summary>
-    /// このコンポーネント自身を識別するハンドルを取得する
-    /// </summary>
-    /// <returns>コンポーネントハンドル</returns>
-    ComponentHandle GetHandle() const { return handle_; }
-    /// <summary>
-    /// 禁止: コンポーネントハンドルの設定。
-    /// 格納先の配列インデックスと不整合になるため、ComponentArray が生成・格納時に設定する目的でのみ使用し、
-    /// 利用者コード側から呼び出してはならない。
-    /// </summary>
-    /// <param name="_handle">設定するコンポーネントハンドル</param>
-    void SetHandle(ComponentHandle _handle) { handle_ = _handle; }
+    // ユーザー宣言のデストラクタがあると暗黙のムーブが消え、派生型の is_nothrow_move_constructible が
+    // 基底のコピー経由の判定になり ComponentRegistry の static_assert に落ちるため、明示的に noexcept で default にする。
+    // Archetype は Chunk 内で move_ を使うので、ここが noexcept でないと型の登録自体ができない。
+    IComponent(const IComponent&) noexcept            = default;
+    IComponent(IComponent&&) noexcept                 = default;
+    IComponent& operator=(const IComponent&) noexcept = default;
+    IComponent& operator=(IComponent&&) noexcept      = default;
 };
 
 /// <summary>
 /// コンポーネントを継承しているかどうかを判定する
 /// </summary>
 template <typename componentType>
-concept IsComponent = ::std::derived_from<componentType, IComponent>;
+concept IsComponent = std::derived_from<std::remove_cvref_t<componentType>,IComponent>;
 
 } // namespace OriGine

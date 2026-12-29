@@ -11,117 +11,90 @@ TopLevelAccelerationStructure::~TopLevelAccelerationStructure() {}
 void TopLevelAccelerationStructure::Initialize() {}
 
 void TopLevelAccelerationStructure::Finalize() {
-    instanceResource_.Finalize();
-    scratchResource_.Finalize();
-    resultResource_.Finalize();
+    for (DxResource* resource : {&instanceResource_, &gpuInstanceResource_, &scratchResource_, &resultResource_}) {
+        if (resource->IsValid()) {
+            resource->Finalize();
+        }
+    }
+    inputs_ = {};
 }
 
-void TopLevelAccelerationStructure::CreateResource(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, const std::vector<RayTracingInstance>& _instance, bool _allowUpdate) {
-    allowUpdate_ = _allowUpdate;
+void TopLevelAccelerationStructure::Build(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, const std::vector<RayTracingInstance>& _instances,
+    uint32_t _gpuCount, const std::function<void(D3D12_GPU_VIRTUAL_ADDRESS)>& _recordGpuInstances) {
+    const UINT cpuCount    = static_cast<UINT>(_instances.size());
+    const UINT totalCount  = cpuCount + _gpuCount;
+    const UINT64 cpuBytes  = sizeof(D3D12_RAYTRACING_INSTANCE_DESC) * UINT64(cpuCount);
+    const UINT64 gpuBytes  = sizeof(D3D12_RAYTRACING_INSTANCE_DESC) * UINT64(_gpuCount);
+    // 更新は「数が同じ」ときだけ許される。内訳が変わったときも、置き場の大きさが変わるので作り直す
+    const bool isRebuild = !resultResource_.IsValid() || totalCount != inputs_.NumDescs || (cpuBytes > 0 && instanceResource_.GetSizeInBytes() != cpuBytes) || gpuInstanceResource_.IsValid() != (_gpuCount > 0);
 
-    // instanceDescバッファ生成
-    const UINT64 descBytes = sizeof(D3D12_RAYTRACING_INSTANCE_DESC) * _instance.size();
-    instanceResource_.CreateUAVBuffer(
-        _device,
-        descBytes,
-        D3D12_RESOURCE_FLAG_NONE,
-        D3D12_RESOURCE_STATE_GENERIC_READ,
-        D3D12_HEAP_TYPE_UPLOAD);
+    if (isRebuild) {
+        Finalize();
+        if (cpuCount > 0) {
+            instanceResource_.CreateUAVBuffer(_device, cpuBytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_HEAP_TYPE_UPLOAD);
+        }
+        if (_gpuCount > 0) {
+            gpuInstanceResource_.CreateUAVBuffer(_device, cpuBytes + gpuBytes);
+        }
 
-    // マッピング処理
-    D3D12_RAYTRACING_INSTANCE_DESC* mapped = nullptr;
-    instanceResource_.GetResource()->Map(0, nullptr, reinterpret_cast<void**>(&mapped));
+        inputs_               = {};
+        inputs_.Type          = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+        inputs_.Flags         = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE;
+        inputs_.NumDescs      = totalCount;
+        inputs_.DescsLayout   = D3D12_ELEMENTS_LAYOUT_ARRAY;
+        inputs_.InstanceDescs = (_gpuCount > 0 ? gpuInstanceResource_ : instanceResource_).GetResource()->GetGPUVirtualAddress();
 
-    for (size_t i = 0; i < _instance.size(); ++i) {
-
-        const RayTracingInstance& instance = _instance[i];
-        auto& data                         = mapped[i];
-
-        CopyMatrix3x4(data.Transform, Matrix4x4::Transpose(instance.matrix));
-        data.InstanceID                          = instance.instanceID;
-        data.InstanceContributionToHitGroupIndex = instance.hitGroupIdx;
-        data.InstanceMask                        = instance.mask;
-        data.Flags                               = instance.flags;
-        data.AccelerationStructure               = instance.blas->GetGPUVirtualAddress();
+        D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
+        _device->GetRaytracingAccelerationStructurePrebuildInfo(&inputs_, &info);
+        scratchResource_.CreateUAVBuffer(_device, (std::max)(info.ScratchDataSizeInBytes, info.UpdateScratchDataSizeInBytes));
+        resultResource_.CreateUAVBuffer(_device, info.ResultDataMaxSizeInBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
     }
-    instanceResource_.GetResource()->Unmap(0, nullptr);
 
-    // Inputs
-    inputs_               = {};
-    inputs_.Type          = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
-    inputs_.Flags         = allowUpdate_ ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE : D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
-    inputs_.NumDescs      = static_cast<UINT>(_instance.size());
-    inputs_.DescsLayout   = D3D12_ELEMENTS_LAYOUT_ARRAY;
-    inputs_.InstanceDescs = instanceResource_.GetResource()->GetGPUVirtualAddress();
+    if (cpuCount > 0) {
+        D3D12_RAYTRACING_INSTANCE_DESC* mapped = nullptr;
+        instanceResource_.GetResource()->Map(0, nullptr, reinterpret_cast<void**>(&mapped));
+        for (UINT i = 0; i < cpuCount; ++i) {
+            const RayTracingInstance& instance = _instances[i];
+            D3D12_RAYTRACING_INSTANCE_DESC data{};
+            CopyMatrix3x4(data.Transform, Matrix4x4::Transpose(instance.matrix));
+            data.InstanceID                          = instance.instanceID;
+            data.InstanceContributionToHitGroupIndex = instance.hitGroupIdx;
+            data.InstanceMask                        = instance.mask;
+            data.Flags                               = instance.flags;
+            data.AccelerationStructure               = instance.blas->GetGPUVirtualAddress();
+            mapped[i]                                = data;
+        }
+        instanceResource_.GetResource()->Unmap(0, nullptr);
+    }
 
-    // サイズ問い合わせ
-    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
-    _device->GetRaytracingAccelerationStructurePrebuildInfo(&inputs_, &info);
+    if (_gpuCount > 0) {
+        ID3D12Resource* target = gpuInstanceResource_.GetResource().Get();
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type                   = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition.pResource   = target;
+        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        if (cpuCount > 0) {
+            _commandList->CopyBufferRegion(target, gpuBytes, instanceResource_.GetResource().Get(), 0, cpuBytes);
+            barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+            barrier.Transition.StateAfter  = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            _commandList->ResourceBarrier(1, &barrier);
+        }
+        _recordGpuInstances(target->GetGPUVirtualAddress());
+        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        barrier.Transition.StateAfter  = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        _commandList->ResourceBarrier(1, &barrier);
+    }
 
-    scratchResource_.CreateUAVBuffer(
-        _device,
-        info.ScratchDataSizeInBytes,
-        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-        D3D12_RESOURCE_STATE_COMMON,
-        D3D12_HEAP_TYPE_DEFAULT);
-    resultResource_.CreateUAVBuffer(
-        _device,
-        info.ResultDataMaxSizeInBytes,
-        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-        D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
-        D3D12_HEAP_TYPE_DEFAULT);
-
-    // buildDesc設定
+    buildDesc_                                  = {};
     buildDesc_.DestAccelerationStructureData    = resultResource_.GetResource()->GetGPUVirtualAddress();
     buildDesc_.ScratchAccelerationStructureData = scratchResource_.GetResource()->GetGPUVirtualAddress();
-    buildDesc_.SourceAccelerationStructureData  = 0;
     buildDesc_.Inputs                           = inputs_;
-
-    // build実行
+    if (!isRebuild) {
+        buildDesc_.SourceAccelerationStructureData = buildDesc_.DestAccelerationStructureData;
+        buildDesc_.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE;
+    }
     _commandList->BuildRaytracingAccelerationStructure(&buildDesc_, 0, nullptr);
 
-    // バリア遷移
-    D3D12_RESOURCE_BARRIER barrier{};
-    barrier.Type          = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-    barrier.UAV.pResource = resultResource_.GetResource().Get();
-    _commandList->ResourceBarrier(1, &barrier);
-}
-
-void TopLevelAccelerationStructure::Update(ID3D12Device8* _device, ID3D12GraphicsCommandList6* _commandList, const std::vector<RayTracingInstance>& _instances) {
-    if (!allowUpdate_) {
-        return;
-    }
-
-    // インスタンスが変わったら再ビルドし直す
-    if (static_cast<UINT>(_instances.size()) != inputs_.NumDescs) {
-        Finalize();
-        CreateResource(_device, _commandList, _instances, allowUpdate_);
-        return;
-    }
-
-    D3D12_RAYTRACING_INSTANCE_DESC* mapped = nullptr;
-    instanceResource_.GetResource()->Map(0, nullptr, reinterpret_cast<void**>(&mapped));
-
-    for (size_t i = 0; i < _instances.size(); ++i) {
-
-        const RayTracingInstance& instance = _instances[i];
-        auto& data                         = mapped[i];
-
-        CopyMatrix3x4(data.Transform, Matrix4x4::Transpose(instance.matrix));
-        data.InstanceID                          = instance.instanceID;
-        data.InstanceContributionToHitGroupIndex = instance.hitGroupIdx;
-        data.InstanceMask                        = instance.mask;
-        data.Flags                               = instance.flags;
-        data.AccelerationStructure               = instance.blas->GetGPUVirtualAddress();
-    }
-    instanceResource_.GetResource()->Unmap(0, nullptr);
-
-    // PERFORM_UPDATEをセット
-    buildDesc_.SourceAccelerationStructureData = resultResource_.GetResource()->GetGPUVirtualAddress();
-    buildDesc_.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE;
-    _commandList->BuildRaytracingAccelerationStructure(&buildDesc_, 0, nullptr);
-
-    // バリア遷移
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type          = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     barrier.UAV.pResource = resultResource_.GetResource().Get();

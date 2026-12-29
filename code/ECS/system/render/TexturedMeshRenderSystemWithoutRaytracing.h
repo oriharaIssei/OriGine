@@ -17,7 +17,8 @@
 #include "directX12/ShaderManager.h"
 // component
 #include "component/material/Material.h"
-#include "component/transform/Transform.h"
+#include "component/transform/EmbeddedTransform.h"
+#include "component/transform/TransformComponents.h"
 
 namespace OriGine {
 /// 前方宣言
@@ -51,8 +52,18 @@ public:
     /// <summary>
     /// レンダラーを登録する
     /// </summary>
-    /// <param name="_entity">対象のエンティティハンドル</param>
-    void DispatchRenderer(const EntityHandle& _entity) override;
+    void DispatchRenderers() override;
+
+protected:
+    /// <summary>
+    /// DispatchRenderers の本体。_WithList を全て持ち _WithoutList を1つも持たない Entity のレンダラーを登録する
+    /// (QueryDetail::With / Without)。OverlayRenderSystem が条件だけ変えて再利用する。
+    /// 定義は .cpp にあり、使う組み合わせはそこで明示的に実体化してある
+    /// </summary>
+    template <typename WithList, typename WithoutList>
+    void DispatchRenderersFiltered();
+
+public:
 
     /// <summary>
     /// レンダリング開始処理
@@ -83,7 +94,7 @@ public:
     void RenderingMesh(
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
         const TextureColorMesh& _mesh,
-        IConstantBuffer<Transform>& _transformBuff,
+        IConstantBuffer<EmbeddedTransform>& _transformBuff,
         IConstantBuffer<Material>& _materialBuff,
         D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const;
 
@@ -98,7 +109,7 @@ public:
     void RenderingMesh(
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> _commandList,
         const TextureColorMesh& _mesh,
-        IConstantBuffer<Transform>& _transformBuff,
+        IConstantBuffer<EmbeddedTransform>& _transformBuff,
         SimpleConstantBuffer<Material>& _materialBuff,
         D3D12_GPU_DESCRIPTOR_HANDLE _textureHandle) const;
 

@@ -15,7 +15,6 @@
 /// ECS
 // component
 #include "component/animation/SkinningAnimationComponent.h"
-#include "component/ComponentArray.h"
 #include "component/renderer/LineRenderer.h"
 
 namespace OriGine {
@@ -101,7 +100,6 @@ protected:
         const Vec4f& _color);
 
 private:
-    ComponentArray<SkinningAnimationComponent>* skinningAnimationArray_ = nullptr;
 
     std::unique_ptr<LineRenderer> jointRenderer_;
     std::vector<Mesh<ColorVertexData>>::iterator jointMeshItr_;

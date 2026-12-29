@@ -39,28 +39,17 @@ void GpuParticleEmitterWorkSystem::Initialize() {
 /// 全体の更新処理
 /// </summary>
 void GpuParticleEmitterWorkSystem::Update() {
-    if (entities_.empty()) {
-        return;
-    }
-    ISystem::EraseDeadEntity();
-
     /// Update する必要があるかどうか調べる
     {
         if (!workEmitters_.empty()) {
             workEmitters_.clear();
         }
 
-        auto* emitterArray = GetComponentArray<GpuParticleEmitter>();
-        if (!emitterArray) {
-            return; // エミッターが存在しない場合は何もしない
-        }
-        for (auto& slot : emitterArray->GetSlotsRef()) {
-            for (auto& comp : slot.components) {
-                if (comp.IsActive()) {
-                    workEmitters_.push_back(&comp);
-                }
+        ForEachComponent<GpuParticleEmitter>([&](const EntityHandle&, GpuParticleEmitter& comp) {
+            if (comp.IsActive()) {
+                workEmitters_.push_back(&comp);
             }
-        }
+        });
         if (workEmitters_.empty()) {
             return; // アクティブなエミッターがない場合は何もしない
         }

@@ -1,5 +1,7 @@
 #include "OverlayRenderSystem.h"
 
+#include "component/renderer/OverlayTag.h"
+
 using namespace OriGine;
 
 /// <summary>
@@ -11,6 +13,13 @@ OverlayRenderSystem::OverlayRenderSystem() : TexturedMeshRenderSystemWithoutRayt
 /// デストラクタ
 /// </summary>
 OverlayRenderSystem::~OverlayRenderSystem() {}
+
+/// <summary>
+/// OverlayTag を持つ Entity のレンダラーを登録する(理由はヘッダ参照)
+/// </summary>
+void OverlayRenderSystem::DispatchRenderers() {
+    DispatchRenderersFiltered<QueryDetail::With<OverlayTag>, QueryDetail::Without<>>();
+}
 
 /// <summary>
 /// パイプラインステートオブジェクト（PSO）を作成する

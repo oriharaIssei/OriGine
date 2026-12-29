@@ -4,7 +4,7 @@
 #include <fstream>
 
 /// engine
-#include "scene/SceneFactory.h"
+#include "scene/SceneSerializer.h"
 
 /// util
 #include "logger/Logger.h"
@@ -41,8 +41,7 @@ bool OriGine::SceneJsonRegistry::SaveScene(const Scene* _scene, const std::strin
         LOG_ERROR("SaveScene: scene が nullptr");
         return false;
     }
-    SceneFactory factory;
-    nlohmann::json sceneJson = factory.CreateSceneJsonFromScene(const_cast<Scene*>(_scene));
+    nlohmann::json sceneJson = SceneSerializer::CreateSceneJsonFromScene(_scene);
 
     std::string path = _directory + "/" + _scene->GetName() + ".json";
     std::ofstream ofs(path);
@@ -177,10 +176,9 @@ void OriGine::SceneJsonRegistry::RegisterEntityTemplateFromEntity(const std::str
         LOG_ERROR("scene または entity が nullptr");
         return;
     }
-    SceneFactory factory;
 
     // テンプレートとして登録
-    entityTemplates_[_typeName] = factory.CreateEntityJsonFromEntity(_scene, _entity);
+    entityTemplates_[_typeName] = SceneSerializer::CreateEntityJsonFromEntity(_scene, _entity);
 }
 
 const nlohmann::json* SceneJsonRegistry::GetEntityTemplate(const std::string& _typeName) const {

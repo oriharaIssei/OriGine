@@ -14,21 +14,11 @@
 #include "profiler/Profiler.h"
 
 /// gui
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 #include "myGui/MyGui.h"
 #endif // _DEBUG
 
 namespace OriGine {
-
-/// <summary>
-/// 無効なエンティティの除外
-/// </summary>
-void ISystem::EraseDeadEntity() {
-    ::std::erase_if(entities_, [&entityRepository = this->entityRepository_](const EntityHandle& _handle) {
-        Entity* entity = entityRepository->GetEntity(_handle);
-        return !_handle.IsValid() || !entity || !entity->IsAlive();
-    });
-}
 
 /// <summary>
 /// エンティティの取得
@@ -71,30 +61,25 @@ EntityHandle ISystem::CreateEntity(const ::std::string& _dataTypeName, bool _isU
 }
 
 /// <summary>
-/// コンポーネント配列の取得
-/// </summary>
-/// <param name="_typeName">コンポーネントの型名</param>
-/// <returns>コンポーネント配列のインターフェース</returns>
-IComponentArray* ISystem::GetComponentArray(const ::std::string& _typeName) {
-    if (scene_ == nullptr) {
-        LOG_ERROR("ComponentRepository is not Set.");
-        return nullptr;
-    }
-    return scene_->GetComponentRepositoryRef()->GetComponentArray(_typeName);
-}
-
-/// <summary>
-/// コンポーネントの追加
+/// コンポーネントの追加(型名指定)
 /// </summary>
 /// <param name="_entity">対象のエンティティハンドル</param>
 /// <param name="_typeName">追加するコンポーネントの型名</param>
-/// <returns>追加したコンポーネントのハンドル</returns>
-ComponentHandle ISystem::AddComponent(const EntityHandle& _entity, const ::std::string& _typeName) {
+/// <returns>追加できたら true</returns>
+bool ISystem::AddComponent(const EntityHandle& _entity, const ::std::string& _typeName) {
     if (scene_ == nullptr) {
-        LOG_ERROR("ComponentRepository is not Set.");
-        return ComponentHandle();
+        LOG_ERROR("Scene is not Set.");
+        return false;
     }
-    return scene_->GetComponentRepositoryRef()->GetComponentArray(_typeName)->AddComponent(scene_, _entity);
+    return scene_->AddComponent(_typeName, _entity);
+}
+
+bool ISystem::AddComponentById(const EntityHandle& _entity, ComponentTypeId _typeId) {
+    if (scene_ == nullptr) {
+        LOG_ERROR("Scene is not Set.");
+        return false;
+    }
+    return scene_->AddComponentById(_typeId, _entity);
 }
 
 /// <summary>
@@ -141,25 +126,10 @@ void ISystem::Run() {
 }
 
 /// <summary>
-/// システムの基本更新処理
-/// </summary>
-void ISystem::Update() {
-    if (entities_.empty()) {
-        return;
-    }
-
-    EraseDeadEntity();
-
-    for (auto& entityID : entities_) {
-        UpdateEntity(entityID);
-    }
-}
-
-/// <summary>
 /// GUI編集処理
 /// </summary>
 void ISystem::Edit() {
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
     // GUI表示
     ::ImGui::Separator();
     ::ImGui::Text("SystemCategory: %s", kSystemCategoryString[static_cast<int>(category_)].c_str());
@@ -167,34 +137,7 @@ void ISystem::Edit() {
     ::ImGui::SetNextItemWidth(78);
     InputGuiCommand("Priority", priority_, "%d");
 
-    ::ImGui::Text("EntityCount: %d", static_cast<int>(entities_.size()));
-
     ::ImGui::Separator();
-
-    ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg;
-
-    if (::ImGui::TreeNode("Entities")) {
-        if (::ImGui::BeginTable("Entities", 2, tableFlags)) {
-            ::ImGui::TableSetupColumn("ID");
-            ::ImGui::TableSetupColumn("Type");
-            ::ImGui::TableHeadersRow();
-
-            for (auto& entityID : entities_) {
-                Entity* entity = scene_->GetEntityRepositoryRef()->GetEntity(entityID);
-                if (!entity) {
-                    continue;
-                }
-                ::ImGui::TableNextRow();
-                ::ImGui::TableSetColumnIndex(0);
-                ::ImGui::Text("%s", uuids::to_string(entity->GetHandle().uuid).c_str());
-                ::ImGui::TableSetColumnIndex(1);
-                ::ImGui::Text("%s", entity->GetDataType().c_str());
-            }
-
-            ::ImGui::EndTable();
-        }
-        ::ImGui::TreePop();
-    }
 #endif
 }
 

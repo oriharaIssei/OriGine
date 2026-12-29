@@ -9,9 +9,9 @@
 #include "directX12/ShaderManager.h"
 // component
 #include "component/renderer/LineRenderer.h"
-// Rigidbody / Transform
+// Rigidbody / Matrix
 #include "component/physics/Rigidbody.h"
-#include "component/transform/Transform.h"
+#include "component/transform/TransformComponents.h"
 
 namespace OriGine {
 
@@ -71,7 +71,6 @@ private:
 
 private:
     PipelineStateObj* pso_                  = nullptr; // パイプラインステートオブジェクト
-    ComponentArray<Rigidbody>* rigidbodies_ = nullptr; // リジッドボディコンポーネント配列へのポインタ
 
     std::unique_ptr<LineRenderer> velocityRenderer_; // 速度描画用レンダラー
     std::vector<Mesh<ColorVertexData>>::iterator velocityMeshItr_; // メッシュイテレータ

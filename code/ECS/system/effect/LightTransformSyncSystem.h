@@ -16,8 +16,10 @@ public:
     void Initialize() override {}
     void Finalize() override {}
 
-protected:
-    void UpdateEntity(const EntityHandle& _handle) override;
+    /// <summary>
+    /// 対象は「ライト + Transform を持つ Entity」。PointLight と SpotLight は別の問い合わせで走査する
+    /// </summary>
+    void Update() override;
 };
 
 } // namespace OriGine

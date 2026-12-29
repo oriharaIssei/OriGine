@@ -1,5 +1,7 @@
 #include "Engine.h"
 
+#include "profiler/GpuTimer.h"
+
 /// engine
 #include "asset/AssetSystem.h"
 
@@ -16,11 +18,13 @@
 #include "component/material/light/LightManager.h"
 #include "imGuiManager/ImGuiManager.h"
 #include "input/InputManager.h"
+#include "job/JobSystem.h"
 #include "model/ModelManager.h"
 #include "scene/SceneManager.h"
 #include "directX12/ShaderManager.h"
 #include "text/FontManager.h"
 #include "winApp/WinApp.h"
+#include "ECS/chunk/ChunkAllocator.h"
 
 // messageBus
 #include "messageBus/MessageBus.h"
@@ -43,7 +47,7 @@
 /// util
 #include "util/StringUtil.h"
 
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 #include "imgui/imgui.h"
 #endif // _DEBUG
 
@@ -89,6 +93,7 @@ void Engine::CreateDsv() {
 void Engine::Initialize() {
     // 計測基盤: メインスレッドの表示名を設定しておく(Debug/Develop構成のみ意味を持つ)
     Profiler::GetInstance()->SetCurrentThreadName("Main");
+    JobSystem::GetInstance()->Start();
 
     window_ = std::make_unique<WinApp>();
 
@@ -173,10 +178,15 @@ void Engine::Initialize() {
 
     auto* manager = OriGine::CollisionCategoryManager::GetInstance();
     manager->LoadFromGlobalVariables();
+
+	// ECSのChunk管理用のChunkAllocatorを生成
+	chunkAllocator_ = std::make_unique<ChunkAllocator>();
+	LOG_INFO("Engine initialized successfully.");
 }
 
 /// <summary> エンジンの終了処理. 各システムの Finalize を逆順に呼び出し、DX12 リソースを安全に解放する. </summary>
 void Engine::Finalize() {
+    JobSystem::GetInstance()->Stop();
 
     // Initialize と逆順に破棄するのが基本方針。
 
@@ -193,7 +203,7 @@ void Engine::Finalize() {
     CameraManager::GetInstance()->Finalize();
     lightManager_->Finalize();
 
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
     ImGuiManager::GetInstance()->Finalize();
 #endif // _DEBUG
     ModelManager::GetInstance()->Finalize();
@@ -214,6 +224,7 @@ void Engine::Finalize() {
     // 各種グローバルディスクリプタヒープの解放（ヒープを参照しているリソース側は既に片付いている前提）
     dsvHeap_->Finalize();
     rtvHeap_->Finalize();
+    GpuTimer::GetInstance().Finalize();
     srvHeap_->Finalize();
 
     // 上記すべてのDX12オブジェクトが依存していたデバイスは最後に解放する
@@ -239,8 +250,11 @@ void Engine::BeginFrame() {
     Profiler::GetInstance()->BeginFrame();
 
     deltaTimer_->Update();
-    // デルタタイムが大きすぎる場合はキャップをかける（スパイク対策）
-    if (deltaTimer_->GetDeltaTime() > Config::Time::kMaxDeltaTime) {
+    // デルタタイムが大きすぎる場合はキャップをかける（スパイク対策）。
+    // ベンチマークの固定デルタタイムモード中はこのクランプを通さない。
+    // 固定値は「毎回同じ負荷にする」という目的で明示的に選んだ値であり、
+    // ここで暗黙に書き換えてしまうと決定性が壊れるため
+    if (!deltaTimer_->IsFixedDeltaTimeEnabled() && deltaTimer_->GetDeltaTime() > Config::Time::kMaxDeltaTime) {
         deltaTimer_->SetDeltaTime(Config::Time::kMaxDeltaTime);
     }
 

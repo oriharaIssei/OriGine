@@ -13,7 +13,7 @@ namespace OriGine {
 /// Ray vs Sphere の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Ray& _shapeA, const Bounds::Sphere& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handleB, const Bounds::Ray& _shapeA, const Bounds::Sphere& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     // レイ上の点 P(t) = origin + direction*t が球面上にある条件 |P(t) - center| = radius を
     // 展開すると、tについての2次方程式 a*t^2 + b*t + c = 0 になる。
     // よって交差判定は、この方程式が実数解を持つか(判別式が0以上か)に帰着する
@@ -67,7 +67,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const E
 /// Sphere vs Ray の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Sphere& _shapeA, const Bounds::Ray& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* _scene, EntityRef _handleA, EntityRef _handleB, const Bounds::Sphere& _shapeA, const Bounds::Ray& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     return CheckCollisionPair<Bounds::Ray, Bounds::Sphere>(_scene, _handleB, _handleA, _shapeB, _shapeA, _bInfo, _aInfo);
 }
 
@@ -75,7 +75,7 @@ bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const Entit
 /// Ray vs AABB の衝突判定の実装（スラブ法）
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Ray& _shapeA, const Bounds::AABB& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handleB, const Bounds::Ray& _shapeA, const Bounds::AABB& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     Vec3f aabbMin = _shapeB.Min();
     Vec3f aabbMax = _shapeB.Max();
 
@@ -157,7 +157,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const E
 /// AABB vs Ray の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::AABB& _shapeA, const Bounds::Ray& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* _scene, EntityRef _handleA, EntityRef _handleB, const Bounds::AABB& _shapeA, const Bounds::Ray& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     return CheckCollisionPair<Bounds::Ray, Bounds::AABB>(_scene, _handleB, _handleA, _shapeB, _shapeA, _bInfo, _aInfo);
 }
 
@@ -165,7 +165,7 @@ bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const Entit
 /// Ray vs OBB の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::Ray& _shapeA, const Bounds::OBB& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* /*_scene*/, EntityRef _handleA, EntityRef _handleB, const Bounds::Ray& _shapeA, const Bounds::OBB& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     // OBBのローカル空間でレイを変換
     Vec3f localOrigin = _shapeA.origin - _shapeB.center_;
     Vec3f rayOrigin, rayDir;
@@ -243,7 +243,7 @@ bool CheckCollisionPair(Scene* /*_scene*/, const EntityHandle& _handleA, const E
 /// OBB vs Ray の衝突判定の実装
 /// </summary>
 template <>
-bool CheckCollisionPair(Scene* _scene, const EntityHandle& _handleA, const EntityHandle& _handleB, const Bounds::OBB& _shapeA, const Bounds::Ray& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
+bool CheckCollisionPair(Scene* _scene, EntityRef _handleA, EntityRef _handleB, const Bounds::OBB& _shapeA, const Bounds::Ray& _shapeB, CollisionPushBackInfo* _aInfo, CollisionPushBackInfo* _bInfo) {
     return CheckCollisionPair<Bounds::Ray, Bounds::OBB>(_scene, _handleB, _handleA, _shapeB, _shapeA, _bInfo, _aInfo);
 }
 

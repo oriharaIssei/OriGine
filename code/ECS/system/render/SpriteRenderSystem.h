@@ -57,8 +57,7 @@ protected:
     /// <summary>
     /// 描画する物を登録
     /// </summary>
-    /// <param name="_entity">対象のエンティティハンドル</param>
-    void DispatchRenderer(const EntityHandle& _entity) override;
+    void DispatchRenderers() override;
 
     /// <summary>
     /// レンダリングをスキップするかどうか(描画オブジェクトが無いときは描画をスキップする)
@@ -74,7 +73,7 @@ private:
 
     Matrix4x4 viewPortMat_; // ビューポート行列（平行投影用）
     // 描画順(first)とコンポーネントハンドル(second)のペアリスト
-    std::vector<std::pair<int32_t, ComponentHandle>> rendererHandles_;
+    std::vector<std::pair<int32_t, EntityHandle>> rendererHandles_;
 };
 
 } // namespace OriGine

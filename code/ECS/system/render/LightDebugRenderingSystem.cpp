@@ -149,8 +149,6 @@ LightDebugRenderingSystem::~LightDebugRenderingSystem() {}
 void LightDebugRenderingSystem::Initialize() {
     BaseRenderSystem::Initialize();
 
-    pointLights_ = GetComponentArray<PointLight>();
-    spotLights_  = GetComponentArray<SpotLight>();
 
     pointRenderer_ = std::make_unique<LineRenderer>();
     pointRenderer_->Initialize(nullptr, EntityHandle());
@@ -207,7 +205,7 @@ void LightDebugRenderingSystem::Rendering() {
 /// </summary>
 /// <returns>true = 描画対象なし / false = 描画対象あり</returns>
 bool LightDebugRenderingSystem::ShouldSkipRender() const {
-    return pointLights_->IsEmpty() && spotLights_->IsEmpty();
+    return !HasAnyComponent<PointLight>() && !HasAnyComponent<SpotLight>();
 }
 
 /// <summary>
@@ -299,32 +297,31 @@ void LightDebugRenderingSystem::CreateRenderMesh() {
 
         pointLightMeshItr_ = meshGroup->begin();
 
-        for (auto& slot : pointLights_->GetSlots()) {
+        ForEachComponent<PointLight>([&](const EntityHandle& slotOwner, PointLight& slotComp) {
 
-            Entity* entity = GetEntity(slot.owner);
+            Entity* entity = GetEntity(slotOwner);
             if (!entity) {
-                continue; // Entityが存在しない場合はスキップ
+                return; // Entityが存在しない場合はスキップ
             }
 
-            for (auto& spotlight : slot.components) {
-                if (!spotlight.isActive) {
-                    continue;
-                }
-                // Capacityが足りなかったら 新しいMeshを作成する
-                if (pointLightMeshItr_->GetIndexCapacity() <= 0) {
-                    pointLightMeshItr_->TransferData();
-                    ++pointLightMeshItr_;
-                    if (pointLightMeshItr_ == meshGroup->end()) {
-                        pointLightMeshItr_ = meshGroup->end();
-                        meshGroup->push_back(Mesh<ColorVertexData>());
-                        meshGroup->back().Initialize(LightDebugRenderingSystem::kDefaultMeshCount_ * kSphereVertexSize, LightDebugRenderingSystem::kDefaultMeshCount_ * kSphereIndexSize);
-                    }
-                }
-
-                // メッシュ作成
-                CreateLineMeshByLightShape<>(pointLightMeshItr_._Ptr, spotlight, kWhite);
+            auto& spotlight = slotComp;
+            if (!spotlight.isActive) {
+                return;
             }
-        }
+            // Capacityが足りなかったら 新しいMeshを作成する
+            if (pointLightMeshItr_->GetIndexCapacity() <= 0) {
+                pointLightMeshItr_->TransferData();
+                ++pointLightMeshItr_;
+                if (pointLightMeshItr_ == meshGroup->end()) {
+                    pointLightMeshItr_ = meshGroup->end();
+                    meshGroup->push_back(Mesh<ColorVertexData>());
+                    meshGroup->back().Initialize(LightDebugRenderingSystem::kDefaultMeshCount_ * kSphereVertexSize, LightDebugRenderingSystem::kDefaultMeshCount_ * kSphereIndexSize);
+                }
+            }
+
+            // メッシュ作成
+            CreateLineMeshByLightShape<>(pointLightMeshItr_._Ptr, spotlight, kWhite);
+        });
     }
     pointLightMeshItr_->TransferData();
 
@@ -338,32 +335,31 @@ void LightDebugRenderingSystem::CreateRenderMesh() {
 
         spotLightMeshItr_ = meshGroup->begin();
 
-        for (auto& slot : spotLights_->GetSlots()) {
-            Entity* entity = GetEntity(slot.owner);
+        ForEachComponent<SpotLight>([&](const EntityHandle& slotOwner, SpotLight& slotComp) {
+            Entity* entity = GetEntity(slotOwner);
             if (!entity) {
-                continue; // Entityが存在しない場合はスキップ
+                return; // Entityが存在しない場合はスキップ
             }
 
-            for (auto& spotlight : slot.components) {
-                if (!spotlight.isActive) {
-                    continue;
-                }
-
-                // Capacityが足りなかったら 新しいMeshを作成する
-                if (spotLightMeshItr_->GetIndexCapacity() <= 0) {
-                    spotLightMeshItr_->TransferData();
-                    ++spotLightMeshItr_;
-                    if (spotLightMeshItr_ == meshGroup->end()) {
-                        spotLightMeshItr_ = meshGroup->end();
-                        meshGroup->push_back(Mesh<ColorVertexData>());
-                        meshGroup->back().Initialize(LightDebugRenderingSystem::kDefaultMeshCount_ * kSpotVertexSize, LightDebugRenderingSystem::kDefaultMeshCount_ * kSpotIndexSize);
-                    }
-                }
-
-                // メッシュ作成
-                CreateLineMeshByLightShape<>(spotLightMeshItr_._Ptr, spotlight);
+            auto& spotlight = slotComp;
+            if (!spotlight.isActive) {
+                return;
             }
-        }
+
+            // Capacityが足りなかったら 新しいMeshを作成する
+            if (spotLightMeshItr_->GetIndexCapacity() <= 0) {
+                spotLightMeshItr_->TransferData();
+                ++spotLightMeshItr_;
+                if (spotLightMeshItr_ == meshGroup->end()) {
+                    spotLightMeshItr_ = meshGroup->end();
+                    meshGroup->push_back(Mesh<ColorVertexData>());
+                    meshGroup->back().Initialize(LightDebugRenderingSystem::kDefaultMeshCount_ * kSpotVertexSize, LightDebugRenderingSystem::kDefaultMeshCount_ * kSpotIndexSize);
+                }
+            }
+
+            // メッシュ作成
+            CreateLineMeshByLightShape<>(spotLightMeshItr_._Ptr, spotlight);
+        });
     }
     spotLightMeshItr_->TransferData();
 }

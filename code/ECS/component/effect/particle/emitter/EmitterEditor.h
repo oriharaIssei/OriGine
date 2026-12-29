@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef _DEBUG
+#ifdef ORIGINE_EDITOR_ENABLED
 
 #include <string>
 
@@ -11,7 +11,7 @@ class Scene;
 
 /// <summary>
 /// Emitter の共通エディタ GUI を担当するクラス。
-/// ParticleSystem・EntitySpawner など Emitter を所有するコンポーネントが共用する。
+/// ParticleSystem など Emitter を所有するコンポーネントが共用する。
 /// </summary>
 class EmitterEditor {
 public:

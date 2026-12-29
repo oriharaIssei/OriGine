@@ -195,29 +195,24 @@ void GpuParticleRenderSystem::StartRender() {
 
     // カメラの回転行列を反転してワールド空間への変換行列を作成
     perViewBuffer_->billboardMat      = cameraRotationMat.inverse();
-    perViewBuffer_->viewProjectionMat = cameraTransform.viewMat * cameraTransform.projectionMat;
+    perViewBuffer_->viewProjectionMat = cameraRotationMat * cameraTransform.projectionMat;
+    perViewBuffer_->cameraPos         = cameraTransform.translate;
     perViewBuffer_.ConvertToBuffer();
 
     perViewBuffer_.SetForRootParameter(dxCommand_->GetCommandList(), 1);
 }
 
 /// <summary>
-/// エンティティのGPUパーティクルエミッターを収集する
+/// GpuParticleEmitter を持つ全 Entity のエミッターを収集する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void GpuParticleRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    auto& components = GetComponents<GpuParticleEmitter>(_entity);
-    if (components.empty()) {
-        return;
-    }
-
+void GpuParticleRenderSystem::DispatchRenderers() {
     // アクティブなエミッタをBlendModeごとに振り分ける
-    for (auto& comp : components) {
-        if (!comp.IsActive()) {
-            continue;
+    QueryDetail::ForEachRow<GpuParticleEmitter>(*GetComponentRepository(), [this](EntityId, GpuParticleEmitter& _emitter) {
+        if (!_emitter.IsActive()) {
+            return;
         }
-        activeEmitterByBlendMode_[static_cast<size_t>(comp.GetBlendMode())].emplace_back(&comp);
-    }
+        activeEmitterByBlendMode_[static_cast<size_t>(_emitter.GetBlendMode())].emplace_back(&_emitter);
+    });
 }
 
 /// <summary>

@@ -247,7 +247,16 @@ Matrix4x4 MakeMatrix4x4::Affine(const Vec3f& scale, const Vec3f& rotate, const V
 }
 
 Matrix4x4 MakeMatrix4x4::Affine(const Vec3f& scale, const Quaternion& rotate, const Vec3f& translate) {
-    return MakeMatrix4x4::Scale(scale) * MakeMatrix4x4::RotateQuaternion(rotate) * MakeMatrix4x4::Translate(translate);
+    // Scale * Rotate * Translate を展開した形。拡縮は回転行列の行を伸ばすだけ、平行移動は最後の行に入るだけなので、
+    // 4x4 の乗算を 2 回する必要はない
+    Matrix4x4 result = MakeMatrix4x4::RotateQuaternion(rotate);
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+            result[row][col] *= scale[row];
+        }
+        result[3][row] = translate[row];
+    }
+    return result;
 }
 
 Vec3f TransformVector(const Vec3f& vec, const Matrix4x4& matrix) {

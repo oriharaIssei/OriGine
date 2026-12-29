@@ -3,10 +3,16 @@
 /// stl
 #include <random>
 
+#define RESOURCE_DIRECTORY
+#include "EngineInclude.h"
+#include "camera/CameraManager.h"
+
 /// ECS
 #include "component/collision/collider/SphereCollider.h"
 #include "component/physics/Rigidbody.h"
-#include "component/transform/Transform.h"
+#include "component/renderer/ModelMeshRenderer.h"
+#include "component/transform/CameraTransform.h"
+#include "component/transform/TransformComponents.h"
 #include "scene/Scene.h"
 #include "system/ISystem.h"
 
@@ -28,6 +34,30 @@ constexpr int32_t kCollisionPriority = 0; // Collisionカテゴリ内の優先�
 // ベンチ用エンティティの初期速度の最大値[unit/s]。
 // 大きすぎるとextentで意図した密度が数フレームで崩れてしまうため、小さく抑える。
 constexpr float kMaxInitialSpeed = 2.0f;
+
+// 未登録のカテゴリ(ビット 0)のままだと CanCollideWith が全ペアを弾き、形状どうしの判定が計測に入らない。
+// CollisionCategoryManager から取らないのは、設定ファイルのマスク編集でベンチの負荷が変わるのを避けるため
+constexpr uint32_t kBenchmarkCategoryBits = 1u;
+
+/// <summary>全ての球にモデルを持たせ、原点から +Z を見るカメラを置く(画角 45 度なので、画面に入るのは一部だけ)</summary>
+void AddRenderers(Scene* _scene) {
+    std::vector<EntityHandle> bodies;
+    _scene->ForEachComponent<SphereCollider>([&](const EntityHandle& _entity, SphereCollider&) { bodies.push_back(_entity); });
+    for (const EntityHandle& body : bodies) {
+        _scene->AddComponent<ModelMeshRenderer>(body);
+        ModelMeshRenderer* renderer = _scene->GetComponent<ModelMeshRenderer>(body);
+        renderer->SetSingleModel(kEngineResourceDirectory + "/Models/LodSample", "sphere.obj");
+        renderer->Initialize(_scene, body);
+        InitializeMaterialFromModelFile(renderer, _scene, body);
+    }
+
+    CameraTransform camera;
+    camera.farZ = 5000.f;
+    camera.UpdateMatrix();
+    CameraManager::GetInstance()->SetTransform(_scene, camera);
+    CameraManager::GetInstance()->DataConvertToBuffer(_scene);
+    _scene->RegisterSystem("TexturedMeshRenderSystem", 0, true);
+}
 
 } // namespace
 
@@ -58,14 +88,12 @@ void BuildBenchmarkScene(Scene* _scene, const BenchmarkConfig& _config) {
     for (uint32_t i = 0; i < _config.entityCount; ++i) {
         EntityHandle handle = _scene->CreateEntity("BenchmarkEntity", false);
 
-        _scene->AddComponent<Transform>(handle);
-        _scene->AddComponent<Rigidbody>(handle);
-        _scene->AddComponent<SphereCollider>(handle);
+        // 型ごとに逐次 AddComponent すると Archetype 間の移動が型の数だけ起きる。型の集合を先に決めて1回で配置する
+        _scene->AddComponents<Scale, Rotate, Translate, Matrix, Rigidbody, SphereCollider>(handle);
 
-        Transform* transform = _scene->GetComponent<Transform>(handle);
-        if (transform) {
-            transform->translate = Vec3f(posDist(rng), posDist(rng), posDist(rng));
-            transform->UpdateMatrix();
+        Translate* translate = _scene->GetComponent<Translate>(handle);
+        if (translate) {
+            translate->value = Vec3f(posDist(rng), posDist(rng), posDist(rng));
         }
 
         Rigidbody* rigidbody = _scene->GetComponent<Rigidbody>(handle);
@@ -76,11 +104,12 @@ void BuildBenchmarkScene(Scene* _scene, const BenchmarkConfig& _config) {
         SphereCollider* sphere = _scene->GetComponent<SphereCollider>(handle);
         if (sphere) {
             sphere->SetLocalRadius(_config.radius);
+            sphere->SetCollisionCategory(CollisionCategory("Benchmark", kBenchmarkCategoryBits));
         }
+    }
 
-        // CollisionCheckSystem / MoveSystemByRigidBody の走査対象として登録する
-        moveSystem->AddEntity(handle);
-        collisionSystem->AddEntity(handle);
+    if (_config.render) {
+        AddRenderers(_scene);
     }
 
     LOG_INFO("BuildBenchmarkScene: generated {} entities (extent={}, radius={}, seed={}).",

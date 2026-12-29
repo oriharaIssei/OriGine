@@ -8,6 +8,7 @@
 
 /// engine
 #include "component/IComponent.h"
+#include "component/ComponentReflection.h"
 
 /// math
 #include "Vector3.h"
@@ -20,18 +21,17 @@ namespace OriGine {
 /// </summary>
 struct SpotLight
     : public IComponent {
-    friend void to_json(nlohmann::json& _j, const SpotLight& _comp);
-    friend void from_json(const nlohmann::json& _j, SpotLight& _comp);
-
 public:
+    ORIGINE_COMPONENT();
+
     SpotLight() {}
     ~SpotLight() {}
 
-    void Initialize(Scene* /*_scene*/, const EntityHandle& /*_owner*/) override {}
+    void Initialize(Scene* /*_scene*/, const EntityHandle& /*_owner*/) {}
 
-    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel) override;
+    void Edit(Scene* _scene, const EntityHandle& _entity, const std::string& _parentLabel);
 
-    void Finalize() override {}
+    void Finalize() {}
 
 public:
     bool isActive = true;
@@ -75,5 +75,11 @@ public:
         }
     };
 };
+
+// D-1: 保存対象フィールドに Opaque が無いため、表経由でシリアライズする。
+// 手書きの to_json/from_json は D-4 で削除済み(ComponentInfo の toJson_/fromJson_ 経由以外の呼び出しが
+// 無いことを確認済み。docs/todo.html Phase 3 D-4 参照)。
+template <>
+inline constexpr bool kUsesDescriptorSerialization<SpotLight> = true;
 
 } // namespace OriGine

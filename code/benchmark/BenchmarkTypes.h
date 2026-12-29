@@ -7,6 +7,19 @@
 namespace OriGine::Benchmark {
 
 /// <summary>
+/// ベンチマーク実行中に固定するデルタタイム[秒](60fps相当)。
+/// </summary>
+/// <remarks>
+/// 実時間のデルタタイムを使うと、マシンの実行速度やOSのスケジューリングジッターで
+/// 1フレームの経過時間が回ごとに変わり、それに比例して移動量や衝突判定の回数まで
+/// 変わってしまう(2026-09-17: 同一exeでフレーム時間13.3ms〜246msの幅が出て
+/// 確保回数まで揺れた)。ベンチマークが計測したいのは「このシーンをこの負荷で
+/// 動かした時のコスト」であり、負荷そのものが回ごとに揺れては前後比較ができない。
+/// そのためベンチマーク実行中だけ RunBenchmarkLoop が DeltaTimer を固定モードにする。
+/// </remarks>
+constexpr float kFixedDeltaTimeSeconds = 1.0f / 60.0f;
+
+/// <summary>
 /// ベンチマークシーンの生成・実行パラメータ.
 /// CLI(--bench-*)とエディタ(BenchmarkWindow)の両方から共通に使用する.
 /// </summary>
@@ -15,6 +28,7 @@ struct BenchmarkConfig {
     float extent          = 500.0f; // 配置する立方体の一辺(ワールド単位)。ブロードフェーズ負荷を左右する最重要パラメータ
     float radius           = 1.0f; // SphereColliderの半径
     uint32_t seed           = 12345; // 乱数シード(std::mt19937固定シード。決定性を担保する)
+    bool render             = false; // 各 Entity にモデルを持たせ、描画(Scene::Render)も計測に含める
     uint32_t frames         = 600; // 計測フレーム数(CLIベンチのみ使用。到達したら自動終了する)
     uint32_t warmup         = 60; // 集計から除外する先頭フレーム数(CLIベンチのみ使用)
 };
@@ -27,6 +41,10 @@ struct BenchmarkFrameRecord {
     double frameMs_       = 0.0; // このフレームの所要時間(ミリ秒, 自前のwall-clock計測)
     uint64_t allocCount_  = 0; // このフレーム中の確保回数(Release構成では常に0)
     uint64_t allocBytes_  = 0; // このフレーム中の確保バイト数(Release構成では常に0)
+    // このフレームの Scene::Update() の中だけの確保回数(Release構成では常に0)。
+    // allocCount_ はフレーム全体(入力履歴・DeltaTimer・描画・ImGui を含む)を数えるため、
+    // シミュレーション側の最適化と無関係な確保がノイズとして混ざる。比較にはこちらを使う
+    uint64_t sceneAllocCount_ = 0;
 };
 
 /// <summary>
@@ -60,7 +78,13 @@ struct BenchmarkSummary {
     float maxFrameMs_ = 0.0f;
     double avgAllocCountPerFrame_ = 0.0;
     double avgAllocBytesPerFrame_ = 0.0;
+    double avgSceneAllocCountPerFrame_ = 0.0; // Scene::Update() だけの確保回数の平均(BenchmarkFrameRecord::sceneAllocCount_ 参照)
     uint32_t sampleFrameCount_    = 0; // 集計に使用したフレーム数(warmup除外後)
+    // このベンチが固定デルタタイムで実行されたかどうかと、その値[秒]。
+    // 後から見返したCSVが決定的な条件下で取られたものかを判別できるようにするための記録用フィールド
+    // (計測結果そのものには使わない)
+    bool fixedDeltaTimeUsed_    = false;
+    float fixedDeltaTimeSeconds_ = 0.0f;
 };
 
 } // namespace OriGine::Benchmark

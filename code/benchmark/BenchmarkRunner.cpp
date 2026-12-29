@@ -8,6 +8,7 @@
 #include "Engine.h"
 #include "benchmark/BenchmarkCallCounterAggregator.h"
 #include "benchmark/BenchmarkScopeAggregator.h"
+#include "deltaTime/DeltaTimer.h"
 #include "scene/Scene.h"
 
 /// profiler
@@ -30,6 +31,7 @@ void ComputeSummary(BenchmarkSummary& _summary, const std::vector<BenchmarkFrame
     samples.reserve(_frames.size());
     double allocCountSum = 0.0;
     double allocBytesSum = 0.0;
+    double sceneAllocCountSum = 0.0;
 
     for (const BenchmarkFrameRecord& rec : _frames) {
         if (rec.frameIndex_ < _warmup) {
@@ -38,6 +40,7 @@ void ComputeSummary(BenchmarkSummary& _summary, const std::vector<BenchmarkFrame
         samples.push_back(static_cast<float>(rec.frameMs_));
         allocCountSum += static_cast<double>(rec.allocCount_);
         allocBytesSum += static_cast<double>(rec.allocBytes_);
+        sceneAllocCountSum += static_cast<double>(rec.sceneAllocCount_);
     }
 
     _summary.sampleFrameCount_ = static_cast<uint32_t>(samples.size());
@@ -62,6 +65,7 @@ void ComputeSummary(BenchmarkSummary& _summary, const std::vector<BenchmarkFrame
 
     _summary.avgAllocCountPerFrame_ = allocCountSum / static_cast<double>(samples.size());
     _summary.avgAllocBytesPerFrame_ = allocBytesSum / static_cast<double>(samples.size());
+    _summary.avgSceneAllocCountPerFrame_ = sceneAllocCountSum / static_cast<double>(samples.size());
 }
 
 } // namespace
@@ -81,10 +85,22 @@ BenchmarkResult RunBenchmarkLoop(Engine* _engine, Scene* _scene, const Benchmark
     ScopeAggregator scopeAggregator;
     CallCounterAggregator counterAggregator;
 
+    // ベンチマーク実行中だけデルタタイムを固定する(kFixedDeltaTimeSeconds参照)。
+    // GetDeltaTime()とGetScaledDeltaTime()の両方がDeltaTimer::deltaTime_を元に
+    // 計算されるため、ここを固定するだけで両方の取得経路が固定値になる。
+    // 通常のゲーム・エディタ実行はこのモードに入らない
+    DeltaTimer* deltaTimer = _engine->GetDeltaTimer();
+    deltaTimer->EnableFixedDeltaTime(kFixedDeltaTimeSeconds);
+    result.summary_.fixedDeltaTimeUsed_    = true;
+    result.summary_.fixedDeltaTimeSeconds_ = kFixedDeltaTimeSeconds;
+
     using Clock = std::chrono::steady_clock;
     Clock::time_point prevTick{};
     bool hasPrevTick = false;
     bool aborted     = false;
+    // フレーム N の統計は N+1 の BeginFrame で確定してから record に積むので、
+    // Scene::Update() の確保回数もここに持ち越す(ループ内で確保しない)
+    uint64_t prevSceneAllocCount = 0;
 
     // frames+1 回だけ BeginFrame/EndFrame/Draw の完全なサイクルを回す。
     // 最後の1回はシミュレーション更新を行わない「締めのフレーム」で、
@@ -110,6 +126,7 @@ BenchmarkResult RunBenchmarkLoop(Engine* _engine, Scene* _scene, const Benchmark
             record.frameMs_    = completedFrameMs;
             record.allocCount_ = allocStats.allocCount_;
             record.allocBytes_ = allocStats.allocBytes_;
+            record.sceneAllocCount_ = prevSceneAllocCount;
             result.frames_.push_back(record);
 
             if (completedFrameIndex >= _config.warmup) {
@@ -121,13 +138,22 @@ BenchmarkResult RunBenchmarkLoop(Engine* _engine, Scene* _scene, const Benchmark
         hasPrevTick = true;
 
         if (frameIndex < _config.frames) {
+            const uint64_t allocBefore = AllocationCounter::GetCumulativeStats().allocCount_;
             _scene->Update();
+            if (_config.render) {
+                _scene->Render();
+            }
+            prevSceneAllocCount = AllocationCounter::GetCumulativeStats().allocCount_ - allocBefore;
         }
 
         _engine->EndFrame();
         _engine->ScreenPreDraw();
         _engine->ScreenPostDraw();
     }
+
+    // 早期break(abort)でも必ず戻す。以降のフレーム(通常実行に戻った後)まで
+    // 固定モードが残ると、ベンチ後のゲーム/エディタ挙動が変わってしまうため
+    deltaTimer->DisableFixedDeltaTime();
 
     if (aborted) {
         LOG_WARN("RunBenchmarkLoop: aborted early by window close/quit message. {} frame(s) were recorded.", result.frames_.size());

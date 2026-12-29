@@ -146,37 +146,22 @@ void ParticleRenderSystem::CreatePSO() {
 }
 
 /// <summary>
-/// エンティティのエミッターを登録する
+/// ParticleSystem を持つ全 Entity のエミッターを登録する
 /// </summary>
-/// <param name="_entity">対象のエンティティハンドル</param>
-void ParticleRenderSystem::DispatchRenderer(const EntityHandle& _entity) {
-    // 有効なEmitterなら登録する
-    // 無効ならreturn
-    if (!_entity.IsValid()) {
-        return;
-    }
-
-    Transform* transform           = GetComponent<Transform>(_entity);
-    std::vector<ParticleSystem>& emitters = GetComponents<ParticleSystem>(_entity);
-
-    if (emitters.empty()) {
-        return;
-    }
-
-    for (auto& emitter : emitters) {
-        if (!emitter.IsActive() || emitter.ParticleIsEmpty()) {
+void ParticleRenderSystem::DispatchRenderers() {
+    QueryDetail::ForEachRow<ParticleSystem>(*GetComponentRepository(), [this](EntityId _id, ParticleSystem& _emitter) {
+        // 有効なEmitterなら登録する
+        if (!_emitter.IsActive() || _emitter.ParticleIsEmpty()) {
             return;
         }
 
-        // 親が設定されていなければ_entityがもつTransformを設定する
-        if (!emitter.GetParent()) {
-            emitter.SetParent(transform);
-        }
+        // 親の行列は Chunk の移動で場所が変わるので、毎フレーム引き直す
+        _emitter.ResolveParent(GetScene(), GetEntityHandle(_id));
 
-        BlendMode blend    = emitter.GetBlendMode();
+        BlendMode blend    = _emitter.GetBlendMode();
         int32_t blendIndex = static_cast<int32_t>(blend);
-        activeEmittersByBlendMode_[blendIndex].push_back(&emitter);
-    }
+        activeEmittersByBlendMode_[blendIndex].push_back(&_emitter);
+    });
 }
 
 /// <summary>
@@ -255,7 +240,7 @@ void ParticleRenderSystem::RenderingBy(BlendMode _blend, bool /*_isCulling*/) {
 
         if (emitter->emitter_.GetParent()) {
             for (size_t i = 0; i < emitter->particles_.size(); i++) {
-                emitter->structuredTransform_.openData_[i].worldMat *= emitter->emitter_.GetParent()->worldMat;
+                emitter->structuredTransform_.openData_[i].worldMat *= *emitter->emitter_.GetParent();
             }
         }
 
