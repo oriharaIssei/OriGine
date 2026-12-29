@@ -52,6 +52,8 @@ public:
     public:
         AddSelectedEntitiesCommand(EntityHierarchyRegion* _hierarchy, const OriGine::EntityHandle& _addedEntityId);
         ~AddSelectedEntitiesCommand() override = default;
+        /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+        bool IsUndoable() const override { return false; }
         void Execute() override;
         void Undo() override;
 
@@ -67,6 +69,8 @@ public:
     public:
         RemoveSelectedEntitiesCommand(EntityHierarchyRegion* _hierarchy, const OriGine::EntityHandle& _removedEntityHandle);
         ~RemoveSelectedEntitiesCommand() override = default;
+        /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+        bool IsUndoable() const override { return false; }
         void Execute() override;
         void Undo() override;
 
@@ -82,6 +86,8 @@ public:
     public:
         ClearSelectedEntitiesCommand(EntityHierarchyRegion* _hierarchy);
         ~ClearSelectedEntitiesCommand() override = default;
+        /// <summary>画面の状態を変えるだけなので履歴に積まない</summary>
+        bool IsUndoable() const override { return false; }
         void Execute() override;
         void Undo() override;
 
@@ -141,6 +147,8 @@ public:
 
     private:
         EntityHierarchyRegion* hierarchy_ = nullptr; // 親エリアへのポインタ
+        // 選択は履歴に無いので、redo の時点の選択ではなく作ったときの選択を写す
+        ::std::list<OriGine::EntityHandle> targetEntityHandles_;
     };
 
     class PasteEntityCommand

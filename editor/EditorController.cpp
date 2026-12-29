@@ -51,6 +51,11 @@ void EditorController::ExecuteCommandRequests() {
         // command を実行
         command->Execute();
 
+        // 画面の状態だけを変えるコマンドは、redo の列も残したまま捨てる
+        if (!command->IsUndoable()) {
+            continue;
+        }
+
         // command を history に追加
         commandHistory_.erase(currentCommandItr_, commandHistory_.end());
         commandHistory_.push_back(std::move(command));

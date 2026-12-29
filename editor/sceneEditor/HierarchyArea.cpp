@@ -354,10 +354,11 @@ void EntityHierarchyRegion::LoadEntityCommand::Undo() {
 
     LOG_DEBUG("Removed entity with Handle : {}.", uuids::to_string(entityHandle_.uuid));
 }
-EntityHierarchyRegion::CopyEntityCommand::CopyEntityCommand(EntityHierarchyRegion* _hierarchy) : hierarchy_(_hierarchy) {}
+EntityHierarchyRegion::CopyEntityCommand::CopyEntityCommand(EntityHierarchyRegion* _hierarchy)
+    : hierarchy_(_hierarchy), targetEntityHandles_(_hierarchy->selectedEntityHandles_) {}
 
 void EntityHierarchyRegion::CopyEntityCommand::Execute() {
-    if (hierarchy_->selectedEntityHandles_.empty()) {
+    if (targetEntityHandles_.empty()) {
         return;
     }
     // 既存のコピー内容をクリア
@@ -368,7 +369,7 @@ void EntityHierarchyRegion::CopyEntityCommand::Execute() {
     // Dataをコピー
     Scene* currentScene = hierarchy_->parentArea_->GetParentWindow()->GetCurrentScene();
 
-    for (auto entityId : hierarchy_->selectedEntityHandles_) {
+    for (auto entityId : targetEntityHandles_) {
         Entity* entity = currentScene->GetEntityRepositoryRef()->GetEntity(entityId);
         if (!entity) {
             LOG_ERROR("Entity with Handle : {} not found for copying.", uuids::to_string(entityId.uuid));

@@ -87,6 +87,10 @@ void ChangeEditEntityCommand::Execute(){
 	}
 	Scene* currentScene = inspectorArea_->GetParentWindow()->GetCurrentScene();
 	Entity* toEntity    = currentScene->GetEntityRepositoryRef()->GetEntity(toHandle_);
+	// 一覧のクリックから実行までの間に消えることがある
+	if(!toEntity){
+		return;
+	}
 	inspectorArea_->SetEditEntityName(toEntity->GetDataType());
 }
 
@@ -273,6 +277,7 @@ RemoveComponentFromEditListCommand::RemoveComponentFromEditListCommand(EntityIns
 		LOG_ERROR("RemoveComponentFromEditListCommand: parentArea is null.");
 		return;
 	}
+	entityHandle_ = parentArea_->GetEditEntityHandle();
 	// 現在のコンポーネントデータを保存(Undo で値を戻すため)
 	auto* scene = parentArea_->GetParentWindow()->GetCurrentScene();
 	if(!scene){
@@ -281,7 +286,7 @@ RemoveComponentFromEditListCommand::RemoveComponentFromEditListCommand(EntityIns
 	}
 	const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
 	// 失敗したらエラーログを出す
-	if(typeId == kInvalidComponentTypeId || !SceneSerializer::SaveComponentToJson(scene,parentArea_->GetEditEntityHandle(),typeId,componentData_)){
+	if(typeId == kInvalidComponentTypeId || !SceneSerializer::SaveComponentToJson(scene,entityHandle_,typeId,componentData_)){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be saved.",componentTypeName_);
 	}
 }
@@ -296,7 +301,7 @@ void RemoveComponentFromEditListCommand::Execute(){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	scene->RemoveComponent(componentTypeName_,parentArea_->GetEditEntityHandle());
+	scene->RemoveComponent(componentTypeName_,entityHandle_);
 }
 
 void RemoveComponentFromEditListCommand::Undo(){
@@ -309,7 +314,7 @@ void RemoveComponentFromEditListCommand::Undo(){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	if(!SceneSerializer::RestoreComponent(scene,parentArea_->GetEditEntityHandle(),componentTypeName_,componentData_)){
+	if(!SceneSerializer::RestoreComponent(scene,entityHandle_,componentTypeName_,componentData_)){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be restored.",componentTypeName_);
 	}
 }
