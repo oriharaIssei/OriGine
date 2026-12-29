@@ -1,6 +1,7 @@
 #pragma once
 
 /// api
+#include <optional>
 #include <Windows.h>
 
 /// stl
@@ -136,6 +137,9 @@ public:
     /// フォアグラウンドウィンドウかどうかの判定に基づき、内部の isActive_ 状態を更新する.
     /// </summary>
     void UpdateActivity();
+
+    /// <summary>テスト用。値を入れると、実際に最前面かどうかに関わらず IsActive がそれを返す</summary>
+    void SetActivityOverride(std::optional<bool> _isActive) { activityOverride_ = _isActive; }
 
     /// <summary>
     /// フルスクリーンモードとウィンドウモードを切り替える.
@@ -303,6 +307,7 @@ private:
     WindowResizeMode windowResizeMode_ = WindowResizeMode::FIXED_ASPECT; // リサイズ方針
     bool isReSized_                    = false; // サイズ変更発生フラグ
     bool isActive_                     = false; // ウィンドウがアクティブかどうか
+    std::optional<bool> activityOverride_;
 
     int32_t minWidth_  = Config::Window::kDefaultMinWidth;
     int32_t minHeight_ = Config::Window::kDefaultMinHeight;

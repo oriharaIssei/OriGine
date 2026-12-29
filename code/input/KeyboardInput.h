@@ -294,7 +294,11 @@ public:
     /// </summary>
     void ClearHistory();
 
+    /// <summary>テスト用。設定中は、デバイスの代わりに _state を読む。nullptr で解除</summary>
+    void SetOverride(const KeyboardState* _state) { override_ = _state; }
+
 private:
+    const KeyboardState* override_ = nullptr;
     /// <summary>
     /// 安全に履歴へアクセスするヘルパー
     /// </summary>

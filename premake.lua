@@ -103,7 +103,7 @@ function defineEngineProjects(engineRoot)
         filter "configurations:Debug"
             -- ORIGINE_EDITOR_ENABLED: エディタUIの条件は `_DEBUG` から独立させる(4B B-2)。
             -- Debug/Develop 両方で定義し、Release では未定義のまま(ORIGINE_CALL_COUNTER_ENABLED と同じ命名規則)。
-            defines { "DEBUG", "_DEBUG", "ORIGINE_EDITOR_ENABLED" }
+            defines { "DEBUG", "_DEBUG", "ORIGINE_EDITOR_ENABLED", "IMGUI_ENABLE_TEST_ENGINE" }
             symbols "On"
             runtime "Debug"
             libdirs { p(engineRoot, "externals/assimp/lib/Debug") }
@@ -144,7 +144,7 @@ function defineEngineProjects(engineRoot)
 
         filter "configurations:Develop"
             -- ORIGINE_EDITOR_ENABLED: Develop でもエディタを有効にする(Editor.exe を Develop で動かすため)。
-            defines { "DEVELOP", "_DEVELOP", "ORIGINE_EDITOR_ENABLED" }
+            defines { "DEVELOP", "_DEVELOP", "ORIGINE_EDITOR_ENABLED", "IMGUI_ENABLE_TEST_ENGINE" }
             symbols "On"
             -- 計測用の構成。エンジン側が /Od だと計測対象そのものが実際の
             -- 実行コードと違うものになり、Release で消えるはずの呼び出しコストが
@@ -281,10 +281,14 @@ function defineEngineProjects(engineRoot)
         -- ため気づかれなかったが、OriGine が SharedLib になり実際にリンクが走るようになったことで
         -- LNK4098(defaultlib競合)警告として顕在化した。実害(即クラッシュ等)は無かったが、
         -- 4Aの目的(全プロジェクト/全構成でCRTリンク方式を揃える)そのものに反するため直す。
+        -- IMGUI_ENABLE_TEST_ENGINE: エディタのスクリプト操作(test/EditorScript.cpp)が部品の位置とラベルを取るためのフック。
+        -- imgui を使う全プロジェクトで揃える。Release には入れない
         filter "configurations:Debug"
+            defines { "IMGUI_ENABLE_TEST_ENGINE" }
             runtime "Debug"
             staticruntime "Off"
         filter "configurations:Develop"
+            defines { "IMGUI_ENABLE_TEST_ENGINE" }
             runtime "Release"
             optimize "Speed"
             staticruntime "Off"

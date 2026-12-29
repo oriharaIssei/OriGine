@@ -56,6 +56,11 @@ public:
     /// <param name="_enabled">true なら ImGui を初期化・実行する</param>
     void SetEnabled(bool _enabled) { enabled_ = _enabled; }
 
+    /// <summary>
+    /// バックエンドが入力を積んだ後、ImGui::NewFrame の前に呼ぶ。エディタのスクリプト実行が、実際のマウス・キーボードの入力を捨てて差し替えるためのもの
+    /// </summary>
+    void SetPreNewFrame(void (*_callback)()) { preNewFrame_ = _callback; }
+
     /// <summary> ImGui が実行時に有効化されているかどうか. </summary>
     bool IsEnabled() const { return enabled_; }
 
@@ -98,6 +103,7 @@ private:
     // それでもメンバ自体は常にコンパイルする ―― SetEnabled() を呼ぶ側
     // (ECS_TestGame.cpp / ECS_TestEditor.cpp)がマクロの有無を意識せずに済むようにするため。
     bool enabled_ = false;
+    void (*preNewFrame_)() = nullptr;
 
 #ifdef ORIGINE_EDITOR_ENABLED
 private:

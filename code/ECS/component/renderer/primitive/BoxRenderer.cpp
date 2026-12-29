@@ -109,9 +109,11 @@ void BoxRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const En
     // shape
     label = "HalfSize##" + _parentLabel;
     // サイズが変更されたらメッシュを再生成する
-    DragGuiVectorCommand<3, float>(label.c_str(), primitive_.halfSize_, 0.01f, 0.01f, {}, "%.3f", [this](Vec<3, float>* _value) {
-        primitive_.halfSize_ = *_value;
-        RebuildMesh();
+    // Undo までに自分は Chunk 内で動きうるので、this ではなく Entity で引き直す(値は SetterCommand が書いている)
+    DragGuiVectorCommand<3, float>(label.c_str(), primitive_.halfSize_, 0.01f, 0.01f, {}, "%.3f", [_scene, _entity](Vec<3, float>*) {
+        if (BoxRenderer* box = _scene->GetComponent<BoxRenderer>(_entity)) {
+            box->RebuildMesh();
+        }
     });
 
     ImGui::Spacing();

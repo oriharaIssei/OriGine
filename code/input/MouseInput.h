@@ -99,7 +99,11 @@ public:
     /// </summary>
     void ClearHistory();
 
+    /// <summary>テスト用。設定中は、デバイスの代わりに _state を読む。nullptr で解除</summary>
+    void SetOverride(const MouseState* _state) { override_ = _state; }
+
 private:
+    const MouseState* override_ = nullptr;
     // ヘルパー: 履歴への安全なアクセス
     const MouseState* GetState(size_t _historyIndex) const;
     MouseState* GetStateRef(size_t _historyIndex);

@@ -1,0 +1,9 @@
+# 【製品のバグを示す。今は失敗するのでスイートに含めない(このフォルダは走査されない)】
+# Entity の作成まで undo してから redo すると、その後に追加したコンポーネントが戻らない。
+# CreateEntityCommand の redo が新しい Handle で作り直すので、後のコマンドが持つ Handle の Entity はもう無い。
+click "HierarchyArea/+ Entity"
+add Entity SphereRenderer
+undo 2
+expect_missing Entity
+redo 2
+expect Entity SphereRenderer {}

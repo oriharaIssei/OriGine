@@ -47,12 +47,16 @@ void KeyboardInput::Update() {
 
     KeyboardState state;
 
-    // 現在のキー状態を取得
-    HRESULT hr = keyboard_->GetDeviceState(static_cast<DWORD>(state.keys.size()), state.keys.data());
-    if (FAILED(hr)) {
-        // 一時的にフォーカスを失ったときは再取得
-        keyboard_->Acquire();
-        keyboard_->GetDeviceState(static_cast<DWORD>(state.keys.size()), state.keys.data());
+    if (override_) {
+        state = *override_;
+    } else {
+        // 現在のキー状態を取得
+        HRESULT hr = keyboard_->GetDeviceState(static_cast<DWORD>(state.keys.size()), state.keys.data());
+        if (FAILED(hr)) {
+            // 一時的にフォーカスを失ったときは再取得
+            keyboard_->Acquire();
+            keyboard_->GetDeviceState(static_cast<DWORD>(state.keys.size()), state.keys.data());
+        }
     }
 
     // 履歴に追加

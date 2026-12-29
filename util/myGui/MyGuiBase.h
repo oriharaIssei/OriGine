@@ -10,6 +10,7 @@
 #ifdef ORIGINE_EDITOR_ENABLED
 
 /// stl
+#include "test/UiHooks.h"
 #include <string>
 #include <unordered_map>
 
@@ -119,6 +120,7 @@ bool DragGui(const std::string& label, T& value, float speed = 0.1f, T min = T()
 /// </summary>
 template <int N, typename T>
 bool DragVectorGui(const std::string& label, OriGine::Vector<N, T>& value, float speed = 0.1f, T min = T(), T max = T(), const char* format = "%.3f") {
+    const OriGine::Test::VectorWidgetRecorder record(label, N); // エディタのスクリプト操作が "label[i]" で要素を指せるようにする
     if constexpr (std::is_same_v<T, int>) {
         if constexpr (N == 2)
             return ::ImGui::DragInt2(label.c_str(), value.v, speed, min, max, format);
@@ -183,6 +185,7 @@ bool SlideGui(const std::string& label, T& value, T min = T(), T max = T(), cons
 /// </summary>
 template <typename T, int N>
 bool SlideVectorGui(const std::string& label, OriGine::Vector<N, T>& value, T min = T(), T max = T(), const char* format = "%.3f") {
+    const OriGine::Test::VectorWidgetRecorder record(label, N); // エディタのスクリプト操作が "label[i]" で要素を指せるようにする
     if constexpr (std::is_same_v<T, int>) {
         if constexpr (N == 2)
             return ::ImGui::SliderInt2(label.c_str(), value.v, min, max, format);
@@ -247,6 +250,7 @@ bool InputGui(const std::string& label, T& value, const char* format = "%.3f") {
 /// </summary>
 template <typename T, int N>
 bool InputVectorGui(const std::string& label, OriGine::Vector<N, T>& value, const char* format = "%.3f") {
+    const OriGine::Test::VectorWidgetRecorder record(label, N); // エディタのスクリプト操作が "label[i]" で要素を指せるようにする
     if constexpr (std::is_same_v<T, int>) {
         if constexpr (N == 2)
             return ::ImGui::InputInt2(label.c_str(), value.v);

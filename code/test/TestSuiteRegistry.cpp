@@ -9,6 +9,7 @@
 #include "test/BroadphaseOracleTests.h"
 #include "test/ComponentTypeIdTests.h"
 #include "test/DescriptorTests.h"
+#include "test/EditorScript.h"
 #include "test/EcsSemanticsTests.h"
 #include "test/LayoutTests.h"
 #include "test/ModelHierarchyTests.h"
@@ -44,6 +45,7 @@ const std::vector<TestSuite>& GetAllTestSuites() {
         {"swept", &MakeSweptCollisionTestCases},
         {"render", &MakeRenderTestCases},
         {"component-move", &MakeComponentMoveTestCases},
+        {"editor", &MakeEditorTestCases},
     };
     return suites;
 }

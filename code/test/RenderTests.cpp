@@ -1,5 +1,7 @@
 #include "test/RenderTests.h"
 
+#include "test/ImageCompare.h"
+
 /// stl
 #include <cmath>
 #include <cstdlib>
@@ -9,12 +11,6 @@
 #include <numbers>
 #include <random>
 #include <string>
-
-/// microsoft
-#include <d3d12.h> // DirectXTex は、先に読まれていないと D3D12 用の関数を宣言しない
-
-/// externals
-#include <DirectXTex/DirectXTex.h>
 
 /// engine
 #define RESOURCE_DIRECTORY
@@ -124,24 +120,14 @@ struct RenderWorld {
     Image Draw() {
         scene.Update();
         scene.Render();
-        // 使うキューは描画と同じ種類なら何でもよい(PostDraw が GPU の完了まで待っている)
-        DirectX::ScratchImage captured;
-        const HRESULT hr = DirectX::CaptureTexture(
-            Engine::GetInstance()->GetDxCommand()->GetCommandQueue().Get(),
-            scene.GetSceneView()->GetBackBuffer().Get(), false, captured,
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        if (FAILED(hr)) {
-            LOG_ERROR("RenderTests: failed to read back the image. HRESULT: {:#x}", static_cast<uint32_t>(hr));
-            return {};
-        }
+        CapturedImage captured = CaptureRenderTexture(*scene.GetSceneView());
         // 目で確かめたいときは、この変数に保存先のフォルダを入れて実行する
         if (char* dir = nullptr; _dupenv_s(&dir, nullptr, "ORIGINE_TEST_IMAGE_DIR") == 0 && dir) {
             static int index = 0;
-            const std::wstring path = std::filesystem::path(std::format("{}/{:03}.png", dir, index++)).wstring();
-            DirectX::SaveToWICFile(*captured.GetImage(0, 0, 0), DirectX::WIC_FLAGS_NONE, DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), path.c_str());
+            SavePng(captured, std::format("{}/{:03}.png", dir, index++));
             free(dir);
         }
-        return Image(captured.GetPixels(), captured.GetPixels() + captured.GetPixelsSize());
+        return std::move(captured.pixels);
     }
 
     /// <summary>直前の Draw での判定。まとめて描く物は GPU が決めるので、読み戻した値を見る</summary>
@@ -163,31 +149,6 @@ struct RenderWorld {
         return count;
     }
 };
-
-/// <summary>画素の差。成分の差が _tolerance を超えた画素の数を返す(大きさが違えば全画素)</summary>
-size_t CountDifferentPixels(const Image& _a, const Image& _b, int _tolerance = 0) {
-    if (_a.size() != _b.size()) {
-        return (std::max)(_a.size(), _b.size()) / 4;
-    }
-    size_t count = 0;
-    for (size_t i = 0; i + 3 < _a.size(); i += 4) {
-        bool isDifferent = false;
-        for (size_t c = 0; c < 4; ++c) {
-            isDifferent |= std::abs(int(_a[i + c]) - int(_b[i + c])) > _tolerance;
-        }
-        count += isDifferent ? 1 : 0;
-    }
-    return count;
-}
-
-/// <summary>左上の画素(背景)と違う画素の数。真っ黒な画像どうしの比較で「一致」と言わないための確認</summary>
-size_t CountDrawnPixels(const Image& _image) {
-    size_t count = 0;
-    for (size_t i = 0; i + 3 < _image.size(); i += 4) {
-        count += _image[i] != _image[0] || _image[i + 1] != _image[1] || _image[i + 2] != _image[2] || _image[i + 3] != _image[3] ? 1 : 0;
-    }
-    return count;
-}
 
 Quaternion RandomRotation(std::mt19937& _rng) {
     std::normal_distribution<float> gauss;
