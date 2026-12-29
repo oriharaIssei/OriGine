@@ -79,11 +79,26 @@ struct RenderWorld {
         return entity;
     }
 
-    EntityHandle AddModel(const Vec3f& _pos, float _scale = 1.f) {
+    /// <summary>光の当たる Box。色と大きさは呼ぶ側が決める</summary>
+    EntityHandle AddBox(const Vec3f& _pos, const Vec3f& _halfSize, const Vec4f& _color) {
+        EntityHandle entity = AddPose(_pos, 1.f);
+        scene.AddComponent<Material>(entity);
+        scene.AddComponent<BoxRenderer>(entity);
+        Material* material        = scene.GetComponent<Material>(entity);
+        material->color_          = _color;
+        material->enableLighting_ = true;
+        material->shininess_      = 30.f;
+        BoxRenderer* box          = scene.GetComponent<BoxRenderer>(entity);
+        box->SetMaterialIndex(0); // 個別に描く経路は、0 以上でないと Material を使わない
+        box->GetPrimitive().halfSize_ = _halfSize; // 既定は大きさ 0
+        return entity;
+    }
+
+    EntityHandle AddModel(const Vec3f& _pos, float _scale = 1.f, const char* _directory = "/Models/LodSample") {
         EntityHandle entity = AddPose(_pos, _scale);
         scene.AddComponent<ModelMeshRenderer>(entity);
         ModelMeshRenderer* renderer = scene.GetComponent<ModelMeshRenderer>(entity);
-        renderer->SetSingleModel(kEngineResourceDirectory + "/Models/LodSample", "sphere.obj");
+        renderer->SetSingleModel(kEngineResourceDirectory + _directory, "sphere.obj");
         renderer->Initialize(&scene, entity);
         InitializeMaterialFromModelFile(renderer, &scene, entity);
         renderer = scene.GetComponent<ModelMeshRenderer>(entity); // 子 Entity の追加で Chunk が動きうる
@@ -542,25 +557,14 @@ TestCaseResult Lod_WorksWithoutInstancing() {
 /// <summary>
 /// プリミティブは、まとめて描く間は自前のメッシュを持たず、個別に描く時に作る。定数もフレーム用の領域から取る。
 /// 色の違う2個を個別に描き、それぞれの色で出ること(切り出した定数が混ざらないこと)を見る。
-/// まとめて描いた絵との一致は見ない(プリミティブでは両経路の絵がもともと一致しない)
+/// まとめて描いた絵との一致は Primitive_InstancedMatchesOneByOne が見る
 /// </summary>
 TestCaseResult Primitive_DrawsWithoutInstancing() {
     TestCaseResult r;
     RenderWorld world;
-    std::vector<EntityHandle> boxes;
-    const Vec4f colors[] = {{1.f, 0.2f, 0.2f, 1.f}, {0.2f, 1.f, 0.2f, 1.f}};
-    for (int i = 0; i < 2; ++i) {
-        EntityHandle entity = world.AddPose({float(i) * 3.f - 1.5f, 0.f, 0.f}, 1.f);
-        world.scene.AddComponent<Material>(entity);
-        world.scene.AddComponent<BoxRenderer>(entity);
-        Material* material        = world.scene.GetComponent<Material>(entity);
-        material->color_          = colors[i];
-        material->enableLighting_ = true;
-        material->shininess_      = 30.f;
-        world.scene.GetComponent<BoxRenderer>(entity)->SetMaterialIndex(0);
-        world.scene.GetComponent<BoxRenderer>(entity)->GetPrimitive().halfSize_ = {1.f, 1.f, 1.f}; // 既定は大きさ 0
-        boxes.push_back(entity);
-    }
+    const std::vector<EntityHandle> boxes = {
+        world.AddBox({-1.5f, 0.f, 0.f}, {1.f, 1.f, 1.f}, {1.f, 0.2f, 0.2f, 1.f}),
+        world.AddBox({1.5f, 0.f, 0.f}, {1.f, 1.f, 1.f}, {0.2f, 1.f, 0.2f, 1.f})};
     world.SetCamera({0.f, 0.f, -10.f});
     world.Draw();
     Check(r, world.scene.GetComponent<BoxRenderer>(boxes[0])->GetMeshGroupSize() == 0, "an instanced box has no vertex buffer of its own");
@@ -613,6 +617,112 @@ TestCaseResult ModelMeshes_AreSharedBetweenRenderers() {
     return r;
 }
 
+/// <summary>
+/// まとめて描いた絵 _instanced と、同じ Box を1個ずつ描いた絵が一致することを見る。終わったら、まとめて描く設定に戻す
+/// </summary>
+void CheckMatchesOneByOne(TestCaseResult& _r, RenderWorld& _world, const std::vector<EntityHandle>& _boxes, const Image& _instanced, const char* _label) {
+    auto setInstancing = [&](bool _isInstancing) {
+        for (const EntityHandle& entity : _boxes) {
+            _world.scene.GetComponent<BoxRenderer>(entity)->SetInstancing(_isInstancing);
+        }
+    };
+    bool isInstanced = true;
+    for (const EntityHandle& entity : _boxes) {
+        isInstanced &= _world.Instancing().IsUsed(_world.scene.GetComponent<BoxRenderer>(entity)->GetInstanceHandle());
+    }
+    setInstancing(false);
+    const Image one     = _world.Draw();
+    const size_t drawn  = CountDrawnPixels(one);
+    const size_t differ = CountDifferentPixels(_instanced, one, 8);
+    Check(_r, isInstanced && drawn > 1000 && differ * 1000 <= drawn * 5, std::format("{}: {} of {} drawn pixels differ from drawing one by one{}", _label, differ, drawn, isInstanced ? "" : " (not instanced)"));
+    setInstancing(true);
+}
+
+TestCaseResult Primitive_InstancedMatchesOneByOne() {
+    TestCaseResult r;
+    RenderWorld world;
+    const std::vector<EntityHandle> boxes = {
+        world.AddBox({-1.5f, 0.f, 0.f}, {1.f, 1.f, 1.f}, {1.f, 0.2f, 0.2f, 1.f}),
+        world.AddBox({1.5f, 0.f, 0.f}, {1.f, 1.f, 1.f}, {0.2f, 1.f, 0.2f, 1.f})};
+    world.SetCamera({0.f, 0.f, -10.f});
+    CheckMatchesOneByOne(r, world, boxes, world.Draw(), "same size");
+    return r;
+}
+
+/// <summary>大きさの違う Box をまとめて描いても、それぞれの大きさで出ること(共有の形を型だけで引くと、最初の1個の形になる)</summary>
+TestCaseResult Primitive_InstancedKeepsEachSize() {
+    TestCaseResult r;
+    RenderWorld world;
+    const std::vector<EntityHandle> boxes = {
+        world.AddBox({-1.5f, 0.f, 0.f}, {1.f, 1.f, 1.f}, {1.f, 0.2f, 0.2f, 1.f}),
+        world.AddBox({1.5f, 0.f, 0.f}, {0.4f, 1.6f, 0.4f}, {0.2f, 1.f, 0.2f, 1.f})};
+    world.SetCamera({0.f, 0.f, -10.f});
+    CheckMatchesOneByOne(r, world, boxes, world.Draw(), "two sizes");
+    return r;
+}
+
+/// <summary>まとめて描いている Box の大きさを変えて RebuildMesh すると絵に反映され、古い番号は回収されること</summary>
+TestCaseResult Primitive_InstancedRebuildMesh() {
+    TestCaseResult r;
+    RenderWorld world;
+    const std::vector<EntityHandle> boxes = {
+        world.AddBox({-1.5f, 0.f, 0.f}, {1.f, 1.f, 1.f}, {1.f, 0.2f, 0.2f, 1.f}),
+        world.AddBox({1.5f, 0.f, 0.f}, {1.f, 1.f, 1.f}, {0.2f, 1.f, 0.2f, 1.f})};
+    auto boxOf = [&](int _i) { return world.scene.GetComponent<BoxRenderer>(boxes[_i]); };
+    world.SetCamera({0.f, 0.f, -10.f});
+    const Image before            = world.Draw();
+    const InstanceHandle kept     = boxOf(0)->GetInstanceHandle();
+    const InstanceHandle replaced = boxOf(1)->GetInstanceHandle();
+
+    boxOf(1)->GetPrimitive().halfSize_ = {0.4f, 1.6f, 0.4f};
+    boxOf(1)->RebuildMesh();
+    const Image after = world.Draw();
+    Check(r, CountDifferentPixels(before, after, 8) > 1000, std::format("resizing changes {} pixels", CountDifferentPixels(before, after, 8)));
+    Check(r, boxOf(0)->GetInstanceHandle() == kept && !world.Instancing().IsUsed(replaced), "the other box keeps its instance, the old one is released");
+    CheckMatchesOneByOne(r, world, boxes, after, "after resizing");
+    return r;
+}
+
+/// <summary>LOD も板も無いモデルは、まとめて描いても1個ずつ描いた絵と同じになること</summary>
+TestCaseResult Model_WithoutLodMatchesOneByOne() {
+    TestCaseResult r;
+    RenderWorld world;
+    for (int i = 0; i < 3; ++i) {
+        world.AddModel({float(i - 1) * 2.5f, 0.f, 0.f}, 1.f, "/Models");
+    }
+    auto rendererOf = [&](int _i) { return world.scene.GetComponent<ModelMeshRenderer>(world.models[_i]); };
+    world.SetCamera({0.f, 0.f, -10.f});
+    const Image instanced  = world.Draw();
+    const bool isInstanced = world.Instancing().IsUsed(rendererOf(0)->GetInstanceHandle());
+    Check(r, isInstanced && rendererOf(0)->GetModelData()->lods.empty() && !rendererOf(0)->GetModelData()->hasImpostor, "three models without LOD are instanced");
+    for (int i = 0; i < 3; ++i) {
+        rendererOf(i)->SetForceNonInstanced(true);
+    }
+    const Image one     = world.Draw();
+    const size_t drawn  = CountDrawnPixels(one);
+    const size_t differ = CountDifferentPixels(instanced, one, 8);
+    Check(r, drawn > 1000 && differ * 1000 <= drawn * 5, std::format("{} of {} drawn pixels differ from drawing one by one", differ, drawn));
+    return r;
+}
+
+/// <summary>まとめて描く LOD の無いモデルが影を落とすこと。モデルはカメラの後ろに置くので、絵の違いは影だけになる</summary>
+TestCaseResult Model_WithoutLodCastsShadow() {
+    TestCaseResult r;
+    RenderWorld world;
+    world.AddBox({0.f, -0.5f, 0.f}, {8.f, 0.5f, 8.f}, {1.f, 1.f, 1.f, 1.f});
+    world.SetCamera({0.f, 10.f, 0.f}, Quaternion::RotateAxisAngle({1.f, 0.f, 0.f}, 1.5707963f));
+    const Image lit = world.Draw();
+    // 光の向き (0.4, -0.8, 0.45) に高さ 20 ぶん進むと (10, 11.25) ずれるので、影は床の中央に落ちる
+    for (int i = 0; i < 3; ++i) {
+        world.AddModel({-10.f + float(i - 1) * 3.f, 20.f, -11.25f}, 1.f, "/Models");
+    }
+    const Image shadowed    = world.Draw();
+    const bool isInstanced  = world.Instancing().IsUsed(world.scene.GetComponent<ModelMeshRenderer>(world.models[0])->GetInstanceHandle());
+    const size_t differ     = CountDifferentPixels(lit, shadowed, 8);
+    Check(r, isInstanced && differ > 500, std::format("{} pixels of the floor are shadowed", differ));
+    return r;
+}
+
 /// <summary>原点から 90km 離れた場所でも(桁落ちを見分けやすいよう、実際に使う 10km より大きく取る)、原点の近くと同じ絵になること</summary>
 TestCaseResult CameraRelative_SameImageFarAway() {
     TestCaseResult r;
@@ -657,6 +767,11 @@ std::vector<TestCaseEntry> MakeRenderTestCases() {
         {"Lod_WorksWithoutInstancing", &Lod_WorksWithoutInstancing},
         {"Primitive_DrawsWithoutInstancing", &Primitive_DrawsWithoutInstancing},
         {"ModelMeshes_AreSharedBetweenRenderers", &ModelMeshes_AreSharedBetweenRenderers},
+        {"Primitive_InstancedMatchesOneByOne", &Primitive_InstancedMatchesOneByOne},
+        {"Primitive_InstancedKeepsEachSize", &Primitive_InstancedKeepsEachSize},
+        {"Primitive_InstancedRebuildMesh", &Primitive_InstancedRebuildMesh},
+        {"Model_WithoutLodMatchesOneByOne", &Model_WithoutLodMatchesOneByOne},
+        {"Model_WithoutLodCastsShadow", &Model_WithoutLodCastsShadow},
         {"CameraRelative_SameImageFarAway", &CameraRelative_SameImageFarAway},
     };
 }

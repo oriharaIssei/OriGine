@@ -2,6 +2,10 @@
 
 #include "component/renderer/primitive/base/IPrimitive.h"
 
+/// stl
+#include <format>
+#include <string>
+
 namespace OriGine {
 namespace Primitive {
 
@@ -15,6 +19,8 @@ public:
     ~Plane() override {}
 
     void CreateMesh(TextureColorMesh* _mesh) override;
+    /// <summary>形を決める全パラメータ。同じ文字列なら CreateMesh は同じ形を作る</summary>
+    std::string ShapeKey() const { return std::format("{} {} {} {} {} {} {}", size_[X], size_[Y], uv_[X], uv_[Y], normal_[X], normal_[Y], normal_[Z]); }
 
 public:
     Vec2f size_   = {1.0f, 1.0f}; // 平面の幅・高さ

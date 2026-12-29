@@ -181,13 +181,17 @@ void TexturedMeshRenderSystem::SyncRenderers(SourceOf&& _sourceOf, Dispatch&& _d
     }
 }
 
-/// <summary>まとめて描くプリミティブの、型ごとに共有する形。個別に描くものなら nullptr</summary>
+/// <summary>まとめて描くプリミティブの、同じ型・同じ形で共有する形。個別に描くものなら nullptr</summary>
 template <typename Renderer>
 ModelMeshData* TexturedMeshRenderSystem::SharedModelOf(Renderer& _renderer) {
     if constexpr (std::is_same_v<Renderer, ModelMeshRenderer>) {
         return nullptr;
     } else {
-        return _renderer.IsInstancing() ? instancedMeshManager_.GetOrCreatePrimitiveTemplate(typeid(_renderer).name(), [&_renderer](TextureColorMesh* _mesh) { _renderer.CreateMesh(_mesh); }) : nullptr;
+        if (!_renderer.IsInstancing()) {
+            return nullptr;
+        }
+        const std::string key = std::string(typeid(_renderer).name()) + ' ' + _renderer.GetPrimitive().ShapeKey();
+        return instancedMeshManager_.GetOrCreatePrimitiveTemplate(key, [&_renderer](TextureColorMesh* _mesh) { _renderer.CreateMesh(_mesh); });
     }
 }
 

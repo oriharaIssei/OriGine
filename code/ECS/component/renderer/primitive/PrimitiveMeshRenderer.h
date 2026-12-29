@@ -45,8 +45,9 @@ public:
         }
     }
 
-    /// <summary>形状を変えた後に呼ぶ。まだ作っていなければ何もしない(作る時に新しい形が使われる)</summary>
+    /// <summary>形状を変えた後に呼ぶ。自分のメッシュは、まだ作っていなければ何もしない(作る時に新しい形が使われる)</summary>
     void RebuildMesh() {
+        instanceHandle_ = {}; // まとめて描いている場合は、次のフレームで新しい形の組へ移る(古い番号は RemoveUnsynced が回収する)
         if (!meshGroup_->empty()) {
             CreateMesh(&meshGroup_->back());
         }

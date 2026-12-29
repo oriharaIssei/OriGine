@@ -137,7 +137,7 @@ void CylinderRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] con
     ImGui::Text("RadiusEaseType :");
     ImGui::SameLine();
     label = "##RadiusEaseType" + _parentLabel;
-    EasingComboGui(label.c_str(), primitive_.radiusEaseType);
+    EasingComboGui(label.c_str(), primitive_.radiusEaseType, [this](EaseType*) { RebuildMesh(); });
 
     label = "Height##" + _parentLabel;
     DragGuiCommand<float>(label.c_str(), primitive_.height, 0.01f, 0.01f, {}, "%.3f", [this](float* _value) {

@@ -229,7 +229,7 @@ float EaseInOutBounce(float t) {
 #include <imgui/imgui.h>
 #include <string>
 
-void OriGine::EasingComboGui(const ::std::string& label, OriGine::EaseType& easeType) {
+void OriGine::EasingComboGui(const ::std::string& label, OriGine::EaseType& easeType, ::std::function<void(OriGine::EaseType*)> afterFunc) {
     if (ImGui::BeginCombo(label.c_str(), OriGine::EasingNames[easeType].c_str())) {
         bool isSelected   = false;
         int32_t easeIndex = 0;
@@ -238,7 +238,7 @@ void OriGine::EasingComboGui(const ::std::string& label, OriGine::EaseType& ease
             if (ImGui::Selectable(name.c_str(), isSelected)) {
                 if (easeType != type) {
                     // command 発行
-                    auto command = ::std::make_unique<SetterCommand<OriGine::EaseType>>(&easeType, type);
+                    auto command = ::std::make_unique<SetterCommand<OriGine::EaseType>>(&easeType, type, afterFunc);
                     OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
                 }
                 easeType = type;

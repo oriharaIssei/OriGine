@@ -222,7 +222,8 @@ static ::std::unordered_map<EaseType, ::std::string> EasingNames = {
 /// </summary>
 /// <param name="label">ラベル</param>
 /// <param name="easeType">設定対象のイージングタイプ</param>
-ORIGINE_API void EasingComboGui(const ::std::string& label, EaseType& easeType);
+/// <param name="afterFunc">選び直しを実行・取り消し・やり直しした後に呼ぶ</param>
+ORIGINE_API void EasingComboGui(const ::std::string& label, EaseType& easeType, ::std::function<void(EaseType*)> afterFunc = nullptr);
 #endif // _DEBUG
 
 } // namespace OriGine

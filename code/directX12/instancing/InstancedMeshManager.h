@@ -173,8 +173,10 @@ public:
     /// <summary>該当する設定の物を、全部まとめて1回の ExecuteIndirect で描く</summary>
     void Render(ID3D12GraphicsCommandList* _commandList, const PipelineStateObj& _pso, int32_t _itemIndex, int32_t _materialIndex, int32_t _constantsIndex, BlendMode _blendMode, bool _isCulling);
 
-    /// <summary>プリミティブの型ごとに共有するメッシュ。初回だけ _meshCreator で作る</summary>
-    ModelMeshData* GetOrCreatePrimitiveTemplate(const std::string& _typeName, std::function<void(TextureColorMesh*)> _meshCreator);
+    /// <summary>同じ型・同じ形のプリミティブで共有するメッシュ。_key が初めての時だけ _meshCreator で作る</summary>
+    // ponytail: 作った形は Finalize まで解放しない。増えるのは形の種類ぶん(エディタは編集の確定ごとに1つ)。
+    // 大きさを毎フレーム変える使い方をするなら、参照数を持って models_ / blases_ の番号ごと回収する
+    ModelMeshData* GetOrCreatePrimitiveTemplate(const std::string& _key, std::function<void(TextureColorMesh*)> _meshCreator);
 
     /// <summary>GPU が決めた状態(見えるか・LOD)を CPU へ読み戻すか。GPU の結果をテストで確かめるためのもの</summary>
     static inline bool readBackStates = false;

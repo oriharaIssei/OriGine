@@ -2,6 +2,10 @@
 
 #include "component/renderer/primitive/base/IPrimitive.h"
 
+/// stl
+#include <format>
+#include <string>
+
 /// math
 #include "math/MathEnv.h"
 #include "math/MyEasing.h"
@@ -34,6 +38,8 @@ public:
     ~Cylinder() override {}
 
     void CreateMesh(TextureColorMesh* _mesh) override;
+    /// <summary>形を決める全パラメータ。同じ文字列なら CreateMesh は同じ形を作る</summary>
+    std::string ShapeKey() const { return std::format("{} {} {} {} {} {} {} {}", topRadius[X], topRadius[Y], bottomRadius[X], bottomRadius[Y], height, radialDivisions, heightDivisions, static_cast<int32_t>(radiusEaseType)); }
 
 public:
     Vec2f topRadius    = Vec2f(1.f, 1.f); // 上面の半径

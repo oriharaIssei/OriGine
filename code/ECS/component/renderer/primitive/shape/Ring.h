@@ -2,6 +2,10 @@
 
 #include "component/renderer/primitive/base/IPrimitive.h"
 
+/// stl
+#include <format>
+#include <string>
+
 namespace OriGine {
 namespace Primitive {
 
@@ -15,6 +19,8 @@ public:
     ~Ring() override {}
 
     void CreateMesh(TextureColorMesh* _mesh) override;
+    /// <summary>形を決める全パラメータ。同じ文字列なら CreateMesh は同じ形を作る</summary>
+    std::string ShapeKey() const { return std::format("{} {} {}", division_, outerRadius_, innerRadius_); }
 
 public:
     uint32_t division_ = 16; // 円周方向の分割数
