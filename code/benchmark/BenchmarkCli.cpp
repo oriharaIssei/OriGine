@@ -2,6 +2,7 @@
 
 /// stl
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <optional>
 
@@ -13,7 +14,11 @@
 #include "benchmark/BenchmarkSerializeRunner.h"
 #include "benchmark/BenchmarkTypes.h"
 #include "input/InputManager.h"
+#include "component/collision/collider/SphereCollider.h"
+#include "component/renderer/NoRaytracingTag.h"
+#include "directX12/DxResource.h"
 #include "job/JobSystem.h"
+#include "profiler/AllocationCounter.h"
 #include "scene/Scene.h"
 #include "scene/SceneManager.h"
 
@@ -34,6 +39,7 @@ constexpr const char* kSeedPrefix     = "--bench-seed=";
 constexpr const char* kFramesPrefix   = "--bench-frames=";
 constexpr const char* kWarmupPrefix   = "--bench-warmup=";
 constexpr const char* kRenderFlag     = "--bench-render";
+constexpr const char* kPrimitiveFlag  = "--bench-primitive";
 constexpr const char* kThreadsPrefix  = "--bench-threads=";
 constexpr const char* kCsvPrefix      = "--bench-csv=";
 
@@ -100,6 +106,9 @@ void ParseBenchmarkArgs(const std::vector<std::string>& _commandLines, Benchmark
             }
         } else if (arg == kRenderFlag) {
             _config.render = true;
+        } else if (arg == kPrimitiveFlag) {
+            _config.render    = true;
+            _config.primitive = true;
         } else if (StartsWith(arg, kThreadsPrefix)) {
             uint32_t v{};
             if (ParseNumber(arg.substr(std::strlen(kThreadsPrefix)), v)) {
@@ -171,6 +180,33 @@ bool RunSerializeBenchmarkCli(const std::vector<std::string>& _commandLines) {
     return true;
 }
 
+/// <summary>
+/// コライダーを持つ全 Entity(描画ありならレンダラーも持つ)に軽いタグを付けて外し、構造変更の時間と確保回数を測る。
+/// タグの付け外しそのものではなく、その時に起きる他のコンポーネントのムーブが対象
+/// </summary>
+void MeasureStructuralChange(Scene* _scene, BenchmarkSummary& _summary) {
+    constexpr int kRounds = 5;
+    std::vector<EntityHandle> bodies;
+    _scene->ForEachComponent<SphereCollider>([&](const EntityHandle& _entity, SphereCollider&) { bodies.push_back(_entity); });
+    auto toggle = [&] {
+        for (const EntityHandle& body : bodies) {
+            _scene->AddComponent<NoRaytracingTag>(body);
+        }
+        for (const EntityHandle& body : bodies) {
+            _scene->RemoveComponent<NoRaytracingTag>(body);
+        }
+    };
+    toggle(); // 移動先の Archetype と Chunk を作る分は数えない
+    const uint64_t allocBefore = AllocationCounter::GetCumulativeStats().allocCount_;
+    const auto start           = std::chrono::steady_clock::now();
+    for (int i = 0; i < kRounds; ++i) {
+        toggle();
+    }
+    const auto end                       = std::chrono::steady_clock::now();
+    _summary.structuralChangeMs_         = std::chrono::duration<double, std::milli>(end - start).count() / kRounds;
+    _summary.structuralChangeAllocCount_ = static_cast<double>(AllocationCounter::GetCumulativeStats().allocCount_ - allocBefore) / kRounds;
+}
+
 } // namespace
 
 bool RunCliBenchmarkIfRequested(const std::vector<std::string>& _commandLines) {
@@ -218,9 +254,17 @@ bool RunCliBenchmarkIfRequested(const std::vector<std::string>& _commandLines) {
         return true; // --bench が指定された以上、通常フローへは戻さずアプリを終了させる
     }
 
+    const uint64_t bufferCountBefore = DxResource::GetCreatedBufferCount();
+    const uint64_t bufferBytesBefore = DxResource::GetCreatedBufferBytes();
+    const auto buildStart            = std::chrono::steady_clock::now();
     BuildBenchmarkScene(scene, config);
+    const auto buildEnd = std::chrono::steady_clock::now();
 
-    const BenchmarkResult result = RunBenchmarkLoop(engine, scene, config);
+    BenchmarkResult result                = RunBenchmarkLoop(engine, scene, config);
+    result.summary_.sceneBuildMs_         = std::chrono::duration<double, std::milli>(buildEnd - buildStart).count();
+    result.summary_.gpuBufferCount_       = DxResource::GetCreatedBufferCount() - bufferCountBefore;
+    result.summary_.gpuBufferBytes_       = DxResource::GetCreatedBufferBytes() - bufferBytesBefore;
+    MeasureStructuralChange(scene, result.summary_);
 
     if (!WriteBenchmarkCsv(csvPath, result.summary_, result.scopes_, result.frames_, result.counters_)) {
         LOG_ERROR("RunCliBenchmarkIfRequested: failed to write CSV to '{}'.", csvPath);

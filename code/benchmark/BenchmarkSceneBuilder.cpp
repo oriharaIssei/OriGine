@@ -11,6 +11,7 @@
 #include "component/collision/collider/SphereCollider.h"
 #include "component/physics/Rigidbody.h"
 #include "component/renderer/ModelMeshRenderer.h"
+#include "component/renderer/primitive/BoxRenderer.h"
 #include "component/transform/CameraTransform.h"
 #include "component/transform/TransformComponents.h"
 #include "scene/Scene.h"
@@ -40,10 +41,15 @@ constexpr float kMaxInitialSpeed = 2.0f;
 constexpr uint32_t kBenchmarkCategoryBits = 1u;
 
 /// <summary>全ての球にモデルを持たせ、原点から +Z を見るカメラを置く(画角 45 度なので、画面に入るのは一部だけ)</summary>
-void AddRenderers(Scene* _scene) {
+void AddRenderers(Scene* _scene, bool _primitive) {
     std::vector<EntityHandle> bodies;
     _scene->ForEachComponent<SphereCollider>([&](const EntityHandle& _entity, SphereCollider&) { bodies.push_back(_entity); });
     for (const EntityHandle& body : bodies) {
+        if (_primitive) {
+            _scene->AddComponent<BoxRenderer>(body);
+            _scene->GetComponent<BoxRenderer>(body)->Initialize(_scene, body);
+            continue;
+        }
         _scene->AddComponent<ModelMeshRenderer>(body);
         ModelMeshRenderer* renderer = _scene->GetComponent<ModelMeshRenderer>(body);
         renderer->SetSingleModel(kEngineResourceDirectory + "/Models/LodSample", "sphere.obj");
@@ -109,7 +115,7 @@ void BuildBenchmarkScene(Scene* _scene, const BenchmarkConfig& _config) {
     }
 
     if (_config.render) {
-        AddRenderers(_scene);
+        AddRenderers(_scene, _config.primitive);
     }
 
     LOG_INFO("BuildBenchmarkScene: generated {} entities (extent={}, radius={}, seed={}).",

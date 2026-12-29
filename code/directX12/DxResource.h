@@ -9,6 +9,9 @@
 #include "Vector4.h"
 #include <stdint.h>
 
+/// stl
+#include <atomic>
+
 /// util
 #include <util/BitArray.h>
 #include <util/EnumBitMask.h>
@@ -104,7 +107,18 @@ public:
     /// </summary>
     void Finalize();
 
+    /// <summary>これまでに作ったバッファの数(テクスチャは含まない。解放しても減らない)。ベンチマーク用</summary>
+    static uint64_t GetCreatedBufferCount() { return createdBufferCount_; }
+    /// <summary>作ったバッファが実際に占有するバイト数の合計(GetResourceAllocationInfo の値)。ベンチマーク用</summary>
+    static uint64_t GetCreatedBufferBytes() { return createdBufferBytes_; }
+
 private:
+    /// <summary>バッファの作成を数える。要求サイズではなく占有サイズなのは、committed resource が 64KB 単位になるため</summary>
+    static void CountBuffer(ID3D12Device* _device, const D3D12_RESOURCE_DESC& _desc);
+
+    static inline std::atomic<uint64_t> createdBufferCount_ = 0;
+    static inline std::atomic<uint64_t> createdBufferBytes_ = 0;
+
     /// <summary>D3D12リソース本体</summary>
     Microsoft::WRL::ComPtr<ID3D12Resource> resource_ = nullptr;
     /// <summary>リソースの用途フラグ</summary>

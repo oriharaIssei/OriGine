@@ -76,6 +76,12 @@ void DxResource::CreateBufferResource(Microsoft::WRL::ComPtr<ID3D12Device> _devi
         LOG_CRITICAL("Failed to create buffer resource.\n massage : {}", std::to_string(hr));
         assert(false);
     }
+    CountBuffer(_device.Get(), resourceDesc_);
+}
+
+void DxResource::CountBuffer(ID3D12Device* _device, const D3D12_RESOURCE_DESC& _desc) {
+    ++createdBufferCount_;
+    createdBufferBytes_ += _device->GetResourceAllocationInfo(0, 1, &_desc).SizeInBytes;
 }
 
 void DxResource::CreateDSVBuffer(Microsoft::WRL::ComPtr<ID3D12Device> _device, UINT64 _width, UINT _height) {
@@ -140,6 +146,7 @@ void DxResource::CreateUAVBuffer(Microsoft::WRL::ComPtr<ID3D12Device> _device, s
         assert(false);
     }
     type_ |= DxResourceType::Descriptor_UAV;
+    CountBuffer(_device.Get(), resourceDesc_);
 }
 
 void DxResource::CreateRenderTextureResource(Microsoft::WRL::ComPtr<ID3D12Device> _device, uint32_t _width, uint32_t _height, DXGI_FORMAT _format, const Vec4f& _clearColor) {
