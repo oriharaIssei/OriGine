@@ -46,8 +46,7 @@ void AddRenderers(Scene* _scene, bool _primitive) {
     _scene->ForEachComponent<SphereCollider>([&](const EntityHandle& _entity, SphereCollider&) { bodies.push_back(_entity); });
     for (const EntityHandle& body : bodies) {
         if (_primitive) {
-            _scene->AddComponent<BoxRenderer>(body);
-            _scene->GetComponent<BoxRenderer>(body)->Initialize(_scene, body);
+            _scene->AddComponent<BoxRenderer>(body); // Initialize は AddComponent が呼ぶ
             continue;
         }
         _scene->AddComponent<ModelMeshRenderer>(body);
