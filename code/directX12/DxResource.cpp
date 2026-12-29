@@ -48,26 +48,27 @@ std::string std::to_string(DxResourceType _type) {
 }
 
 void DxResource::CreateBufferResource(Microsoft::WRL::ComPtr<ID3D12Device> _device, size_t _sizeInBytes, D3D12_RESOURCE_STATES _state, D3D12_HEAP_TYPE _heapType) {
+    D3D12_RESOURCE_DESC desc{};
     // リソース用のヒープの設定
     D3D12_HEAP_PROPERTIES uploadHeapProperties{};
     uploadHeapProperties.Type = _heapType;
     // リソースの設定
     // バッファのリソース(テクスチャの場合は別の設定をする)
-    resourceDesc_.Flags     = D3D12_RESOURCE_FLAG_NONE;
-    resourceDesc_.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    resourceDesc_.Width     = _sizeInBytes;
+    desc.Flags     = D3D12_RESOURCE_FLAG_NONE;
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width     = _sizeInBytes;
     // バッファの場合、これらは 1 にする
-    resourceDesc_.Height           = 1;
-    resourceDesc_.DepthOrArraySize = 1;
-    resourceDesc_.MipLevels        = 1;
-    resourceDesc_.SampleDesc.Count = 1;
+    desc.Height           = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels        = 1;
+    desc.SampleDesc.Count = 1;
     // バッファの場合はこれにする
-    resourceDesc_.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
     HRESULT hr = _device->CreateCommittedResource(
         &uploadHeapProperties,
         D3D12_HEAP_FLAG_NONE,
-        &resourceDesc_,
+        &desc,
         _state,
         nullptr,
         IID_PPV_ARGS(&resource_));
@@ -76,7 +77,7 @@ void DxResource::CreateBufferResource(Microsoft::WRL::ComPtr<ID3D12Device> _devi
         LOG_CRITICAL("Failed to create buffer resource.\n massage : {}", std::to_string(hr));
         assert(false);
     }
-    CountBuffer(_device.Get(), resourceDesc_);
+    CountBuffer(_device.Get(), desc);
 }
 
 void DxResource::CountBuffer(ID3D12Device* _device, const D3D12_RESOURCE_DESC& _desc) {
@@ -85,14 +86,15 @@ void DxResource::CountBuffer(ID3D12Device* _device, const D3D12_RESOURCE_DESC& _
 }
 
 void DxResource::CreateDSVBuffer(Microsoft::WRL::ComPtr<ID3D12Device> _device, UINT64 _width, UINT _height) {
-    resourceDesc_.Width            = _width;
-    resourceDesc_.Height           = _height;
-    resourceDesc_.MipLevels        = 1;
-    resourceDesc_.DepthOrArraySize = 1;
-    resourceDesc_.Format           = DXGI_FORMAT_D24_UNORM_S8_UINT;
-    resourceDesc_.SampleDesc.Count = 1;
-    resourceDesc_.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    resourceDesc_.Flags            = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Width            = _width;
+    desc.Height           = _height;
+    desc.MipLevels        = 1;
+    desc.DepthOrArraySize = 1;
+    desc.Format           = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    desc.SampleDesc.Count = 1;
+    desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
     // heap の設定
     D3D12_HEAP_PROPERTIES heapProperties{};
@@ -105,7 +107,7 @@ void DxResource::CreateDSVBuffer(Microsoft::WRL::ComPtr<ID3D12Device> _device, U
     HRESULT result = _device->CreateCommittedResource(
         &heapProperties,
         D3D12_HEAP_FLAG_NONE,
-        &resourceDesc_,
+        &desc,
         D3D12_RESOURCE_STATE_DEPTH_WRITE,
         &depthClearValue,
         IID_PPV_ARGS(resource_.GetAddressOf()));
@@ -118,25 +120,26 @@ void DxResource::CreateDSVBuffer(Microsoft::WRL::ComPtr<ID3D12Device> _device, U
 }
 
 void DxResource::CreateUAVBuffer(Microsoft::WRL::ComPtr<ID3D12Device> _device, size_t _sizeInBytes, D3D12_RESOURCE_FLAGS _flags, D3D12_RESOURCE_STATES _state, D3D12_HEAP_TYPE _heapType) {
+    D3D12_RESOURCE_DESC desc{};
     // Heap Properties の設定
     D3D12_HEAP_PROPERTIES heapProps{};
     heapProps.Type = _heapType; // VRAM 上に生成
 
     // Resource Desc の設定
-    resourceDesc_.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER; // バッファリソース
-    resourceDesc_.Width            = _sizeInBytes; // サイズを指定
-    resourceDesc_.Height           = 1; // バッファなので高さは 1
-    resourceDesc_.DepthOrArraySize = 1; // バッファなので奥行きは 1
-    resourceDesc_.MipLevels        = 1; // Mipレベルは 1
-    resourceDesc_.SampleDesc.Count = 1; // サンプル数は 1
-    resourceDesc_.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR; // バッファなので行メジャー
-    resourceDesc_.Flags            = _flags; // UAV 用のフラグを指定
+    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER; // バッファリソース
+    desc.Width            = _sizeInBytes; // サイズを指定
+    desc.Height           = 1; // バッファなので高さは 1
+    desc.DepthOrArraySize = 1; // バッファなので奥行きは 1
+    desc.MipLevels        = 1; // Mipレベルは 1
+    desc.SampleDesc.Count = 1; // サンプル数は 1
+    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR; // バッファなので行メジャー
+    desc.Flags            = _flags; // UAV 用のフラグを指定
 
     // Resource の作成
     HRESULT hr = _device->CreateCommittedResource(
         &heapProps,
         D3D12_HEAP_FLAG_NONE,
-        &resourceDesc_,
+        &desc,
         _state, // UAV 用の状態
         nullptr, // Clear最適値は nullptr
         IID_PPV_ARGS(resource_.GetAddressOf()));
@@ -146,20 +149,21 @@ void DxResource::CreateUAVBuffer(Microsoft::WRL::ComPtr<ID3D12Device> _device, s
         assert(false);
     }
     type_ |= DxResourceType::Descriptor_UAV;
-    CountBuffer(_device.Get(), resourceDesc_);
+    CountBuffer(_device.Get(), desc);
 }
 
 void DxResource::CreateRenderTextureResource(Microsoft::WRL::ComPtr<ID3D12Device> _device, uint32_t _width, uint32_t _height, DXGI_FORMAT _format, const Vec4f& _clearColor) {
-    resourceDesc_.Dimension          = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    resourceDesc_.Width              = static_cast<UINT64>(_width);
-    resourceDesc_.Height             = static_cast<UINT>(_height);
-    resourceDesc_.DepthOrArraySize   = 1;
-    resourceDesc_.MipLevels          = 1;
-    resourceDesc_.Format             = _format;
-    resourceDesc_.SampleDesc.Count   = 1;
-    resourceDesc_.SampleDesc.Quality = 0;
-    resourceDesc_.Layout             = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-    resourceDesc_.Flags              = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension          = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width              = static_cast<UINT64>(_width);
+    desc.Height             = static_cast<UINT>(_height);
+    desc.DepthOrArraySize   = 1;
+    desc.MipLevels          = 1;
+    desc.Format             = _format;
+    desc.SampleDesc.Count   = 1;
+    desc.SampleDesc.Quality = 0;
+    desc.Layout             = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    desc.Flags              = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
     D3D12_HEAP_PROPERTIES heapProps{};
     // VRAM 上に 生成
     heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -174,7 +178,7 @@ void DxResource::CreateRenderTextureResource(Microsoft::WRL::ComPtr<ID3D12Device
     HRESULT hr = _device->CreateCommittedResource(
         &heapProps,
         D3D12_HEAP_FLAG_NONE,
-        &resourceDesc_,
+        &desc,
         D3D12_RESOURCE_STATE_RENDER_TARGET, // 描画すること を 前提とした テクスチャ なので RenderTarget として 扱う
         &clearValue,
         IID_PPV_ARGS(&resource_));
@@ -192,16 +196,17 @@ void DxResource::CreateRenderTextureResource(Microsoft::WRL::ComPtr<ID3D12Device
 }
 
 void DxResource::CreateTextureResource(Microsoft::WRL::ComPtr<ID3D12Device> _device, const DirectX::TexMetadata& _metadata) {
+    D3D12_RESOURCE_DESC desc{};
     //================================================
     // 1. metadata を基に Resource を設定
 
-    resourceDesc_.Width            = UINT(_metadata.width);
-    resourceDesc_.Height           = UINT(_metadata.height);
-    resourceDesc_.MipLevels        = UINT16(_metadata.mipLevels); // mipMap の数
-    resourceDesc_.DepthOrArraySize = UINT16(_metadata.arraySize); // 奥行 or Texture[]の配列数
-    resourceDesc_.Format           = _metadata.format; // texture の Format
-    resourceDesc_.SampleDesc.Count = 1; // サンプリングカウント 1固定
-    resourceDesc_.Dimension        = D3D12_RESOURCE_DIMENSION(_metadata.dimension);
+    desc.Width            = UINT(_metadata.width);
+    desc.Height           = UINT(_metadata.height);
+    desc.MipLevels        = UINT16(_metadata.mipLevels); // mipMap の数
+    desc.DepthOrArraySize = UINT16(_metadata.arraySize); // 奥行 or Texture[]の配列数
+    desc.Format           = _metadata.format; // texture の Format
+    desc.SampleDesc.Count = 1; // サンプリングカウント 1固定
+    desc.Dimension        = D3D12_RESOURCE_DIMENSION(_metadata.dimension);
 
     //================================================
     // 2. 利用する Heap の設定
@@ -214,7 +219,7 @@ void DxResource::CreateTextureResource(Microsoft::WRL::ComPtr<ID3D12Device> _dev
     hr = _device->CreateCommittedResource(
         &heapProperties, // heap の設定
         D3D12_HEAP_FLAG_NONE,
-        &resourceDesc_,
+        &desc,
         D3D12_RESOURCE_STATE_COPY_DEST,
         nullptr, // Clear最適値
         IID_PPV_ARGS(&resource_));
@@ -234,8 +239,7 @@ void DxResource::Finalize() {
     ResourceStateTracker::UnregisterResource(resource_.Get());
 
     resource_.Reset();
-    type_         = DxResourceType::Unknown; // リソースの種類をリセット
-    resourceDesc_ = {}; // リソースの詳細情報をリセット
+    type_ = DxResourceType::Unknown; // リソースの種類をリセット
 }
 
 HRESULT DxResource::SetName(const std::wstring& _name) {

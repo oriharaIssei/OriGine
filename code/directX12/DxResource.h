@@ -122,8 +122,6 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Resource> resource_ = nullptr;
     /// <summary>リソースの用途フラグ</summary>
     EnumBitmask<DxResourceType> type_ = DxResourceType::Unknown;
-    /// <summary>リソースの構成情報キャッシュ</summary>
-    D3D12_RESOURCE_DESC resourceDesc_{};
 
 public:
     /// <summary>リソースの種類（用途）を取得する.</summary>
@@ -140,14 +138,16 @@ public:
     /// <summary>ID3D12Resource オブジェクトの参照を取得する.</summary>
     Microsoft::WRL::ComPtr<ID3D12Resource>& GetResourceRef() { return resource_; }
 
+    // 構成情報の控えは持たない(D3D12_RESOURCE_DESC は 56 バイトあり、リソース自身が持っている)。
+    // リソースが無ければすべて 0
     /// <summary>リソースの構成情報を取得する.</summary>
-    const D3D12_RESOURCE_DESC& GetResourceDesc() const { return resourceDesc_; }
+    D3D12_RESOURCE_DESC GetResourceDesc() const { return resource_ ? resource_->GetDesc() : D3D12_RESOURCE_DESC{}; }
     /// <summary>バッファリソースの場合、その全容量（バイト数）を取得する.</summary>
-    UINT64 GetSizeInBytes() const { return resourceDesc_.Width; }
+    UINT64 GetSizeInBytes() const { return GetResourceDesc().Width; }
     /// <summary>テクスチャリソースの幅を取得する.</summary>
-    UINT64 GetWidth() const { return resourceDesc_.Width; }
+    UINT64 GetWidth() const { return GetResourceDesc().Width; }
     /// <summary>テクスチャリソースの高さを取得する.</summary>
-    UINT GetHeight() const { return resourceDesc_.Height; }
+    UINT GetHeight() const { return GetResourceDesc().Height; }
 
     /// <summary>
     /// デバッグ用にリソースに名称を設定する.

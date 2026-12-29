@@ -134,8 +134,6 @@ public:
 private:
     int32_t renderPriority_ = 1; // 描画順(値が小さいほど先に描画される)
 
-    IConstantBuffer<Transform2d> transform2dBuff_; // 2D座標変換用定数バッファ
-    IConstantBuffer<Transform2d> uvTransform2dBuff_; // UV座標変換用定数バッファ
     IConstantBuffer<SpritConstBuffer> spriteBuff_; // スプライト描画用定数バッファ
 
     std::string texturePath_; // 読み込んだテクスチャのファイルパス
