@@ -16,14 +16,12 @@ click HierarchyArea/Entity
 click "+ Add Component"
 click SelectAddComponentArea/SphereRenderer
 click SelectAddComponentArea/OK
-# OK を押してもウィンドウが閉じない(known_bugs/add_component_ok_keeps_window.txt)ので、× で閉じる
-click SelectAddComponentArea/#CLOSE
 frames 3
 expect Entity SphereRenderer {}
-# 「追加」の後に、選択の後始末2つとウィンドウの開閉2つが履歴に積まれるので、追加まで戻すには 5 回
-undo 5
+# 「追加」の後に、選択の後始末2つとウィンドウを閉じる操作が履歴に積まれるので、追加まで戻すには 4 回
+undo 4
 expect_missing Entity SphereRenderer
-redo 5
+redo 4
 expect Entity SphereRenderer {}
 
 # 削除(見出しを開いて X ボタン)

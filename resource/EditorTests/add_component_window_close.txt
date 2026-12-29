@@ -1,0 +1,24 @@
+# "+ Add Component" のウィンドウが OK / CANCEL / × のどれでも閉じること。
+# OK と CANCEL は中の Region が閉じるので、DrawGui が控えの「開いている」で上書きすると閉じなくなる。
+create E
+select E
+
+# 何も選んでいない状態の CANCEL(無効な OK が CANCEL の当たり判定を奪うと押せない)
+click "+ Add Component"
+click SelectAddComponentArea/CANCEL
+frames 3
+expect_no_item SelectAddComponentArea/CANCEL
+
+# × ボタン
+click "+ Add Component"
+click SelectAddComponentArea/#CLOSE
+frames 3
+expect_no_item SelectAddComponentArea/CANCEL
+
+# OK
+click "+ Add Component"
+click SelectAddComponentArea/SphereRenderer
+click SelectAddComponentArea/OK
+frames 3
+expect E SphereRenderer {}
+expect_no_item SelectAddComponentArea/OK
