@@ -1,0 +1,22 @@
+# Entity が1つも無いシーンでも「+ Entity」と貼り付けが使えること。
+
+# 新しいシーンにある Light を画面から消して、空にする
+click HierarchyArea/Light
+click EntityInspectorArea/Delete
+frames 3
+expect_missing Light
+
+click "HierarchyArea/+ Entity"
+# コンポーネントが無いことの確認は、Entity が1体あることも確かめる
+expect_missing Entity BoxRenderer
+
+# 空のシーンへの貼り付け
+click HierarchyArea/Entity
+key ctrl+c
+click EntityInspectorArea/Delete
+frames 3
+expect_missing Entity
+# 貼り付けは HierarchyArea にフォーカスが要る。空だと押せる行が無いので検索欄を押す
+click HierarchyArea/Search
+key ctrl+v
+expect_missing Entity BoxRenderer
