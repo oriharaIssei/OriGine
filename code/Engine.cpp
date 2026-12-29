@@ -265,6 +265,8 @@ void Engine::BeginFrame() {
 #ifndef _DEBUG
     // 非アクティブ時は更新をスキップ
     if (!window_->IsActive()) {
+        // ImGui のフレームだけは始める。エディタは非アクティブでも毎フレーム描き、EndFrame も必ず End を呼ぶので、始めないと assert で止まる
+        ImGuiManager::GetInstance()->Begin();
         return;
     }
 #endif // !_DEBUG
