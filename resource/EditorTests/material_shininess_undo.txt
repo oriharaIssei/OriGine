@@ -1,0 +1,26 @@
+# Material の shininess を画面の部品から変えたら、undo / redo できること。
+create A
+add A Translate
+add A Material
+add A BoxRenderer
+set A Material {"shininess": 5}
+set A BoxRenderer {"materialIndex": 0}
+select A
+open EntityInspectorArea/BoxRenderer
+open EntityInspectorArea/Material##A
+input EntityInspectorArea/##shininess 30
+expect A Material {"shininess": 30}
+undo
+expect A Material {"shininess": 5}
+redo
+expect A Material {"shininess": 30}
+
+# 値を変えずに触った後の編集も、直前の値に戻る
+frames 60
+click EntityInspectorArea/##shininess
+click HierarchyArea/A
+frames 60
+set A Material {"shininess": 7}
+input EntityInspectorArea/##shininess 9
+undo
+expect A Material {"shininess": 7}
