@@ -96,6 +96,7 @@ constexpr const char* kHelp = R"(ECS_TestEditor.exe --editor-script=<ファイ�
   expect_parent <子> <親|none>       座標の親(深さの配列も合っていること)
   expect_checked <対象> yes|no       チェックボックスの状態
   expect_name_field <名前>           インスペクタの名前欄に表示されている文字列
+  expect_rotation_field <x> <y> <z>  Transform の Rotation の欄に表示している角度(度)
   expect_instanced <名前> yes|no     まとめて描く経路かどうか
   capture <画像名>                   シーンビューの絵を取っておく
   same <画像A> <画像B> [許容差 千分率]  既定は完全一致。千分率は、描かれた画素のうち違ってよい割合
@@ -323,7 +324,7 @@ public:
             const std::string type    = _args.Next();
             Require(entity, type);
             Select(entity);
-            Push(std::make_unique<RemoveComponentFromEditListCommand>(Inspector(), type));
+            Push(std::make_unique<RemoveComponentFromEditListCommand>(Inspector(), std::vector<std::string>{type}));
         } else if (_command == "set") {
             const EntityHandle entity = Find(_args.Next());
             const std::string type    = _args.Next();
@@ -343,6 +344,17 @@ public:
             Step(3);
             if (const std::string actual = Inspector()->GetEditEntityName(); actual != expected) {
                 Fail(std::format("名前欄が違います。期待 {} / 実際 {}", expected, actual));
+            }
+        } else if (_command == "expect_rotation_field") {
+            const Vec3f expected = {_args.Float(), _args.Float(), _args.Float()};
+            Step(3);
+            for (const auto& [regionName, region] : Inspector()->GetRegions()) {
+                if (const auto* components = dynamic_cast<const EntityComponentRegion*>(region.get())) {
+                    const Vec3f actual = components->GetEulerDegrees();
+                    if ((actual - expected).length() > 0.01f) {
+                        Fail(std::format("Rotation の欄が違います。実際 {} {} {}", actual[X], actual[Y], actual[Z]));
+                    }
+                }
             }
         } else if (_command == "dialog") {
             const std::string directory = _args.Next();

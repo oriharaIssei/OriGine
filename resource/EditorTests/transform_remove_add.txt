@@ -1,0 +1,60 @@
+# Transform の X は4型をまとめて外し、undo 1回で値と座標の親子が戻ること。
+# + Add Component の一覧は「Transform」1行で、追加は undo 1回で外れること。保存される形は4型のまま。
+create G
+add G Translate
+set G Translate {"value": [-2, 0, 0]}
+create P
+add P Translate
+set P Translate {"value": [1, 2, 3]}
+set P Scale {"value": [2, 2, 2]}
+set P Rotate {"value": [0, 0.7071068, 0, 0.7071068]}
+create C
+add C Translate
+set C Translate {"value": [4, 0, 0]}
+parent P G
+parent C P
+select P
+open EntityInspectorArea/Transform##Pose
+click "EntityInspectorArea/X##Transform"
+frames 3
+expect_missing P Scale
+expect_missing P Rotate
+expect_missing P Translate
+expect_missing P Matrix
+expect_parent C none
+undo
+frames 3
+expect_parent P G
+expect_parent C P
+expect P Translate {"value": [3, 2, 3]}
+expect P Scale {"value": [2, 2, 2]}
+expect P Rotate {"value": [0, 0.7071068, 0, 0.7071068]}
+redo
+frames 3
+expect_missing P Matrix
+undo
+expect P Scale {"value": [2, 2, 2]}
+
+# 一覧には4型の名前が出ず、4型の名前で検索しても Transform が当たる
+create E
+select E
+click "EntityInspectorArea/+ Add Component"
+expect_no_item SelectAddComponentArea/Translate
+expect_no_item SelectAddComponentArea/Parent
+input SelectAddComponentArea/Search Rotate
+click SelectAddComponentArea/Transform
+click SelectAddComponentArea/OK
+frames 3
+expect E Scale {"value": [1, 1, 1]}
+expect E Rotate {"value": [0, 0, 0, 1]}
+expect E Translate {"value": [0, 0, 0]}
+expect E Matrix {}
+undo
+frames 3
+expect_missing E Scale
+expect_missing E Rotate
+expect_missing E Translate
+expect_missing E Matrix
+redo
+frames 3
+expect E Scale {"value": [1, 1, 1]}

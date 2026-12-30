@@ -1,0 +1,53 @@
+# 「Transform」の欄で Position / Rotation / Scale を編集すると絵と値に反映され、1回の編集が undo 1回で戻ること。
+camera 0 0 -8
+create A
+add A Translate
+add A Material
+add A BoxRenderer
+set A Material {"color": [1, 0.3, 0.2, 1], "enableLighting": true}
+set A BoxRenderer {"materialIndex": 0, "size": [1, 1, 1]}
+select A
+open EntityInspectorArea/Transform##Pose
+# 4型の見出しは個別には出ない
+expect_no_item EntityInspectorArea/Translate
+expect_no_item EntityInspectorArea/Rotate
+expect_no_item EntityInspectorArea/Scale
+expect_no_item EntityInspectorArea/Matrix##A
+frames 3
+capture base
+
+input EntityInspectorArea/Position##Transform[0] 1.5
+expect A Translate {"value": [1.5, 0, 0]}
+frames 3
+capture moved
+differ base moved 1000
+input EntityInspectorArea/Rotation##Transform[2] 45
+frames 3
+capture rotated
+differ moved rotated 500
+input EntityInspectorArea/Scale##Transform[1] 2
+expect A Scale {"value": [1, 2, 1]}
+frames 3
+capture scaled
+differ rotated scaled 500
+
+undo
+expect A Scale {"value": [1, 1, 1]}
+frames 3
+capture undo1
+same rotated undo1
+undo
+expect A Rotate {"value": [0, 0, 0, 1]}
+frames 3
+capture undo2
+same moved undo2
+undo
+expect A Translate {"value": [0, 0, 0]}
+frames 3
+capture undo3
+same base undo3
+redo 3
+frames 3
+capture redone
+same scaled redone
+expect A Scale {"value": [1, 2, 1]}
