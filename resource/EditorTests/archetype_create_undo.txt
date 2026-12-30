@@ -2,7 +2,7 @@
 # undo / redo で同じ Handle になり、後から足したコンポーネントも戻る。後で ArcheType を変えても redo は同じ構成。
 # ウィンドウや選択の操作は履歴に積まない。
 create Before
-click "HierarchyArea/ArcheType Editor"
+click "HierarchyArea/+ ArcheType Editor"
 input ArchetypeEditorArea/Name Box
 click ArchetypeEditorArea/Transform
 click ArchetypeEditorArea/Material
@@ -33,7 +33,7 @@ add Box Rigidbody
 set Box Translate {"value": [1, 0, 0]}
 
 # ArcheType を読み込み直して型を変える
-click "HierarchyArea/ArcheType Editor"
+click "HierarchyArea/+ ArcheType Editor"
 input ArchetypeEditorArea/Name Other
 click ArchetypeEditorArea/Box##SavedArcheType
 click ArchetypeEditorArea/BoxRenderer

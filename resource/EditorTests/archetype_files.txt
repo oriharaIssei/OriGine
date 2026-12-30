@@ -17,7 +17,7 @@ expect_no_item Empty
 click Pose
 expect_types Pose Scale Rotate Translate Matrix
 
-click "HierarchyArea/ArcheType Editor"
+click "HierarchyArea/+ ArcheType Editor"
 click ArchetypeEditorArea/Material
 input ArchetypeEditorArea/Name a/b
 click ArchetypeEditorArea/Save

@@ -78,7 +78,7 @@ void EntityHierarchyRegion::DrawGui() {
         }
         ImGui::EndPopup();
     }
-    if (ImGui::Button("ArcheType Editor")) {
+    if (ImGui::Button("+ ArcheType Editor")) {
         if (auto area = std::dynamic_pointer_cast<ArchetypeEditorArea>(parentArea_->GetParentWindow()->GetArea("ArchetypeEditorArea"))) {
             area->Open();
         }
