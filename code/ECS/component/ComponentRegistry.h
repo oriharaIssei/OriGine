@@ -3,6 +3,7 @@
 /// stl
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
@@ -137,6 +138,7 @@ namespace OriGine {
 		if constexpr(kUsesDescriptorSerialization<ComponentType> || requires(const nlohmann::json& _j){ _j.get<ComponentType>(); }){
 			info.fromJson_ = [](const nlohmann::json& _in,void* _ptr){ DeserializeComponentValue(_in,*static_cast<ComponentType*>(_ptr)); };
 		}
+		info.isAppType_ = std::string_view(typeid(ComponentType).name()).find("OriGine::") == std::string_view::npos;
 		return info;
 	}
 

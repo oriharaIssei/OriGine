@@ -36,6 +36,9 @@ struct ComponentInfo{
 	void (*finalize_)(void* _ptr) = nullptr;
 	void (*toJson_)(const void* _ptr,nlohmann::json& _out) = nullptr;
 	void (*fromJson_)(const nlohmann::json& _in,void* _ptr) = nullptr; // 既に構築済みの _ptr へ、JSON にあるフィールドだけ上書きする
+
+	// アプリ側で定義した型か。型ディスクリプタを持てないので、インスペクタは JSON を使って値を編集する
+	bool isAppType_ = false;
 };
 
 }
