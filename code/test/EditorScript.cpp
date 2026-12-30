@@ -35,6 +35,7 @@
 #include "component/transform/TransformComponents.h"
 #include "deltaTime/DeltaTimer.h"
 #include "editor/EditorController.h"
+#include "editor/profiler/ProfilerWindow.h"
 #include "editor/sceneEditor/EntityInspector.h"
 #include "editor/sceneEditor/EntityInspectorCommands.h"
 #include "editor/sceneEditor/HierarchyArea.h"
@@ -206,6 +207,12 @@ Size=360,500
 [Window][ArchetypeEditorArea]
 Pos=420,60
 Size=360,620
+[Window][ProfilerOverviewArea]
+Pos=200,40
+Size=300,480
+[Window][ProfilerTreeArea]
+Pos=520,40
+Size=600,480
 )";
 
 //==============================================================================
@@ -1126,6 +1133,22 @@ std::vector<TestCaseEntry> MakeEditorTestCases() {
     if (!EditorController::GetInstance()->GetWindow<SceneEditorWindow>()) {
         return cases;
     }
+    // 値の等しい行で「どちらも先」を返すと std::sort の決まりに反し、Debug は assert で止まる。
+    // 表の描画は Develop では落ちないことがあるので、比較そのものを調べる
+    cases.push_back({"profiler_sort_order", [] {
+        TestCaseResult result;
+        const Profiling::ProfileTreeNode node{"Same", 1, 1.0, 1.0, {}};
+        for (int32_t mode = 0; mode < 4; ++mode) {
+            for (const bool descending : {false, true}) {
+                if (IsProfileNodeBefore(node, node, mode, descending)) {
+                    result.passed = false;
+                    result.diagnosticLines.push_back(std::format("等しい行が自分より先になる sortMode={} descending={}", mode, descending));
+                }
+            }
+        }
+        return result;
+    }});
+
     std::vector<std::filesystem::path> scripts;
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(kEngineResourceDirectory + "/EditorTests", error)) {

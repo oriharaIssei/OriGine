@@ -1,0 +1,8 @@
+# プロファイラの表は、実際の計測値(呼び出し回数などは等しい行がある)で描けること。
+# エディタのテストは他のウィンドウを閉じて始めるので、開いて描くものが無いと一度も描かれない。
+# 並び順の比較そのものは editor スイートの profiler_sort_order が調べる(並び順の選択欄はスクリプトから選べない)。
+click ProfilerMenu
+click Profiler
+frames 30
+click ProfilerTreeArea/Descending
+frames 30
