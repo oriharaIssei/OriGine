@@ -3,6 +3,7 @@
 #ifdef ORIGINE_EDITOR_ENABLED
 
 /// stl
+#include <filesystem>
 #include <format>
 #include <thread>
 
@@ -15,8 +16,32 @@
 
 /// util
 #include "util/nameof.h"
+#include "util/StringUtil.h"
 
 using namespace OriGine;
+
+namespace {
+
+/// <summary>このエディタと同じ構成のゲームを、終了を待たずに起動する</summary>
+void RunGame(const std::string& _sceneName) {
+    wchar_t self[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    const std::filesystem::path exe = std::filesystem::path(self).replace_filename(L"ECS_TestGame.exe");
+    // パスとシーン名に空白があっても1つの引数になるように引用符で囲む
+    std::wstring command = L"\"" + exe.wstring() + L"\" -s \"" + ConvertString(_sceneName) + L"\"";
+
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+        LOG_ERROR("ゲームを起動できない。 error: {} path: {}", GetLastError(), ConvertString(exe.wstring()));
+        return;
+    }
+    LOG_INFO("ゲームを起動した。 pid: {} scene: {}", process.dwProcessId, _sceneName);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+}
+
+} // namespace
 
 DevelopControlArea::DevelopControlArea(SceneEditorWindow* _parentWindow)
     : Editor::Area(nameof<DevelopControlArea>()), parentWindow_(_parentWindow) {}
@@ -79,19 +104,13 @@ void DevelopControlArea::ControlRegion::DrawGui() {
     ImGui::SameLine();
 
     if (ImGui::Button("Run") && !parentArea_->isBuilding_) {
-        auto* currentScene  = parentArea_->GetParentWindow()->GetCurrentScene();
-        std::string exePath = std::filesystem::current_path().string() + parentArea_->exePath_;
-        LOG_DEBUG("Executing application at path: {}", exePath);
-
-        std::string runCommand = std::format("{} {} {}", exePath, "-s", currentScene->GetName()); // 実行ファイルパスと 実行する scene を送る
-        // アプリケーションの実行
-        int32_t result = std::system(runCommand.c_str());
-        if (result != 0) {
-            LOG_ERROR("Failed to run application. Error code: {}", result);
-        } else {
-            LOG_DEBUG("Application executed successfully.");
+        if (auto* currentScene = parentArea_->GetParentWindow()->GetCurrentScene()) {
+            RunGame(currentScene->GetName());
         }
     }
+    ImGui::SameLine();
+    // ゲームは保存されたファイルを読むので、編集中の内容は反映されない
+    ImGui::TextDisabled("(保存済みのシーンを実行)");
 }
 void DevelopControlArea::ControlRegion::Finalize() {}
 

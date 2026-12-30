@@ -58,6 +58,12 @@ public:
     void Initialize(KeyboardInput* _keyInput, MouseInput* _mouseInput, GamepadInput* _padInput, ChunkAllocator* _chunkAllocator);
 
     /// <summary>
+    /// エンジンの入力と ChunkAllocator を使って開始する. InputManager を参照できない exe 側から呼ぶ.
+    /// </summary>
+    /// <param name="_startScene">開始するシーンの名前</param>
+    void Initialize(const ::std::string& _startScene);
+
+    /// <summary>
     /// 保持している現在のシーンを終了させ、リソースを解放する.
     /// </summary>
     void Finalize();
@@ -71,6 +77,11 @@ public:
     /// 現在のシーンの描画処理を呼び出す.
     /// </summary>
     void Render();
+
+    /// <summary>
+    /// 描いたシーンをバックバッファ全体へ写す. Engine::ScreenPreDraw と ScreenPostDraw の間で呼ぶ.
+    /// </summary>
+    void DrawSceneViewToScreen();
 
     /// <summary>
     /// 予約されているシーン変更を即座に実行する.

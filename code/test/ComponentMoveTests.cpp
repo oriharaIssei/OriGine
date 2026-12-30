@@ -34,6 +34,7 @@
 #include "component/renderer/primitive/PlaneRenderer.h"
 #include "component/renderer/primitive/RingRenderer.h"
 #include "component/renderer/primitive/SphereRenderer.h"
+#include "component/transform/CameraTransform.h"
 #include "component/transform/Transform2d.h"
 #include "component/transform/TransformComponents.h"
 
@@ -90,7 +91,7 @@ TestCaseResult AllRegisteredComponents_MoveTheirHeap() {
     TestCaseResult r;
     // ヒープを持つ型は番地で、持たない型は move_ が通ることだけを確かめる
     const std::unordered_map<std::string, MoveCheck> checks = {
-        Case<Scale>(), Case<Rotate>(), Case<Translate>(), Case<Matrix>(), Case<Parent>(), Case<Rigidbody>(), Case<Transform2d>(),
+        Case<Scale>(), Case<Rotate>(), Case<Translate>(), Case<Matrix>(), Case<Parent>(), Case<Rigidbody>(), Case<Transform2d>(), Case<CameraTransform>(),
         Case<DirectionalLight>(), Case<PointLight>(), Case<SpotLight>(), Case<OverlayTag>(), Case<NoRaytracingTag>(),
         ColliderCase<SphereCollider>(), ColliderCase<AABBCollider>(), ColliderCase<OBBCollider>(),
         ColliderCase<CapsuleCollider>(), ColliderCase<SegmentCollider>(), ColliderCase<RayCollider>(),
