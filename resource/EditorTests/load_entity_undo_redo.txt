@@ -1,0 +1,10 @@
+# ファイルから読み込んだ Entity を undo → redo しても、Handle と後から足したコンポーネントが戻ること。
+load_entity EditorTests/entities Loaded
+expect Loaded Translate {"value": [1, 2, 3]}
+add Loaded BoxRenderer
+undo 2
+expect_missing Loaded
+# redo の add は Handle で対象を指すので、作り直した Handle が違うと BoxRenderer が戻らない
+redo 2
+expect Loaded Translate {"value": [1, 2, 3]}
+expect Loaded BoxRenderer {}

@@ -319,7 +319,7 @@ EntityHierarchyRegion::LoadEntityCommand::LoadEntityCommand(HierarchyArea* _pare
     entityName_ = _entityName;
 
     // 読み込み ＆ テンプレート登録
-    SceneJsonRegistry::GetInstance()->LoadEntityTemplate(directory_, entityName_);
+    isLoaded_ = SceneJsonRegistry::GetInstance()->LoadEntityTemplate(directory_, entityName_);
 }
 void EntityHierarchyRegion::LoadEntityCommand::Execute() {
     Scene* currentScene = parentArea_->GetParentWindow()->GetCurrentScene();
@@ -330,12 +330,19 @@ void EntityHierarchyRegion::LoadEntityCommand::Execute() {
 
     Entity* createdEntity = nullptr;
     if (entityData_.empty()) {
+        // 読めなかったときは、同じ名前で前に登録された内容があっても作らない
+        if (!isLoaded_) {
+            return;
+        }
         SceneFactory factory;
         createdEntity = factory.BuildEntityFromTemplate(currentScene, entityName_);
     } else {
         // redo はテンプレートからではなく undo 時の内容から作る。テンプレートは Handle を毎回振り直すため
         currentScene->ExecuteDeleteEntities();
         createdEntity = SceneSerializer::BuildEntity(currentScene, entityData_);
+    }
+    if (!createdEntity) {
+        return;
     }
     entityHandle_ = createdEntity->GetHandle();
 
