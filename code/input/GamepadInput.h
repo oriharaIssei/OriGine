@@ -15,6 +15,9 @@
 #include <intsafe.h>
 #include <stdint.h>
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine {
 
 constexpr float kStickMax   = Config::Input::kStickMax;
@@ -97,7 +100,7 @@ struct GamepadState {
 /// <summary>
 /// XInput対応ゲームパッド入力を管理するクラス
 /// </summary>
-class GamepadInput {
+class ORIGINE_API GamepadInput {
     friend class ReplayPlayer;
 
     // 入力履歴を保持する数

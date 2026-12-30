@@ -15,6 +15,9 @@
 #include "math/Vector2.h"
 #include <cstdint>
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine {
 
 /// <summary>
@@ -65,7 +68,7 @@ static constexpr uint32_t MOUSE_BUTTON_COUNT = 8;
 /// <summary>
 /// DirectInput によるマウス入力を管理するクラス.
 /// </summary>
-class MouseInput {
+class ORIGINE_API MouseInput {
     friend class ReplayPlayer;
 
     static constexpr uint32_t kInputHistoryCount = 60;

@@ -12,6 +12,9 @@
 /// math
 #include <cmath>
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine {
 
 /// <summary>
@@ -259,7 +262,7 @@ struct KeyboardState {
 /// <summary>
 /// DirectInput によるキーボード入力を管理するクラス.
 /// </summary>
-class KeyboardInput {
+class ORIGINE_API KeyboardInput {
     friend class ReplayPlayer;
 
     // 履歴管理
