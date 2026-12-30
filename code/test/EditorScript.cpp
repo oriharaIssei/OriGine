@@ -862,6 +862,10 @@ private:
             Fail("テキスト入力になりません");
         }
         Chord({{ImGuiMod_Ctrl, 0}, {ImGuiKey_A, 0}});
+        // 空文字は打っても全選択が置き換わらないので、消すキーを押す
+        if (_text.empty()) {
+            Chord({{ImGuiKey_Delete, 0}});
+        }
         s_input.chars = _text;
         Step(2);
         Chord({{ImGuiKey_Enter, 0}});
