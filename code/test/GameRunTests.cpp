@@ -23,7 +23,13 @@
 #include "entity/Entity.h"
 #include "system/ISystem.h"
 #include "system/SystemRunner.h"
+#include "component/collision/CollisionPushBackInfo.h"
+#include "component/collision/collider/AABBCollider.h"
+#include "component/collision/collider/base/CollisionCategoryManager.h"
+#include "component/collision/collider/SphereCollider.h"
 #include "component/physics/Rigidbody.h"
+#include "system/transform/TransformHierarchy.h"
+#include "entity/EntityRepository.h"
 #include "component/transform/CameraTransform.h"
 #include "component/transform/TransformComponents.h"
 
@@ -188,7 +194,7 @@ TestCaseResult PushBackStopsAtFloorAndWall() {
     SceneManager manager;
     Start(manager, "PushBackSample", allocator);
     float lowest = 100.f, farthest = -100.f;
-    // 10 秒。速度は消えないので、長く回すほど 1 フレームのめり込みが大きくなる
+    // 10 秒。落下速度が積み上がるなら、この間にめり込みが大きくなってすり抜ける
     for (int i = 0; i < 600; ++i) {
         Run(manager, 1);
         lowest   = (std::min)(lowest, PositionOf(manager, "FallingSphere")[Y]);
@@ -238,6 +244,156 @@ TestCaseResult PushBackRunsAfterCheck() {
     return r;
 }
 
+/// <summary>押し戻しと速度の確認に使う、床に球を置くシーン</summary>
+struct PushWorld {
+    ChunkAllocator allocator{16};
+    Scene scene{"__PushVelocity__", &allocator};
+
+    PushWorld() {
+        SceneJsonRegistry::GetInstance()->CreateNewScene("__PushVelocity__");
+        scene.Initialize();
+        for (const char* system : {"MoveSystemByRigidBody", "CollisionCheckSystem", "CollisionPushBackSystem"}) {
+            scene.RegisterSystem(system);
+        }
+    }
+    ~PushWorld() { scene.Finalize(); }
+
+    EntityHandle Add(const Vec3f& _pos, CollisionPushBackType _type) {
+        EntityHandle entity = scene.CreateEntity("Body");
+        scene.AddComponents<Scale, Rotate, Translate, Matrix>(entity);
+        scene.GetComponent<Scale>(entity)->value     = {1.f, 1.f, 1.f};
+        scene.GetComponent<Rotate>(entity)->value    = {0.f, 0.f, 0.f, 1.f};
+        scene.GetComponent<Translate>(entity)->value = _pos;
+        scene.AddComponent<CollisionPushBackInfo>(entity);
+        scene.GetComponent<CollisionPushBackInfo>(entity)->SetPushBackType(_type);
+        return entity;
+    }
+    void AddBox(const Vec3f& _pos, const Vec3f& _halfSize, CollisionPushBackType _type = CollisionPushBackType::PushBack) {
+        EntityHandle entity = Add(_pos, _type);
+        scene.AddComponent<AABBCollider>(entity);
+        scene.GetComponent<AABBCollider>(entity)->GetLocalShapePtr()->halfSize = _halfSize;
+        scene.GetComponent<AABBCollider>(entity)->SetCollisionCategory(CollisionCategoryManager::GetInstance()->GetCategory("Default"));
+    }
+    /// <summary>上面が y = 0 の床</summary>
+    void AddFloor(CollisionPushBackType _type = CollisionPushBackType::PushBack) { AddBox({0.f, -0.5f, 0.f}, {40.f, 0.5f, 4.f}, _type); }
+    /// <summary>半径 1 の球。_velocity があれば Rigidbody を持つ</summary>
+    EntityHandle AddSphere(const Vec3f& _pos, const Vec3f* _velocity, const Vec3f& _acceleration = {}) {
+        EntityHandle entity = Add(_pos, CollisionPushBackType::None);
+        scene.AddComponent<SphereCollider>(entity);
+        scene.GetComponent<SphereCollider>(entity)->SetLocalRadius(1.f);
+        scene.GetComponent<SphereCollider>(entity)->SetCollisionCategory(CollisionCategoryManager::GetInstance()->GetCategory("Default"));
+        if (_velocity) {
+            scene.AddComponent<Rigidbody>(entity);
+            scene.GetComponent<Rigidbody>(entity)->SetVelocity(*_velocity);
+            scene.GetComponent<Rigidbody>(entity)->SetAcceleration(_acceleration);
+        }
+        return entity;
+    }
+    void Step() {
+        DeltaTimer* timer = Engine::GetInstance()->GetDeltaTimer();
+        timer->EnableFixedDeltaTime(1.f / 60.f);
+        timer->Update();
+        scene.Update();
+        timer->DisableFixedDeltaTime();
+    }
+    Vec3f Velocity(const EntityHandle& _entity) { return scene.GetComponent<Rigidbody>(_entity)->GetVelocity(); }
+    Vec3f Position(const EntityHandle& _entity) { return scene.GetComponent<Translate>(_entity)->value; }
+};
+
+const Vec3f kGravity{0.f, -9.8f, 0.f};
+
+bool Near(float _a, float _b, float _tolerance = 0.01f) { return std::abs(_a - _b) < _tolerance; }
+
+/// <summary>maxFallSpeed が既定値のまま 30 秒。速度が積み上がると 6 秒ほどですり抜ける</summary>
+TestCaseResult RestsOnFloorKeepingSlide() {
+    TestCaseResult r;
+    PushWorld world;
+    world.AddFloor();
+    const Vec3f velocity{1.f, 0.f, 0.f};
+    const EntityHandle sphere = world.AddSphere({-20.f, 1.5f, 0.f}, &velocity, kGravity);
+    float lowest = 100.f, fastestFall = 0.f;
+    for (int i = 0; i < 1800; ++i) {
+        world.Step();
+        lowest = (std::min)(lowest, world.Position(sphere)[Y]);
+        if (i >= 120) {
+            fastestFall = (std::min)(fastestFall, world.Velocity(sphere)[Y]);
+        }
+    }
+    Check(r, Near(world.Position(sphere)[Y], 1.f) && lowest > 0.9f, std::format("床に乗り続ける (y = {}, 最低 {})", world.Position(sphere)[Y], lowest));
+    Check(r, fastestFall > -0.5f, std::format("床の上で落下速度が増えない (最小の vy = {})", fastestFall));
+    Check(r, world.Velocity(sphere)[X] == 1.f && Near(world.Position(sphere)[X], 10.f, 0.1f),
+        std::format("床に沿った速度は残る (vx = {}, x = {})", world.Velocity(sphere)[X], world.Position(sphere)[X]));
+    return r;
+}
+
+TestCaseResult StopsInCorner() {
+    TestCaseResult r;
+    PushWorld world;
+    world.AddFloor();
+    world.AddBox({5.f, 2.05f, 0.f}, {0.5f, 2.f, 4.f});
+    const Vec3f velocity{6.f, 0.f, 0.f};
+    const EntityHandle sphere = world.AddSphere({0.f, 1.5f, 0.f}, &velocity, kGravity);
+    for (int i = 0; i < 600; ++i) {
+        world.Step();
+    }
+    const Vec3f position = world.Position(sphere), v = world.Velocity(sphere);
+    Check(r, Near(position[X], 3.5f) && Near(position[Y], 1.f), std::format("床と壁の角で止まる ({}, {})", position[X], position[Y]));
+    Check(r, Near(v[X], 0.f) && v[Y] > -0.5f, std::format("どちらへ向かう速度も残らない ({}, {})", v[X], v[Y]));
+    return r;
+}
+
+TestCaseResult KeepsLeavingVelocity() {
+    TestCaseResult r;
+    PushWorld world;
+    world.AddFloor();
+    const Vec3f velocity{0.f, 3.f, 0.f};
+    const EntityHandle sphere = world.AddSphere({0.f, 0.9f, 0.f}, &velocity);
+    const EntityHandle fixedSphere = world.AddSphere({10.f, 0.9f, 0.f}, nullptr);
+    world.Step();
+    Check(r, world.Velocity(sphere)[Y] == 3.f, std::format("離れる向きの速度は消えない (vy = {})", world.Velocity(sphere)[Y]));
+    Check(r, Near(world.Position(fixedSphere)[Y], 1.f), std::format("Rigidbody が無くても押し戻す (y = {})", world.Position(fixedSphere)[Y]));
+    return r;
+}
+
+TestCaseResult ReflectUnchanged() {
+    TestCaseResult r;
+    PushWorld world;
+    world.AddFloor(CollisionPushBackType::Reflect);
+    const Vec3f velocity{2.f, -6.f, 0.f};
+    const EntityHandle sphere = world.AddSphere({0.f, 1.02f, 0.f}, &velocity);
+    world.scene.GetComponent<Rigidbody>(sphere)->SetRestitution(0.5f);
+    world.Step();
+    const Vec3f v = world.Velocity(sphere);
+    Check(r, Near(v[X], 2.f) && Near(v[Y], 3.f), std::format("反発係数の分だけ跳ね返る ({}, {})", v[X], v[Y]));
+    return r;
+}
+
+/// <summary>速度はワールド基準(MoveSystemByRigidBody が親基準に直す)なので、回った親の下でも同じになる</summary>
+TestCaseResult ParentedRestsOnFloor() {
+    TestCaseResult r;
+    PushWorld world;
+    world.AddFloor();
+    const EntityHandle parent = world.scene.CreateEntity("Parent");
+    world.scene.AddComponents<Scale, Rotate, Translate, Matrix>(parent);
+    world.scene.GetComponent<Scale>(parent)->value     = {1.f, 1.f, 1.f};
+    world.scene.GetComponent<Rotate>(parent)->value    = {0.f, 0.f, std::sin(0.785398f), std::cos(0.785398f)};
+    world.scene.GetComponent<Translate>(parent)->value = {10.f, 3.f, 0.f};
+    const Vec3f velocity{1.f, 0.f, 0.f};
+    const EntityHandle child = world.AddSphere({0.f, 1.5f, 0.f}, &velocity, kGravity);
+    world.scene.UpdateTransforms();
+    const EntityRepository* entities = world.scene.GetEntityRepository();
+    Check(r, world.scene.GetTransformHierarchyRef()->SetParent(entities->GetRef(child), entities->GetRef(parent)), "親を設定できる");
+    for (int i = 0; i < 600; ++i) {
+        world.Step();
+    }
+    // SetParent はローカル値を変えないので、ワールドでは (8.5, 3) から始まり、10 秒で x は 10 進む
+    const auto& matrix = world.scene.GetComponent<Matrix>(child)->value;
+    Check(r, Near(matrix[3][0], 18.5f, 0.1f) && Near(matrix[3][1], 1.f, 0.02f), std::format("ワールドで床に沿って進む ({}, {})", matrix[3][0], matrix[3][1]));
+    Check(r, Near(world.Velocity(child)[X], 1.f) && world.Velocity(child)[Y] > -0.5f,
+        std::format("速度 ({}, {})", world.Velocity(child)[X], world.Velocity(child)[Y]));
+    return r;
+}
+
 } // namespace
 
 std::vector<TestCaseEntry> MakeGameRunTestCases() {
@@ -248,6 +404,11 @@ std::vector<TestCaseEntry> MakeGameRunTestCases() {
         {"落ちる球と動く球が床と壁で止まる", &PushBackStopsAtFloorAndWall},
         {"押し戻しが無いとすり抜ける", &WithoutPushBackPassesThrough},
         {"押し戻しは衝突判定の後に走る", &PushBackRunsAfterCheck},
+        {"床に乗り続け、沿う速度は残る", &RestsOnFloorKeepingSlide},
+        {"床と壁の角で止まる", &StopsInCorner},
+        {"離れる向きの速度は消えない", &KeepsLeavingVelocity},
+        {"Reflect の跳ね返りは変わらない", &ReflectUnchanged},
+        {"親のある Entity も床に乗る", &ParentedRestsOnFloor},
         // 直す前は落ちるので最後に置く
         {"無いシーン・壊れたシーン・未初期化で落ちない", &MissingAndUninitialized},
     };
