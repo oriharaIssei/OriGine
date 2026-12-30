@@ -96,7 +96,13 @@ void BoxRenderer::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const En
         if (myfs::SelectFileDialog(kApplicationResourceDirectory, directory, fileName, {"png"})) {
             auto commandCombo = std::make_unique<CommandCombo>();
             commandCombo->AddCommand(std::make_shared<SetterCommand<std::string>>(&textureFilePath_, kApplicationResourceDirectory + "/" + directory + "/" + fileName));
-            commandCombo->SetFuncOnAfterCommand([this]() { textureIndex_ = AssetSystem::GetInstance()->GetManager<TextureAsset>()->LoadAsset(textureFilePath_); }, true);
+            // HalfSize と同じく、this ではなく Entity で引き直す
+            commandCombo->SetFuncOnAfterCommand([_scene, _entity]() {
+                if (BoxRenderer* box = _scene->GetComponent<BoxRenderer>(_entity)) {
+                    box->textureIndex_ = AssetSystem::GetInstance()->GetManager<TextureAsset>()->LoadAsset(box->textureFilePath_);
+                }
+            },
+                true);
             OriGine::EditorController::GetInstance()->PushCommand(std::move(commandCombo));
         }
     }

@@ -32,11 +32,13 @@ Quaternion EmbeddedTransform::CalculateWorldRotate(const Quaternion* _parentRota
 
 void EmbeddedTransform::Edit(Scene* /*_scene*/, const EntityHandle& /*_entity*/, [[maybe_unused]] const std::string& _parentLabel) {
 #ifdef ORIGINE_EDITOR_ENABLED
-    // ここで作る worldMat は親なし。親を掛けた値は次の更新(描画・衝突判定)で作り直される
-    DragGuiVectorCommand<3, float>("Scale##" + _parentLabel, this->scale, 0.01f, {}, {}, "%.3f", [this](Vector<3, float>* /*_s*/) { this->UpdateMatrix(); });
-    DragGuiVectorCommand<4, float>("Rotate##" + _parentLabel, this->rotate, 0.01f, {}, {}, "%.3f", [this](Vector<4, float>* _r) { *_r = Quaternion::Normalize(*_r);this->UpdateMatrix(); });
+    // ここで作る worldMat は親なし。親を掛けた値は次の更新(描画・衝突判定)で作り直される。
+    // undo / redo の後処理で this を掴まない。コマンドが生きている間に持ち主の Component が Chunk 内で動きうる。
+    // 行列は毎フレーム作り直されるので、後処理が要るのは値だけで済む正規化のみ
+    DragGuiVectorCommand<3, float>("Scale##" + _parentLabel, this->scale, 0.01f);
+    DragGuiVectorCommand<4, float>("Rotate##" + _parentLabel, this->rotate, 0.01f, {}, {}, "%.3f", [](Vector<4, float>* _r) { *_r = Quaternion::Normalize(*_r); });
     this->rotate = Quaternion::Normalize(this->rotate);
-    DragGuiVectorCommand<3, float>("Translate##" + _parentLabel, this->translate, 0.01f, {}, {}, "%.3f", [this](Vector<3, float>* /*_t*/) { this->UpdateMatrix(); });
+    DragGuiVectorCommand<3, float>("Translate##" + _parentLabel, this->translate, 0.01f);
 
     this->UpdateMatrix();
 #endif // _DEBUG

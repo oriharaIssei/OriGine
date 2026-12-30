@@ -1,0 +1,34 @@
+# テクスチャを変えた後に Component が Chunk 内で動いても、undo / redo が対象の箱に効くこと。
+create A
+add A Translate
+add A Material
+add A BoxRenderer
+set A BoxRenderer {"materialIndex": 0, "size": [1, 1, 1]}
+# A が抜けた場所に入る、同じ構成の箱(画面の外)
+create B
+add B Translate
+add B Material
+add B BoxRenderer
+set B Translate {"value": [100, 0, 0]}
+set B BoxRenderer {"materialIndex": 0, "size": [1, 1, 1]}
+select A
+open EntityInspectorArea/BoxRenderer
+frames 5
+capture white
+dialog ../../engine/resource/Texture uvChecker.png
+click EntityInspectorArea/Load Texture##
+frames 5
+capture checker
+differ white checker 1000
+
+# A の構成を変えて戻すと、A は別の場所に移り、B が元の場所に入る
+add A Rigidbody
+undo
+undo
+frames 5
+capture undone
+same white undone
+redo
+frames 5
+capture redone
+same checker redone

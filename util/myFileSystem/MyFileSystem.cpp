@@ -8,6 +8,7 @@
 
 /// engine
 #include "logger/Logger.h"
+#include "test/UiHooks.h"
 
 // externals
 #include <Windows.h>
@@ -132,6 +133,11 @@ bool MyFileSystem::SelectFileDialog(
     std::string& filename,
     const std::vector<std::string>& extensions,
     bool withoutExtensionOutput) {
+#ifdef ORIGINE_EDITOR_ENABLED
+    if (OriGine::Test::TakeFileDialogAnswer(fileDirectory, filename)) {
+        return true;
+    }
+#endif
     HRESULT hr         = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     bool coInitialized = SUCCEEDED(hr);
 
