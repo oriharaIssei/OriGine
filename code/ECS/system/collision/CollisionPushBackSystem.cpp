@@ -41,6 +41,14 @@ void CollisionPushBackSystem::UpdateEntity(EntityId _id, CollisionPushBackInfo& 
             // ここでは単純に法線方向に押し戻す
             pushBackSum += info.collVec;
 
+            // 位置だけ直すと相手へ向かう速度が積み上がり、いずれ 1 フレームで相手の中まで進んですり抜ける。
+            // 反発 0 の反射 = 向かう成分だけを消す(離れる向きと面に沿う成分は残る。collVec が 0 なら何もしない)。
+            // 速度はワールド基準なので、親のある Entity でもそのまま使える
+            if (Rigidbody* rigidbody = GetComponent<Rigidbody>(GetEntityRef(_id))) {
+                const Vec3f velocity = rigidbody->GetVelocity();
+                const Vec3f normal   = info.collVec.normalize();
+                rigidbody->SetVelocity(Reflect(velocity, normal, 0.f));
+            }
             break;
         }
         case CollisionPushBackType::Reflect: {
