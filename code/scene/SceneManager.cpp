@@ -2,6 +2,7 @@
 
 // Interface
 #include "scene/Scene.h"
+#include "scene/SceneJsonRegistry.h"
 
 /// stl
 #include <format>
@@ -40,6 +41,12 @@
 
 using namespace OriGine;
 
+namespace {
+::std::string SceneFilePath(const ::std::string& _sceneName) {
+    return kApplicationResourceDirectory + '/' + ::std::string(kSceneJsonFolder) + '/' + _sceneName + ".json";
+}
+} // namespace
+
 #pragma region "SceneManager"
 
 SceneManager::SceneManager() {}
@@ -61,6 +68,13 @@ void SceneManager::Initialize(const ::std::string& _startScene, KeyboardInput* _
 	// ECSのChunkAllocatorを設定。各シーンに引き継がれる
 	chunkAllocator_ = _chunkAllocator;
 
+#ifdef _DEVELOP
+    // 開発環境ではシーンファイルの変更を監視し、自動リロードを可能にする。
+    // 読み込んでいる間の保存を取りこぼさないよう、読み込みより先に始める
+    fileWatcher_ = ::std::make_unique<FileWatcher>(SceneFilePath(_startScene));
+    fileWatcher_->Start();
+#endif // _DEVELOP
+
     // シーンの初期化。指定された名前で Scene インスタンスを生成
     currentScene_ = ::std::make_unique<Scene>(_startScene, chunkAllocator_);
     // シーンに入力デバイスをセット
@@ -71,12 +85,6 @@ void SceneManager::Initialize(const ::std::string& _startScene, KeyboardInput* _
     currentScene_->GetSceneView()->Resize(Engine::GetInstance()->GetWinApp()->GetWindowSize());
     // シーン側にマネージャーへの参照を渡す
     currentScene_->SetSceneManager(this);
-
-#ifdef _DEVELOP
-    // 開発環境ではシーンファイルの変更を監視し、自動リロードを可能にする
-    fileWatcher_ = ::std::make_unique<FileWatcher>(kApplicationResourceDirectory + "/scene/" + _startScene + ".json");
-    fileWatcher_->Start();
-#endif // _DEVELOP
 }
 
 void SceneManager::Initialize(const ::std::string& _startScene) {
@@ -120,8 +128,14 @@ void SceneManager::Update() {
     }
 #ifdef _DEVELOP
     if (fileWatcher_->isChanged()) {
-        // ファイルが更新されたら即座にそのシーンを再起動 (ホットリロード)
-        this->ChangeScene(currentScene_->GetName());
+        // レジストリには古い内容が残っているので、ファイルを読み直してから作り直す(ホットリロード)。
+        // 読めない間(書き込み途中、壊れた JSON)は今のシーンを続け、読めるまで繰り返す
+        const ::std::string name = currentScene_->GetName();
+        if (!SceneJsonRegistry::GetInstance()->LoadScene(name, kApplicationResourceDirectory + '/' + ::std::string(kSceneJsonFolder))) {
+            fileWatcher_->Retry();
+        } else if (!isChangeScene_) {
+            this->ChangeScene(name);
+        }
     }
 #endif // _DEVELOP
 
@@ -194,6 +208,16 @@ void SceneManager::ChangeScene(const ::std::string& _name) {
 void SceneManager::ExecuteSceneChange() {
     LOG_TRACE("SceneChange\n PreviousScene : [ {} ] \n NextScene : [ {} ]", currentScene_->GetName(), changingSceneName_);
 
+#ifdef _DEVELOP
+    // 開発時は監視対象のファイルを新シーンのものに差し替える。同じシーンの作り直しでは差し替えない
+    // (作り直している間の保存を取りこぼす)
+    if (const ::std::string path = SceneFilePath(changingSceneName_); fileWatcher_->GetFilePath() != path) {
+        fileWatcher_->Stop();
+        fileWatcher_->SetFilePath(path);
+        fileWatcher_->Start();
+    }
+#endif // _DEVELOP
+
     // 現行シーンの解放
     currentScene_->Finalize();
     currentScene_.reset();
@@ -209,13 +233,6 @@ void SceneManager::ExecuteSceneChange() {
     currentScene_->GetSceneView()->Resize(Engine::GetInstance()->GetWinApp()->GetWindowSize());
     // シーンマネージャーへの逆参照をセット
     currentScene_->SetSceneManager(this);
-
-#ifdef _DEVELOP
-    // 開発時は監視対象のファイルを新シーンのものに差し替える
-    fileWatcher_->Stop();
-    fileWatcher_->SetFilePath(kApplicationResourceDirectory + "/scene/" + changingSceneName_ + ".json");
-    fileWatcher_->Start();
-#endif // _DEVELOP
 
     // 切り替えフラグを下ろす
     isChangeScene_ = false;

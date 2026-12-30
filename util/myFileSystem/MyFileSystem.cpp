@@ -286,9 +286,13 @@ void FileWatcher::watchLoop() {
             continue;
         }
 
-        // 最終編集時間を取得して比較
-        auto currentWriteTime = fs::last_write_time(filePath_);
-        if (currentWriteTime != lastWriteTime_) {
+        // 最終編集時間を取得して比較。保存中で取得できなくても、例外にせず次の回に回す(このスレッドで投げると終了する)
+        std::error_code error;
+        auto currentWriteTime = fs::last_write_time(filePath_, error);
+        if (error) {
+            continue;
+        }
+        if (retry_.exchange(false) || currentWriteTime != lastWriteTime_) {
             lastWriteTime_ = currentWriteTime;
             isChanged_     = true;
             LOG_INFO("FileWatcher: File changed: {}", filePath_);

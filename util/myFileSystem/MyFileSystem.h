@@ -112,6 +112,7 @@ private:
     int32_t intervalMs_;
     std::atomic<bool> isChanged_ = false;
     std::atomic<bool> isRunning_ = false;
+    std::atomic<bool> retry_     = false; // 次の確認で、更新時刻が同じでも変更として扱う
     std::thread watcherThread_;
     std::filesystem::file_time_type lastWriteTime_;
 
@@ -129,7 +130,14 @@ public:
         // まだ無いファイル(存在しないシーンへの切り替え等)でも例外にしない
         std::error_code error;
         lastWriteTime_ = std::filesystem::last_write_time(filePath_, error);
+        // 前のファイルの変更を、次のファイルの変更として扱わない
+        isChanged_ = false;
+        retry_     = false;
     }
+    /// <summary>
+    /// 変更を取り込めなかった(書き込み途中など)ときに呼ぶ。次の確認でもう一度 isChanged() が true になる
+    /// </summary>
+    void Retry() { retry_ = true; }
     /// <summary>
     /// ファイルが更新されたか確認し、フラグをリセットする
     /// </summary>
