@@ -1,0 +1,16 @@
+# Drag(1値。型記述子の経路): 値を変えずに触って離した後の編集を undo しても、触った時の古い値に戻らないこと。
+select Light
+open EntityInspectorArea/DirectionalLight
+input EntityInspectorArea/intensity 3
+expect Light DirectionalLight {"intensity": 3}
+# 直前の Ctrl+クリックとダブルクリックにならないように間を空けて、触るだけ
+frames 60
+click EntityInspectorArea/intensity
+click HierarchyArea/Light
+frames 60
+undo
+expect Light DirectionalLight {"intensity": 1}
+input EntityInspectorArea/intensity 3
+expect Light DirectionalLight {"intensity": 3}
+undo
+expect Light DirectionalLight {"intensity": 1}
