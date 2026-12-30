@@ -186,7 +186,8 @@ void SystemRunner::RegisterSystem(const std::string& _systemName, int32_t _prior
         // プロファイラ表示用にシステムの型名を記録しておく
         createdSystem->SetSystemTypeName(_systemName);
 
-        createdSystem->SetPriority(_priority);
+        // システムがコンストラクタで決めた優先度は下限。エディタは優先度 0 で追加するので、上書きすると順序が崩れる
+        createdSystem->SetPriority((std::max)(_priority, createdSystem->GetPriority()));
         if (_isInitialize) {
             createdSystem->Initialize();
         }
