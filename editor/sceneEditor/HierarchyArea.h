@@ -125,9 +125,12 @@ public:
 
         void Execute() override;
         void Undo() override;
+        /// <summary>何も作れなかったら、undo を1回消費させない</summary>
+        bool IsUndoable() const override { return entityHandle_.IsValid(); }
 
     private:
         ::std::string directory_;
+        bool isLoaded_ = false;
         HierarchyArea* parentArea_ = nullptr; // 親エリアへのポインタ
         ::std::string entityName_;
         OriGine::EntityHandle entityHandle_ = OriGine::EntityHandle(); // 作成するエンティティの名前

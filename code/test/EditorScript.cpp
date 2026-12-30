@@ -73,6 +73,7 @@ constexpr const char* kHelp = R"(ECS_TestEditor.exe --editor-script=<ファイ�
   remove <名前> <型>                 コンポーネントを削除する
   set <名前>[/メッシュ番号] <型> <JSON>  値を設定する(書いたキーだけ変わる)。名前/0 はモデルの Material
   load_model <名前> <フォルダ> <ファイル>  engine/resource からの相対。ModelMeshRenderer が無ければ足す
+  load_entity <ディレクトリ> <名前>  engine/resource からの .ent を読み込む(+ EntityFromFile と同じコマンド)
   camera <x> <y> <z> [qx qy qz qw]   シーンビューのカメラ
   parent <子> <親|none>              座標の親を付ける(インスペクタの Parent と同じコマンド。見た目の位置は保つ)
   move <名前> <x> <y> <z> <フレーム数>  Translate を少しずつ動かす
@@ -325,6 +326,11 @@ public:
             const std::string name      = _args.Next();
             const std::string directory = _args.Next();
             LoadModel(Find(name), kEngineResourceDirectory + "/" + directory, _args.Next());
+        } else if (_command == "load_entity") {
+            // 画面のボタンは OS のファイル選択を開くので、同じコマンドを直接積む。読めない場合を試すのでここでは失敗にしない
+            auto* area                  = static_cast<HierarchyArea*>(SceneWindow().GetArea("HierarchyArea").get());
+            const std::string directory = _args.Next();
+            Push(std::make_unique<EntityHierarchyRegion::LoadEntityCommand>(area, kEngineResourceDirectory + "/" + directory, _args.Next()));
         } else if (_command == "camera") {
             CameraTransform& camera = Camera();
             camera.translate        = {_args.Float(), _args.Float(), _args.Float()};

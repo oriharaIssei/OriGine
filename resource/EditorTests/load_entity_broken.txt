@@ -1,0 +1,9 @@
+# テンプレートの読み込みに失敗しても(JSON が壊れている)落ちず、何も作らず、undo を消費しないこと。
+create Keep
+load_entity EditorTests/entities Broken
+expect_missing Broken
+# 直前の編集(Keep の作成)に効く
+undo
+expect_missing Keep
+redo
+expect_missing Keep BoxRenderer

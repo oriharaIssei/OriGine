@@ -1,0 +1,9 @@
+# テンプレートの読み込みに失敗しても(必要な項目が無い)落ちず、何も作らず、undo を消費しないこと。
+create Keep
+load_entity EditorTests/entities NoName
+expect_missing NoName
+# 直前の編集(Keep の作成)に効く
+undo
+expect_missing Keep
+redo
+expect_missing Keep BoxRenderer

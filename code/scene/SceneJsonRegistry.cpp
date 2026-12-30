@@ -143,8 +143,13 @@ bool OriGine::SceneJsonRegistry::LoadEntityTemplate(const std::string& _director
         LOG_ERROR(" 読込失敗: {}", path);
         return false;
     }
-    nlohmann::json data;
-    ifs >> data;
+    // 手で書き換えられうるファイルなので例外を漏らさない。構築側が無条件に読む項目が欠けたものも登録しない
+    const nlohmann::json data = nlohmann::json::parse(ifs, nullptr, false);
+    if (!data.is_object() || !data.value("Name", nlohmann::json()).is_string()
+        || !data.value("isUnique", nlohmann::json()).is_boolean() || !data.value("Components", nlohmann::json()).is_object()) {
+        LOG_ERROR(" エンティティテンプレートとして読めません: {}", path);
+        return false;
+    }
     entityTemplates_[_typeName] = data;
     return true;
 }
