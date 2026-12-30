@@ -89,17 +89,18 @@ void SystemInspectorArea::DrawGui() {
         int32_t filter                        = static_cast<int32_t>(filter_);
         constexpr int32_t categoryFilterStart = int32_t(FilterType::CATEGORY_INITIALIZE) - 1;
         if (ImGui::TreeNode(label.c_str())) {
-            constexpr int32_t categoryMask = ~((1 << (categoryFilterStart + 1)) - 1); // 0b11111100...
+            // 全カテゴリのビット。「全部入れる」と「全部外す」で同じ値を使い、食い違わないようにする
+            constexpr int32_t allCategories = ((1 << static_cast<int32_t>(SystemCategory::Count)) - 1) << categoryFilterStart;
 
             ImGui::Separator();
 
             if (ImGui::Button("ActiveAllCategory##SystemInspectorArea")) {
                 // 全てのカテゴリをチェックする
-                filter |= ((1 << static_cast<int32_t>(SystemCategory::Count)) - 1) << categoryFilterStart;
+                filter |= allCategories;
             }
             if (ImGui::Button("InactiveAllCategory##SystemInspectorArea")) {
                 // 全てのカテゴリをチェックしない
-                filter &= categoryMask; // カテゴリビットをクリア
+                filter &= ~allCategories;
             }
             // カテゴリチェックボックス
             for (size_t i = 0; i < static_cast<size_t>(SystemCategory::Count); ++i) {
