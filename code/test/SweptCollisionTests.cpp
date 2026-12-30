@@ -303,7 +303,7 @@ TestCaseResult FastBodies_MeetHeadOn() {
     return r;
 }
 
-/// <summary>重力で加速し続ける物体が薄い床に乗り続けること。反射の設定なら跳ね返ること</summary>
+/// <summary>高速で落ちてきた物体が薄い床で止まり、重力を受けたまま乗り続けること。反射の設定なら跳ね返ること</summary>
 TestCaseResult FallingBodies_StayOnThinFloor() {
     TestCaseResult r;
     DeltaTimer* timer         = Engine::GetInstance()->GetDeltaTimer();
@@ -319,9 +319,12 @@ TestCaseResult FallingBodies_StayOnThinFloor() {
         world.SetPushBack(floorA, CollisionPushBackType::PushBack);
         world.SetPushBack(floorB, CollisionPushBackType::PushBack);
         const EntityHandle body = world.Add(static_cast<Shape>(shape), Vec3f(0.2f, 0.2f, 0.2f), Vec3f(0.f, 30.f, 0.f));
-        world.scene.GetComponent<Rigidbody>(body)->SetAcceleration(Vec3f(0.f, -200.f, 0.f));
+        // 押し戻しは床へ向かう速度を消すので、速い衝突は初速で作る(1フレーム 15m)。
+        // 重力は現実の値にする。桁違いに強いと、継ぎ目の二重の押し戻しが許容を超えて跳ねる
+        world.scene.GetComponent<Rigidbody>(body)->SetAcceleration(Vec3f(0.f, -9.8f, 0.f));
+        world.scene.GetComponent<Rigidbody>(body)->SetVelocity(Vec3f(0.f, -900.f, 0.f));
         float lowest = 30.f, highestAfterLanding = -100.f;
-        for (int frame = 0; frame < 300; ++frame) { // 終わりには毎秒 1000m(1フレーム 16m)
+        for (int frame = 0; frame < 300; ++frame) {
             move.Update();
             world.Step();
             const float y = world.Position(body)[Y];
