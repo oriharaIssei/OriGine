@@ -93,6 +93,7 @@ constexpr const char* kHelp = R"(ECS_TestEditor.exe --editor-script=<ファイ�
   expect_no_item <対象>              画面に部品が出ていない
   expect_parent <子> <親|none>       座標の親(深さの配列も合っていること)
   expect_checked <対象> yes|no       チェックボックスの状態
+  expect_name_field <名前>           インスペクタの名前欄に表示されている文字列
   expect_instanced <名前> yes|no     まとめて描く経路かどうか
   capture <画像名>                   シーンビューの絵を取っておく
   same <画像A> <画像B> [許容差 千分率]  既定は完全一致。千分率は、描かれた画素のうち違ってよい割合
@@ -331,6 +332,13 @@ public:
             auto* area                  = static_cast<HierarchyArea*>(SceneWindow().GetArea("HierarchyArea").get());
             const std::string directory = _args.Next();
             Push(std::make_unique<EntityHierarchyRegion::LoadEntityCommand>(area, kEngineResourceDirectory + "/" + directory, _args.Next()));
+        } else if (_command == "expect_name_field") {
+            // 入力欄の中身は部品のフックから取れないので、欄が表示している文字列を直接見る
+            const std::string expected = _args.Next();
+            Step(3);
+            if (const std::string actual = Inspector()->GetEditEntityName(); actual != expected) {
+                Fail(std::format("名前欄が違います。期待 {} / 実際 {}", expected, actual));
+            }
         } else if (_command == "camera") {
             CameraTransform& camera = Camera();
             camera.translate        = {_args.Float(), _args.Float(), _args.Float()};
