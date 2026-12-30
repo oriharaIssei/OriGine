@@ -146,12 +146,11 @@ public:
         CopyEntityCommand(EntityHierarchyRegion* _hierarchy);
         ~CopyEntityCommand() override = default;
         void Execute() override;
-        void Undo() override;
+        /// <summary>クリップボードへ写すだけでシーンは変わらないので履歴に積まない(undo しても中身は残る)</summary>
+        bool IsUndoable() const override { return false; }
 
     private:
         EntityHierarchyRegion* hierarchy_ = nullptr; // 親エリアへのポインタ
-        // 選択は履歴に無いので、redo の時点の選択ではなく作ったときの選択を写す
-        ::std::list<OriGine::EntityHandle> targetEntityHandles_;
     };
 
     class PasteEntityCommand
@@ -161,6 +160,11 @@ public:
         ~PasteEntityCommand() override = default;
         void Execute() override;
         void Undo() override;
+        /// <summary>
+        /// 何も貼れなかったら積まない。積むと、コピーが redo の列を消さないので、
+        /// 後からコピーした物を redo が貼ってしまう
+        /// </summary>
+        bool IsUndoable() const override { return !pastedEntityHandles_.empty(); }
 
     private:
         EntityHierarchyRegion* hierarchy_ = nullptr; // 親エリアへのポインタ
