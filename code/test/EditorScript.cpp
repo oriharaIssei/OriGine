@@ -46,6 +46,7 @@
 #include "imGuiManager/ImGuiManager.h"
 #include "input/InputManager.h"
 #include "scene/Scene.h"
+#include "scene/ArchetypeAsset.h"
 #include "scene/SceneSerializer.h"
 #include "system/render/TexturedMeshRenderSystem.h"
 #include "system/transform/TransformHierarchy.h"
@@ -95,6 +96,11 @@ constexpr const char* kHelp = R"(ECS_TestEditor.exe --editor-script=<ファイ�
   expect_no_item <対象>              画面に部品が出ていない
   expect_parent <子> <親|none>       座標の親(深さの配列も合っていること)
   expect_checked <対象> yes|no       チェックボックスの状態
+  archetype_dir <フォルダ>           ArcheType の場所を EditorTests の下に向ける(既定は出力先の一時フォルダ)
+  archetype_file <名前> <中身>       一時フォルダに ArcheType のファイルを書く(壊れた中身も可)
+  expect_archetype <名前> <JSON>     保存されたファイルの中身 / expect_no_archetype <名前>
+  expect_types <名前> <型名>...      Entity の持つ型がちょうどこの組み合わせ
+  remember <名前> / expect_remembered <名前>  Entity の Handle を控える / 同じであること
   expect_name_field <名前>           インスペクタの名前欄に表示されている文字列
   expect_rotation_field <x> <y> <z>  Transform の Rotation の欄に表示している角度(度)
   expect_instanced <名前> yes|no     まとめて描く経路かどうか
@@ -197,6 +203,9 @@ Size=440,680
 [Window][SelectAddComponentArea]
 Pos=220,100
 Size=360,500
+[Window][ArchetypeEditorArea]
+Pos=420,60
+Size=360,620
 )";
 
 //==============================================================================
@@ -273,6 +282,10 @@ class ScriptRunner {
 public:
     explicit ScriptRunner(std::filesystem::path _outputDirectory) : outputDirectory_(std::move(_outputDirectory)) {
         s_dialogAnswer.reset(); // 前のスクリプトが使わなかった答えを持ち越さない
+        // ArcheType はユーザーの application/resource ではなく、スクリプトごとの出力先に読み書きする
+        std::error_code error;
+        std::filesystem::remove_all(outputDirectory_ / "archetypes", error);
+        ArchetypeAsset::SetDirectory((outputDirectory_ / "archetypes").string());
     }
 
     void Setup() {
@@ -355,6 +368,52 @@ public:
                         Fail(std::format("Rotation の欄が違います。実際 {} {} {}", actual[X], actual[Y], actual[Z]));
                     }
                 }
+            }
+        } else if (_command == "archetype_dir") {
+            // 保存済みのファイルを読むだけの時に、EditorTests の下の固定のフォルダを指す
+            ArchetypeAsset::SetDirectory(kEngineResourceDirectory + "/EditorTests/" + _args.Next());
+        } else if (_command == "archetype_file") {
+            const std::string name = _args.Next();
+            std::string content;
+            std::getline(_args.stream >> std::ws, content);
+            std::filesystem::create_directories(outputDirectory_ / "archetypes");
+            std::ofstream(outputDirectory_ / "archetypes" / (name + ".archetype")) << content;
+        } else if (_command == "expect_archetype") {
+            const std::string name        = _args.Next();
+            const nlohmann::json expected = _args.Json();
+            std::ifstream file(outputDirectory_ / "archetypes" / (name + ".archetype"));
+            if (!file) {
+                Fail("ArcheType のファイルがありません");
+            }
+            if (const nlohmann::json actual = nlohmann::json::parse(file); !Matches(expected, actual)) {
+                Fail(std::format("ArcheType が違います。実際 {}", actual.dump()));
+            }
+        } else if (_command == "expect_no_archetype") {
+            if (std::filesystem::exists(outputDirectory_ / "archetypes" / (_args.Next() + ".archetype"))) {
+                Fail("ArcheType のファイルがあります");
+            }
+        } else if (_command == "expect_types") {
+            const EntityHandle entity = Find(_args.Next());
+            ComponentMask expected;
+            for (std::string type; _args.TryNext(type);) {
+                expected.set(TypeId(type));
+            }
+            if (const ComponentMask actual = Current().GetComponentMask(entity); actual != expected) {
+                std::string names;
+                for (ComponentTypeId typeId = 0; typeId < kMaxComponentTypes; ++typeId) {
+                    if (actual.test(typeId)) {
+                        names += ComponentRegistry::GetInstance()->GetTypeName(typeId) + " ";
+                    }
+                }
+                Fail("型の構成が違います。実際 " + names);
+            }
+        } else if (_command == "remember") {
+            const std::string name = _args.Next();
+            remembered_[name]      = Find(name);
+        } else if (_command == "expect_remembered") {
+            const std::string name = _args.Next();
+            if (Find(name) != remembered_.at(name)) {
+                Fail("Handle が変わっています");
             }
         } else if (_command == "dialog") {
             const std::string directory = _args.Next();
@@ -925,6 +984,7 @@ private:
 
     Engine& engine_ = *Engine::GetInstance();
     std::filesystem::path outputDirectory_;
+    std::map<std::string, EntityHandle> remembered_; // remember で控えた Handle
     std::map<std::string, CapturedImage> images_;
     int frames_ = 0;
 };

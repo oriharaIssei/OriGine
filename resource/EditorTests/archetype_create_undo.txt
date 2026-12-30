@@ -1,0 +1,76 @@
+# ArcheType を画面で作って保存し、一覧から Entity を作れること。作った Entity は型の構成だけが一致して値は既定値。
+# undo / redo で同じ Handle になり、後から足したコンポーネントも戻る。後で ArcheType を変えても redo は同じ構成。
+# ウィンドウや選択の操作は履歴に積まない。
+create Before
+click "HierarchyArea/ArcheType Editor"
+input ArchetypeEditorArea/Name Box
+click ArchetypeEditorArea/Transform
+click ArchetypeEditorArea/Material
+click ArchetypeEditorArea/BoxRenderer
+expect_no_item ArchetypeEditorArea/Parent
+expect_no_item ArchetypeEditorArea/Translate
+# 選び直し(外して入れる)
+click ArchetypeEditorArea/Material
+click ArchetypeEditorArea/Material
+click ArchetypeEditorArea/Save
+expect_archetype Box {"name": "Box"}
+# 画面の操作は積まれていないので、undo 1回で最初の create が取り消される
+undo
+expect_missing Before
+redo
+click ArchetypeEditorArea/#CLOSE
+
+click "HierarchyArea/+ EntityFromArcheType"
+click Box
+frames 3
+expect_types Box Scale Rotate Translate Matrix Material BoxRenderer
+expect Box Translate {"value": [0, 0, 0]}
+expect Box Scale {"value": [1, 1, 1]}
+expect Box Rotate {"value": [0, 0, 0, 1]}
+expect Box BoxRenderer {"size": [0, 0, 0], "materialIndex": -1}
+remember Box
+add Box Rigidbody
+set Box Translate {"value": [1, 0, 0]}
+
+# ArcheType を読み込み直して型を変える
+click "HierarchyArea/ArcheType Editor"
+input ArchetypeEditorArea/Name Other
+click ArchetypeEditorArea/Box##SavedArcheType
+click ArchetypeEditorArea/BoxRenderer
+click ArchetypeEditorArea/Save
+expect_archetype Box {"components": ["Scale", "Rotate", "Translate", "Matrix", "Material"]}
+click ArchetypeEditorArea/#CLOSE
+# 作成済みの Entity は変わらない
+expect_types Box Scale Rotate Translate Matrix Material BoxRenderer Rigidbody
+
+undo
+expect_types Box Scale Rotate Translate Matrix Material BoxRenderer
+undo
+frames 3
+expect_missing Box
+redo
+frames 3
+expect_remembered Box
+expect_types Box Scale Rotate Translate Matrix Material BoxRenderer
+redo
+expect_types Box Scale Rotate Translate Matrix Material BoxRenderer Rigidbody
+# undo と redo を同じフレームで往復しても同じ Handle
+undo 2
+redo 2
+expect_remembered Box
+
+# 新しく作る分は、変えた後の構成になる(名前で引けるように、先の Entity は改名する)
+select Box
+input EntityInspectorArea/EntityName First
+click "HierarchyArea/+ EntityFromArcheType"
+click Box
+frames 3
+expect_types Box Scale Rotate Translate Matrix Material
+remember Box
+undo
+frames 3
+expect_missing Box
+redo
+frames 3
+expect_remembered Box
+expect_types Box Scale Rotate Translate Matrix Material
