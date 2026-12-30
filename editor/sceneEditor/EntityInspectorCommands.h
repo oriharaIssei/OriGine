@@ -136,6 +136,16 @@ private:
 };
 
 /// <summary>
+/// 座標の親子1組と、そのときの子の親基準の値。親を失うと値がワールド値に書き換わるので、一緒に控える
+/// </summary>
+struct TransformLink {
+    OriGine::EntityHandle child, parent;
+    OriGine::Vec3f scale;
+    OriGine::Quaternion rotate;
+    OriGine::Vec3f translate;
+};
+
+/// <summary>
 /// Entityを削除するコマンド
 /// </summary>
 class DeleteEntityCommand
@@ -151,12 +161,6 @@ private:
     OriGine::EntityHandle entityHandle_;
 
     // 以下は Execute のたびに控え直す。どれも entityData_ 1体の JSON だけからは戻らない
-    struct TransformLink {
-        OriGine::EntityHandle child, parent;
-        OriGine::Vec3f scale;
-        OriGine::Quaternion rotate;
-        OriGine::Vec3f translate;
-    };
     nlohmann::json entityData_; // 本体と、親の "Children" に入らない(保存しない)寿命の子孫
     ::std::vector<::std::pair<OriGine::EntityHandle, OriGine::EntityHandle>> lifeLinks_; // {子, 寿命の親}
     ::std::vector<OriGine::EntityHandle> unsaved_; // 保存しない設定は JSON に無い
@@ -184,6 +188,8 @@ private:
     // 選択は履歴に無いので、undo の時点の編集中の Entity が同じとは限らない。作ったときの対象を控える
     OriGine::EntityHandle entityHandle_;
     nlohmann::json componentData_;
+    // 姿勢の型を外すと自分と子が座標の親なしになる。Execute のたびに控え直す
+    ::std::vector<TransformLink> transformLinks_;
 };
 
 // ==========================================
