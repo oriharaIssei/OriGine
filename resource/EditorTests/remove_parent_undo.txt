@@ -1,0 +1,23 @@
+# Parent の削除の undo と、姿勢の型の追加 → 親付けの undo → redo で親子が戻ること。
+create P
+add P Translate
+create C
+add C Translate
+set C Translate {"value": [2, 0, 0]}
+parent C P
+click HierarchyArea/C
+open EntityInspectorArea/Parent
+click "EntityInspectorArea/X##Parent"
+frames 3
+expect_parent C none
+undo
+frames 3
+expect_parent C P
+expect C Translate {"value": [2, 0, 0]}
+
+# add の undo で姿勢ごと外しても、redo で親子まで戻る
+undo 2
+expect_missing C Translate
+redo 2
+# set の値は履歴に無いので戻らない。見るのは親子だけ
+expect_parent C P

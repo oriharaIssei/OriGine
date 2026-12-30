@@ -23,6 +23,30 @@
 
 using namespace OriGine;
 
+namespace {
+
+/// <summary>_child の座標の親が _parent である関係と、今の親基準の値を控える</summary>
+void CaptureTransformLink(::std::vector<TransformLink>& _links,Scene* _scene,const EntityHandle& _child,const EntityHandle& _parent){
+	_links.push_back({_child,_parent,_scene->GetComponent<Scale>(_child)->value,
+		_scene->GetComponent<Rotate>(_child)->value,_scene->GetComponent<Translate>(_child)->value});
+}
+
+/// <summary>控えた順に張り直す。相手が居なくなった組は飛ばす</summary>
+void RestoreTransformLinks(Scene* _scene,const ::std::vector<TransformLink>& _links){
+	const EntityRepository* entities = _scene->GetEntityRepository();
+	for(const TransformLink& link : _links){
+		if(!entities->IsAlive(link.child) || !entities->IsAlive(link.parent)
+			|| !_scene->GetTransformHierarchyRef()->SetParent(entities->GetRef(link.child),entities->GetRef(link.parent))){
+			continue;
+		}
+		_scene->GetComponent<Scale>(link.child)->value     = link.scale;
+		_scene->GetComponent<Rotate>(link.child)->value    = link.rotate;
+		_scene->GetComponent<Translate>(link.child)->value = link.translate;
+	}
+}
+
+} // namespace
+
 // ==========================================
 // ChangeParentCommand
 // ==========================================
@@ -269,8 +293,7 @@ void DeleteEntityCommand::Execute(){
 		for(const EntityRef childRef : hierarchy->GetChildren(entities->GetRef(handle))){
 			const EntityHandle child = entities->GetEntities()[childRef.index_].GetHandle();
 			if(::std::find(removed.begin(),removed.end(),child) == removed.end()){
-				transformLinks_.push_back({child,handle,currentScene->GetComponent<Scale>(child)->value,
-					currentScene->GetComponent<Rotate>(child)->value,currentScene->GetComponent<Translate>(child)->value});
+				CaptureTransformLink(transformLinks_,currentScene,child,handle);
 			}
 		}
 	}
@@ -302,15 +325,7 @@ void DeleteEntityCommand::Undo(){
 			entities->GetEntity(handle)->SetShouldSave(false);
 		}
 	}
-	for(const TransformLink& link : transformLinks_){
-		if(!entities->IsAlive(link.child) || !entities->IsAlive(link.parent)
-			|| !currentScene->GetTransformHierarchyRef()->SetParent(entities->GetRef(link.child),entities->GetRef(link.parent))){
-			continue;
-		}
-		currentScene->GetComponent<Scale>(link.child)->value     = link.scale;
-		currentScene->GetComponent<Rotate>(link.child)->value    = link.rotate;
-		currentScene->GetComponent<Translate>(link.child)->value = link.translate;
-	}
+	RestoreTransformLinks(currentScene,transformLinks_);
 
 	// 編集対象エンティティを復元したエンティティに変更
 	ChangeEditEntityCommand changeEditEntity = ChangeEditEntityCommand(parentArea_,entityHandle_,parentArea_->GetEditEntityHandle());
@@ -352,6 +367,22 @@ void RemoveComponentFromEditListCommand::Execute(){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
+
+	// 姿勢の型を外すと、自分と子の親子が切れる(Scene::RemoveComponentById)。Parent の削除は componentData_ で戻る
+	transformLinks_.clear();
+	const ComponentTypeId typeId        = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
+	const EntityRepository* entities    = scene->GetEntityRepository();
+	const TransformHierarchy* hierarchy = scene->GetTransformHierarchy();
+	if(typeId != kInvalidComponentTypeId && PoseComponentMask().test(typeId) && entities->IsAlive(entityHandle_)){
+		const EntityRef self = entities->GetRef(entityHandle_);
+		const auto handleOf  = [&](EntityRef _ref){ return entities->GetEntities()[_ref.index_].GetHandle(); };
+		if(const EntityRef parent = hierarchy->GetParent(self); parent.IsValid()){
+			CaptureTransformLink(transformLinks_,scene,entityHandle_,handleOf(parent));
+		}
+		for(const EntityRef child : hierarchy->GetChildren(self)){
+			CaptureTransformLink(transformLinks_,scene,handleOf(child),entityHandle_);
+		}
+	}
 	scene->RemoveComponent(componentTypeName_,entityHandle_);
 }
 
@@ -367,7 +398,9 @@ void RemoveComponentFromEditListCommand::Undo(){
 	}
 	if(!SceneSerializer::RestoreComponent(scene,entityHandle_,componentTypeName_,componentData_)){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be restored.",componentTypeName_);
+		return;
 	}
+	RestoreTransformLinks(scene,transformLinks_);
 }
 
 // ==========================================
