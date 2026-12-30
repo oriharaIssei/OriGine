@@ -33,6 +33,94 @@
 
 using namespace OriGine;
 
+namespace {
+
+/// <summary>コンポーネント全体を JSON で入れ替えるコマンド。型を知らずに undo/redo するためのもの</summary>
+class SetComponentJsonCommand
+    : public IEditCommand {
+public:
+    SetComponentJsonCommand(Scene* _scene, const EntityHandle& _entity, ComponentTypeId _typeId, nlohmann::json _before, nlohmann::json _after)
+        : scene_(_scene), entity_(_entity), typeId_(_typeId), before_(::std::move(_before)), after_(::std::move(_after)) {}
+
+    void Execute() override { Apply(after_); }
+    void Undo() override { Apply(before_); }
+
+private:
+    void Apply(const nlohmann::json& _value) {
+        if (void* component = scene_->GetComponentRaw(entity_, typeId_)) {
+            ComponentInfoRegistry::GetComponentInfo(typeId_).fromJson_(_value, component);
+        }
+    }
+
+    Scene* scene_;
+    EntityHandle entity_;
+    ComponentTypeId typeId_;
+    nlohmann::json before_;
+    nlohmann::json after_;
+};
+
+/// <summary>
+/// アプリ側で定義したコンポーネントの値を、保存に使う JSON の項目として編集する。
+/// ImGui は OriGine.dll の中にあり、EXE 側の型に編集画面を書かせられないため
+/// </summary>
+void DrawAppComponentFields(Scene* _scene, const EntityHandle& _entity, const ComponentInfo& _info, const ::std::string& _idSuffix) {
+    void* component = _scene->GetComponentRaw(_entity, _info.typeId_);
+    if (!component) {
+        return;
+    }
+    nlohmann::json value;
+    _info.toJson_(component, value);
+    if (!value.is_object()) {
+        ::ImGui::TextDisabled("  (保存する値がありません)");
+        return;
+    }
+
+    // ドラッグや入力を始める前の値。確定したときに、ここまで戻せるコマンドを積む
+    static nlohmann::json valueBeforeEdit;
+    for (const auto& [key, field] : value.items()) {
+        const nlohmann::json before = value;
+        const ::std::string label   = key + "##" + _idSuffix + "_" + key;
+        bool changed                = false;
+        if (field.is_boolean()) {
+            bool v = field.get<bool>();
+            if ((changed = ::ImGui::Checkbox(label.c_str(), &v))) {
+                field = v;
+            }
+        } else if (field.is_number_integer()) {
+            int v = field.get<int>();
+            if ((changed = ::ImGui::DragInt(label.c_str(), &v))) {
+                field = v;
+            }
+        } else if (field.is_number_float()) {
+            float v = field.get<float>();
+            if ((changed = ::ImGui::DragFloat(label.c_str(), &v, 0.01f))) {
+                field = v;
+            }
+        } else if (field.is_string()) {
+            ::std::string v = field.get<::std::string>();
+            if ((changed = ::ImGui::InputText(label.c_str(), &v))) {
+                field = v;
+            }
+        } else {
+            // 配列や入れ子は表示だけ
+            ::ImGui::TextDisabled("%s : %s", key.c_str(), field.dump().c_str());
+            continue;
+        }
+        if (::ImGui::IsItemActivated()) {
+            valueBeforeEdit = before;
+        }
+        if (changed) {
+            _info.fromJson_(value, component);
+        }
+        if (::ImGui::IsItemDeactivatedAfterEdit()) {
+            OriGine::EditorController::GetInstance()->PushCommand(
+                ::std::make_unique<SetComponentJsonCommand>(_scene, _entity, _info.typeId_, valueBeforeEdit, value));
+        }
+    }
+}
+
+} // namespace
+
 #pragma region "EntityInspector"
 
 EntityInspectorArea::EntityInspectorArea(SceneEditorWindow* _window)
@@ -238,6 +326,10 @@ void EntityComponentRegion::DrawGui() {
                     if (BoxRenderer* box = currentScene->GetComponent<BoxRenderer>(editEntityHandle)) {
                         box->Edit(currentScene, editEntityHandle, editEntity->GetUniqueID() + "_" + instanceLabel);
                     }
+                } else if (const ComponentInfo& info = ComponentInfoRegistry::GetComponentInfo(typeId); !desc && info.isAppType_ && info.toJson_ && info.fromJson_) {
+                    ::ImGui::Indent();
+                    DrawAppComponentFields(currentScene, editEntityHandle, info, editEntity->GetUniqueID() + "_" + instanceLabel);
+                    ::ImGui::Unindent();
                 } else if (!desc) {
                     // 10型(tools/ReflectionCodeGen/targets.txt)以外は未登録。黙って何も出さないのが
                     // 一番悪いので、削除以外は編集できないことを明示する。

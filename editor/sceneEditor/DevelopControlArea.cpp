@@ -26,7 +26,12 @@ namespace {
 void RunGame(const std::string& _sceneName) {
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
-    const std::filesystem::path exe = std::filesystem::path(self).replace_filename(L"ECS_TestGame.exe");
+    // アプリの exe は <名前>Editor.exe と <名前>Game.exe の組なので、自分の名前から決める(名前を決め打ちしない)
+    std::wstring name = std::filesystem::path(self).stem().wstring();
+    if (name.ends_with(L"Editor")) {
+        name.resize(name.size() - 6);
+    }
+    const std::filesystem::path exe = std::filesystem::path(self).replace_filename(name + L"Game.exe");
     // パスとシーン名に空白があっても1つの引数になるように引用符で囲む
     std::wstring command = L"\"" + exe.wstring() + L"\" -s \"" + ConvertString(_sceneName) + L"\"";
 

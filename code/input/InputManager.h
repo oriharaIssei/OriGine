@@ -8,13 +8,16 @@
 #include "KeyboardInput.h"
 #include "MouseInput.h"
 
+/// DLL境界
+#include "OriGineApi.h"
+
 namespace OriGine {
 
 /// <summary>
 /// 入力全般を管理するシングルトンクラス.
 /// DirectInput と XInput を併用して キーボード・マウス・ゲームパッドの状態を集中管理する.
 /// </summary>
-class InputManager {
+class ORIGINE_API InputManager {
 public:
     /// <summary>
     /// シングルトンインスタンスを取得する.

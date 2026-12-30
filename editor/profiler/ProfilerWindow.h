@@ -5,8 +5,17 @@
 /// interface
 #include "editor/IEditor.h"
 
+/// profiler
+#include "profiler/ProfileTree.h"
+
 /// stl
 #include <cstdint>
+
+/// <summary>
+/// プロファイラの表で _a の行を _b より先に並べるか(_sortMode は 0:合計 1:自己 2:呼び出し回数 3:名前)。
+/// std::sort に渡すので、同じ値どうしは必ず false にすること
+/// </summary>
+bool IsProfileNodeBefore(const OriGine::Profiling::ProfileTreeNode& _a, const OriGine::Profiling::ProfileTreeNode& _b, int32_t _sortMode, bool _descending);
 
 /// <summary>
 /// プロファイラウィンドウ.

@@ -70,24 +70,7 @@ void DrawTreeNode(const OriGine::Profiling::ProfileThreadTree& _tree, size_t _no
     // 子を指定ソート順に並び替える(表示専用のコピーなので描画コストのみ。計測対象には影響しない)
     std::vector<size_t> sortedChildren = node.children_;
     std::sort(sortedChildren.begin(), sortedChildren.end(), [&](size_t _a, size_t _b) {
-        const auto& a = _tree.nodes_[_a];
-        const auto& b = _tree.nodes_[_b];
-        bool less     = false;
-        switch (_sortMode) {
-        case 1:
-            less = a.selfMs_ < b.selfMs_;
-            break;
-        case 2:
-            less = a.callCount_ < b.callCount_;
-            break;
-        case 3:
-            less = a.name_ > b.name_; // 文字列は昇順を基準に反転させて扱う
-            break;
-        default:
-            less = a.totalMs_ < b.totalMs_;
-            break;
-        }
-        return _descending ? !less : less;
+        return IsProfileNodeBefore(_tree.nodes_[_a], _tree.nodes_[_b], _sortMode, _descending);
     });
 
     ImGui::TableNextRow();
@@ -117,6 +100,22 @@ void DrawTreeNode(const OriGine::Profiling::ProfileThreadTree& _tree, size_t _no
 }
 
 } // namespace
+
+bool IsProfileNodeBefore(const OriGine::Profiling::ProfileTreeNode& _a, const OriGine::Profiling::ProfileTreeNode& _b, int32_t _sortMode, bool _descending) {
+    // 降順は「!昇順」ではなく左右の入れ替えで作る。否定にすると、同じ値どうしが両方とも「先」になる
+    const auto& x = _descending ? _b : _a;
+    const auto& y = _descending ? _a : _b;
+    switch (_sortMode) {
+    case 1:
+        return x.selfMs_ < y.selfMs_;
+    case 2:
+        return x.callCount_ < y.callCount_;
+    case 3:
+        return x.name_ > y.name_; // 名前は他の列と向きを逆にする(降順の指定で A から並ぶ)
+    default:
+        return x.totalMs_ < y.totalMs_;
+    }
+}
 
 #pragma region "ProfilerWindow"
 
