@@ -115,9 +115,28 @@ public:
     void DrawGui() override;
     void Finalize() override;
 
+    /// <summary>Rotation の欄に表示している角度(度)。スクリプトの確認用(部品のフックは値を返さない)</summary>
+    const OriGine::Vec3f& GetEulerDegrees() const { return eulerDegrees_; }
+
 private:
+    /// <summary>姿勢の4型をまとめた「Transform」の見出しを描く。表示だけで、データは4型のまま</summary>
+    void DrawTransform(OriGine::Scene* _scene, const OriGine::EntityHandle& _handle, const ::std::string& _idSuffix);
+
     EntityInspectorArea* parentArea_ = nullptr; // 親エリアへのポインタ
+
+    // 入力中の角度(度)の控え。毎フレーム Quaternion から求め直すと、90度付近や180度超えで
+    // 打った値が別の組み合わせに化けるので、回転が変わっていない間はこちらを表示する
+    OriGine::EntityHandle eulerOwner_;
+    OriGine::Vec3f eulerDegrees_{};
 };
+
+/// <summary>
+/// 追加できる型を選択行で並べる(+ Add Component と ArcheType の画面で共通)。
+/// 姿勢の4型は「Transform」1行にまとめ、型名は Translate で受け渡す(1つあれば4型に揃う)。
+/// Parent は SetParent でしか付けられないので出さない
+/// </summary>
+/// <returns>クリックされた行の型名。無ければ空</returns>
+::std::string DrawComponentTypeRows(const ::std::string& _search, const ::std::vector<::std::string>& _selected);
 
 /// <summary>
 /// Entityに追加する Componentを 選択するエリア

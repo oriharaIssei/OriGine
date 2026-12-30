@@ -6,6 +6,7 @@
 /// engine
 #define RESOURCE_DIRECTORY
 #include "editor/EditorConfig.h"
+#include "math/MathEnv.h"
 #include "EngineConfig.h"
 #include "EngineInclude.h"
 
@@ -189,8 +190,17 @@ void EntityComponentRegion::DrawGui() {
     ComponentRegistry* registry = ComponentRegistry::GetInstance();
     const ComponentMask mask    = currentScene->GetComponentMask(editEntityHandle);
 
+    // 4型が揃っていれば先頭に「Transform」1つで出す。欠けている時は持っている型をそのまま出す
+    if (eulerOwner_ != editEntityHandle) {
+        eulerOwner_ = EntityHandle();
+    }
+    const bool hasTransform = (mask & PoseComponentMask()) == PoseComponentMask();
+    if (hasTransform) {
+        DrawTransform(currentScene, editEntityHandle, editEntity->GetUniqueID());
+    }
+
     for (uint32_t typeId = 0; typeId < kMaxComponentTypes; ++typeId) {
-        if (!mask.test(typeId)) {
+        if (!mask.test(typeId) || (hasTransform && PoseComponentMask().test(typeId))) {
             continue;
         }
 
@@ -217,7 +227,7 @@ void EntityComponentRegion::DrawGui() {
             const ::std::string& instanceLabel = typeName;
 
             if (::ImGui::Button(::std::string("X##" + instanceLabel + editEntity->GetUniqueID()).c_str())) {
-                auto removeCommand = ::std::make_unique<RemoveComponentFromEditListCommand>(parentArea_, typeName);
+                auto removeCommand = ::std::make_unique<RemoveComponentFromEditListCommand>(parentArea_, ::std::vector<::std::string>{typeName});
                 OriGine::EditorController::GetInstance()->PushCommand(::std::move(removeCommand));
             } else {
                 ::ImGui::SameLine();
@@ -246,6 +256,85 @@ void EntityComponentRegion::DrawGui() {
     ::ImGui::Unindent();
 }
 void EntityComponentRegion::Finalize() {}
+
+void EntityComponentRegion::DrawTransform(Scene* _scene, const EntityHandle& _handle, const ::std::string& _idSuffix) {
+    if (!::ImGui::CollapsingHeader("Transform##Pose")) {
+        return;
+    }
+    ::ImGui::Indent();
+
+    if (::ImGui::Button(("X##Transform" + _idSuffix).c_str())) {
+        ::std::vector<::std::string> typeNames;
+        for (ComponentTypeId typeId = 0; typeId < kMaxComponentTypes; ++typeId) {
+            if (PoseComponentMask().test(typeId)) {
+                typeNames.push_back(ComponentRegistry::GetInstance()->GetTypeName(typeId));
+            }
+        }
+        OriGine::EditorController::GetInstance()->PushCommand(::std::make_unique<RemoveComponentFromEditListCommand>(parentArea_, typeNames));
+    } else {
+        // ワールド行列は TransformSystem が毎フレーム作り直すので、編集の後処理は要らない
+        DragGuiVectorCommand<3, float>("Position##Transform" + _idSuffix, _scene->GetComponent<Translate>(_handle)->value, 0.01f);
+
+        Quaternion& rotate       = _scene->GetComponent<Rotate>(_handle)->value;
+        const Quaternion cached  = Quaternion::FromEulerAngles(eulerDegrees_ * kDeg2Rad);
+        const Quaternion current = Quaternion::Normalize(rotate);
+        // q と -q は同じ回転。正規化の誤差は許し、undo や他からの変更なら角度を求め直す
+        float plus = 0.f, minus = 0.f;
+        for (int i = 0; i < 4; ++i) {
+            plus  = (::std::max)(plus, ::std::fabs(cached[i] - current[i]));
+            minus = (::std::max)(minus, ::std::fabs(cached[i] + current[i]));
+        }
+        if (eulerOwner_ != _handle || (::std::min)(plus, minus) > 1.0e-5f) {
+            eulerOwner_   = _handle;
+            eulerDegrees_ = current.ToEulerAngles() * kRad2Deg;
+        }
+        const ::std::string rotationLabel = "Rotation##Transform" + _idSuffix;
+        static GuiValuePool<Quaternion> rotationPool;
+        CommandOnEditEnd(rotationPool, rotationLabel, rotate, ::std::function<void(Quaternion*)>(), [&] {
+            if (!DragVectorGui(rotationLabel, eulerDegrees_, 0.5f)) {
+                return false;
+            }
+            rotate = Quaternion::FromEulerAngles(eulerDegrees_ * kDeg2Rad);
+            return true;
+        });
+
+        DragGuiVectorCommand<3, float>("Scale##Transform" + _idSuffix, _scene->GetComponent<Scale>(_handle)->value, 0.01f);
+
+        if (::ImGui::TreeNode("Matrix##Transform")) {
+            // 計算結果なので読むだけ
+            const Matrix4x4& world = _scene->GetComponent<Matrix>(_handle)->value;
+            for (int row = 0; row < 4; ++row) {
+                ::ImGui::Text("%8.3f %8.3f %8.3f %8.3f", world[row][0], world[row][1], world[row][2], world[row][3]);
+            }
+            ::ImGui::TreePop();
+        }
+    }
+    ::ImGui::Unindent();
+}
+
+::std::string DrawComponentTypeRows(const ::std::string& _search, const ::std::vector<::std::string>& _selected) {
+    const auto matches    = [&](::std::string_view _name) { return _name.find(_search) != ::std::string_view::npos; };
+    ComponentRegistry* registry = ComponentRegistry::GetInstance();
+    const ::std::string& transformName = registry->GetTypeName(GetComponentTypeId<Translate>());
+
+    ::std::string clicked;
+    const auto row = [&](const char* _label, const ::std::string& _typeName) {
+        const bool isSelected = ::std::find(_selected.begin(), _selected.end(), _typeName) != _selected.end();
+        if (::ImGui::Selectable(_label, isSelected)) {
+            clicked = _typeName;
+        }
+    };
+    if (matches("Transform") || matches("Scale") || matches("Rotate") || matches("Translate") || matches("Matrix")) {
+        row("Transform", transformName);
+    }
+    for (const ::std::string& name : registry->GetComponentTypeNames()) {
+        const ComponentTypeId typeId = registry->FindTypeId(name);
+        if (!PoseComponentMask().test(typeId) && typeId != GetComponentTypeId<Parent>() && matches(name)) {
+            row(name.c_str(), name);
+        }
+    }
+    return clicked;
+}
 
 SelectAddComponentArea::SelectAddComponentArea(SceneEditorWindow* _parentWindow)
     : Editor::Area(nameof(this)), parentWindow_(_parentWindow) {
@@ -332,40 +421,28 @@ void SelectAddComponentArea::ComponentListRegion::DrawGui() {
         ImVec2(0, childHeight),
         ImGuiChildFlags_Border);
 
-    auto& componentTypeNames = ComponentRegistry::GetInstance()->GetComponentTypeNames();
-
     // ImGuiのスタイルで選択色を設定（必要に応じてアプリ全体で設定してもOK）
     const auto& c         = EditorConfig::Color::kWinSelectColor;
     ImVec4 winSelectColor = ImVec4(c[R], c[G], c[B], c[A]); // Windows風の青
     ::ImGui::PushStyleColor(ImGuiCol_Header, winSelectColor);
     ::ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(c[R], c[G], c[B], EditorConfig::Color::kWinSelectHeaderAlpha));
     ::ImGui::PushStyleColor(ImGuiCol_HeaderActive, winSelectColor);
-    for (auto& name : componentTypeNames) {
-
-        if (searchBuff_.size() > 0) {
-            if (name.find(searchBuff_) == ::std::string::npos) {
-                continue; // 検索文字列に一致しない場合はスキップ
-            }
-        }
-
+    if (const ::std::string name = DrawComponentTypeRows(searchBuff_, parentArea_->componentTypeNames_); !name.empty()) {
         // 選択状態か判定
         bool isSelected = ::std::find(parentArea_->componentTypeNames_.begin(), parentArea_->componentTypeNames_.end(), name) != parentArea_->componentTypeNames_.end();
 
-        // Selectableで表示
-        if (::ImGui::Selectable(name.c_str(), isSelected)) {
-            if (!isSelected) {
-                if (!::ImGui::GetIO().KeyShift) {
-                    auto clearCommand = ::std::make_unique<ClearComponentTypeNamesCommand>(parentArea_);
-                    OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearCommand));
-                }
-                // まだ選択されていなければ追加
-                auto command = ::std::make_unique<AddComponentTypeNamesCommand>(parentArea_, name);
-                OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
-            } else {
-                // すでに選択されていれば解除
-                auto command = ::std::make_unique<RemoveComponentTypeNamesCommand>(parentArea_, name);
-                OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
+        if (!isSelected) {
+            if (!::ImGui::GetIO().KeyShift) {
+                auto clearCommand = ::std::make_unique<ClearComponentTypeNamesCommand>(parentArea_);
+                OriGine::EditorController::GetInstance()->PushCommand(::std::move(clearCommand));
             }
+            // まだ選択されていなければ追加
+            auto command = ::std::make_unique<AddComponentTypeNamesCommand>(parentArea_, name);
+            OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
+        } else {
+            // すでに選択されていれば解除
+            auto command = ::std::make_unique<RemoveComponentTypeNamesCommand>(parentArea_, name);
+            OriGine::EditorController::GetInstance()->PushCommand(::std::move(command));
         }
     }
 

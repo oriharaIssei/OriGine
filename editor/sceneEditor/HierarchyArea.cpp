@@ -10,8 +10,10 @@
 #include "scene/SceneSerializer.h"
 #include "scene/SceneJsonRegistry.h"
 #include <scene/Scene.h>
+#include "scene/ArchetypeAsset.h"
 
 /// util
+#include "ArchetypeArea.h"
 #include "EntityInspector.h"
 #include "EntityInspectorCommands.h"
 #include "myFileSystem/MyFileSystem.h"
@@ -59,6 +61,27 @@ void EntityHierarchyRegion::DrawGui() {
         // ファイルからエンティティを読み込む
         auto command = std::make_unique<LoadEntityCommand>(parentArea_, kApplicationResourceDirectory + "/entities" + directory, filename);
         OriGine::EditorController::GetInstance()->PushCommand(std::move(command));
+    }
+    if (ImGui::Button("+ EntityFromArcheType")) {
+        // 毎フレーム読まないように、一覧は開いた時に作る
+        archetypeNames_ = ArchetypeAsset::ListNames();
+        ImGui::OpenPopup("ArcheTypeList");
+    }
+    if (ImGui::BeginPopup("ArcheTypeList")) {
+        if (archetypeNames_.empty()) {
+            ImGui::TextDisabled("ArcheType がありません");
+        }
+        for (const std::string& name : archetypeNames_) {
+            if (ImGui::Selectable(name.c_str())) {
+                OriGine::EditorController::GetInstance()->PushCommand(std::make_unique<CreateEntityFromArchetypeCommand>(parentArea_, name));
+            }
+        }
+        ImGui::EndPopup();
+    }
+    if (ImGui::Button("+ ArcheType Editor")) {
+        if (auto area = std::dynamic_pointer_cast<ArchetypeEditorArea>(parentArea_->GetParentWindow()->GetArea("ArchetypeEditorArea"))) {
+            area->Open();
+        }
     }
 
     const auto& keyboardInput = InputManager::GetInstance()->GetKeyboard();
@@ -311,6 +334,30 @@ void EntityHierarchyRegion::CreateEntityCommand::Undo() {
     currentScene->AddDeleteEntity(entityHandle_);
 
     LOG_DEBUG("Removed entity with UUHandle : {}.", uuids::to_string(entityHandle_.uuid));
+}
+
+EntityHierarchyRegion::CreateEntityFromArchetypeCommand::CreateEntityFromArchetypeCommand(HierarchyArea* _parentArea, const std::string& _archetypeName)
+    : parentArea_(_parentArea), archetypeName_(_archetypeName), mask_(ArchetypeAsset::Load(_archetypeName)) {}
+void EntityHierarchyRegion::CreateEntityFromArchetypeCommand::Execute() {
+    Scene* currentScene = parentArea_->GetParentWindow()->GetCurrentScene();
+    if (!currentScene || mask_.none()) {
+        return;
+    }
+    // redo は最初と同じ Handle で作り直す(CreateEntityCommand と同じ)
+    if (entityHandle_.IsValid()) {
+        currentScene->ExecuteDeleteEntities();
+        entityHandle_ = currentScene->GetEntityRepositoryRef()->CreateEntity(entityHandle_, archetypeName_, false);
+    } else {
+        entityHandle_ = currentScene->GetEntityRepositoryRef()->CreateEntity(archetypeName_);
+    }
+    if (!currentScene->AddComponentsByMask(mask_, entityHandle_)) {
+        LOG_ERROR("ArcheType '{}' の型を付けられません", archetypeName_);
+    }
+}
+void EntityHierarchyRegion::CreateEntityFromArchetypeCommand::Undo() {
+    if (Scene* currentScene = parentArea_->GetParentWindow()->GetCurrentScene()) {
+        currentScene->AddDeleteEntity(entityHandle_);
+    }
 }
 
 EntityHierarchyRegion::LoadEntityCommand::LoadEntityCommand(HierarchyArea* _parentArea, const std::string& _directory, const std::string& _entityName) {

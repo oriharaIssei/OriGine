@@ -204,6 +204,13 @@ ChangeEntityNameCommand::ChangeEntityNameCommand(EntityInspectorArea* _inspector
 	oldName_           = currentScene->GetEntity(entityHandle_)->GetDataType();
 }
 
+void ChangeEntityNameCommand::RefreshNameField(const ::std::string& _name){
+	// 名前欄は編集中の Entity を切り替えた時にしか読み直さないので、undo / redo はここで書き換える
+	if(inspectorArea_->GetEditEntityHandle() == entityHandle_){
+		inspectorArea_->SetEditEntityName(_name);
+	}
+}
+
 void ChangeEntityNameCommand::Execute(){
 	auto currentScene = inspectorArea_->GetParentWindow()->GetCurrentScene();
 	Entity* entity    = currentScene->GetEntity(entityHandle_);
@@ -218,6 +225,7 @@ void ChangeEntityNameCommand::Execute(){
 	}
 
 	entity->SetDataType(newName_);
+	RefreshNameField(newName_);
 
 	if(entity->IsUnique()){
 		currentScene->RegisterUniqueEntity(entity);
@@ -238,6 +246,7 @@ void ChangeEntityNameCommand::Undo(){
 	}
 
 	entity->SetDataType(oldName_);
+	RefreshNameField(oldName_);
 
 	if(entity->IsUnique()){
 		currentScene->RegisterUniqueEntity(entity);
@@ -337,8 +346,8 @@ void DeleteEntityCommand::Undo(){
 // RemoveComponentFromEditListCommand
 // ==========================================
 
-RemoveComponentFromEditListCommand::RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea,const ::std::string& _componentTypeName)
-	: parentArea_(_parentArea),componentTypeName_(_componentTypeName){
+RemoveComponentFromEditListCommand::RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea,const ::std::vector<::std::string>& _componentTypeNames)
+	: parentArea_(_parentArea),componentTypeNames_(_componentTypeNames){
 	if(!parentArea_){
 		LOG_ERROR("RemoveComponentFromEditListCommand: parentArea is null.");
 		return;
@@ -350,10 +359,13 @@ RemoveComponentFromEditListCommand::RemoveComponentFromEditListCommand(EntityIns
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
-	// 失敗したらエラーログを出す
-	if(typeId == kInvalidComponentTypeId || !SceneSerializer::SaveComponentToJson(scene,entityHandle_,typeId,componentData_)){
-		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be saved.",componentTypeName_);
+	componentData_.resize(componentTypeNames_.size());
+	for(size_t i = 0; i < componentTypeNames_.size(); ++i){
+		const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeNames_[i]);
+		// 失敗したらエラーログを出す
+		if(typeId == kInvalidComponentTypeId || !SceneSerializer::SaveComponentToJson(scene,entityHandle_,typeId,componentData_[i])){
+			LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be saved.",componentTypeNames_[i]);
+		}
 	}
 }
 
@@ -370,10 +382,13 @@ void RemoveComponentFromEditListCommand::Execute(){
 
 	// 姿勢の型を外すと、自分と子の親子が切れる(Scene::RemoveComponentById)。Parent の削除は componentData_ で戻る
 	transformLinks_.clear();
-	const ComponentTypeId typeId        = ComponentRegistry::GetInstance()->FindTypeId(componentTypeName_);
 	const EntityRepository* entities    = scene->GetEntityRepository();
 	const TransformHierarchy* hierarchy = scene->GetTransformHierarchy();
-	if(typeId != kInvalidComponentTypeId && PoseComponentMask().test(typeId) && entities->IsAlive(entityHandle_)){
+	const bool removesPose              = ::std::any_of(componentTypeNames_.begin(),componentTypeNames_.end(),[](const ::std::string& _name){
+		const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(_name);
+		return typeId != kInvalidComponentTypeId && PoseComponentMask().test(typeId);
+	});
+	if(removesPose && entities->IsAlive(entityHandle_)){
 		const EntityRef self = entities->GetRef(entityHandle_);
 		const auto handleOf  = [&](EntityRef _ref){ return entities->GetEntities()[_ref.index_].GetHandle(); };
 		if(const EntityRef parent = hierarchy->GetParent(self); parent.IsValid()){
@@ -383,7 +398,9 @@ void RemoveComponentFromEditListCommand::Execute(){
 			CaptureTransformLink(transformLinks_,scene,handleOf(child),entityHandle_);
 		}
 	}
-	scene->RemoveComponent(componentTypeName_,entityHandle_);
+	for(const ::std::string& typeName : componentTypeNames_){
+		scene->RemoveComponent(typeName,entityHandle_);
+	}
 }
 
 void RemoveComponentFromEditListCommand::Undo(){
@@ -396,9 +413,15 @@ void RemoveComponentFromEditListCommand::Undo(){
 		LOG_ERROR("RemoveComponentFromEditListCommand: Scene is null.");
 		return;
 	}
-	if(!SceneSerializer::RestoreComponent(scene,entityHandle_,componentTypeName_,componentData_)){
-		LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be restored.",componentTypeName_);
-		return;
+	for(size_t i = 0; i < componentTypeNames_.size(); ++i){
+		// 姿勢の型は1つ付け直すと4つ揃うので、2つ目からは値を読み込むだけになる
+		const ComponentTypeId typeId = ComponentRegistry::GetInstance()->FindTypeId(componentTypeNames_[i]);
+		const bool restored          = typeId != kInvalidComponentTypeId && scene->GetComponentMask(entityHandle_).test(typeId)
+			? SceneSerializer::LoadComponentFromJson(scene,entityHandle_,typeId,componentData_[i])
+			: SceneSerializer::RestoreComponent(scene,entityHandle_,componentTypeNames_[i],componentData_[i]);
+		if(!restored){
+			LOG_ERROR("RemoveComponentFromEditListCommand: Component '{}' can not be restored.",componentTypeNames_[i]);
+		}
 	}
 	RestoreTransformLinks(scene,transformLinks_);
 }

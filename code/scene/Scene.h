@@ -241,6 +241,13 @@ public:
     EntityHandle CreateEntity(const ::std::string& _dataType, bool _isUnique = false);
 
     /// <summary>
+    /// 保存した ArcheType(型の組み合わせ)から Entity を1つ作る。値は全て既定値。
+    /// 呼ぶたびにファイルを読むので、大量生成やフレーム中の生成には向かない
+    /// </summary>
+    /// <returns>使えない ArcheType なら無効な Handle</returns>
+    EntityHandle CreateEntityFromArchetype(const ::std::string& _archetypeName, const ::std::string& _entityName);
+
+    /// <summary>
     /// 既存のエンティティをユニークエンティティとしてシーンに登録する.
     /// </summary>
     bool RegisterUniqueEntity(Entity* _entity);

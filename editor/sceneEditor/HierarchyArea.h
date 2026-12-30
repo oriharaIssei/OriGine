@@ -115,6 +115,31 @@ public:
     };
 
     /// <summary>
+    /// ArcheType の型の組み合わせで Entity を作るコマンド
+    /// </summary>
+    class CreateEntityFromArchetypeCommand
+        : public IEditCommand {
+    public:
+        /// <summary>型の構成はここで控える。後で ArcheType が変わっても redo は同じ構成で作る</summary>
+        CreateEntityFromArchetypeCommand(HierarchyArea* _parentArea, const ::std::string& _archetypeName);
+        ~CreateEntityFromArchetypeCommand() override = default;
+
+        void Execute() override;
+        void Undo() override;
+
+        const OriGine::EntityHandle& GetEntityHandle() const { return entityHandle_; }
+
+    private:
+        /// <summary>読めない ArcheType だったら、undo を1回消費させない</summary>
+        bool IsUndoable() const override { return mask_.any(); }
+
+        HierarchyArea* parentArea_ = nullptr; // 親エリアへのポインタ
+        ::std::string archetypeName_;
+        OriGine::ComponentMask mask_;
+        OriGine::EntityHandle entityHandle_ = OriGine::EntityHandle();
+    };
+
+    /// <summary>
     /// エンティティをファイルから読み込むコマンド
     /// </summary>
     class LoadEntityCommand
@@ -177,6 +202,7 @@ private:
     ::std::list<OriGine::EntityHandle> selectedEntityHandles_; // 選択されているオブジェクトのIDリスト
     ::std::string searchBuff_ = ""; // 検索バッファ
     ::std::list<nlohmann::json> copyBuffer_; // エンティティのコピー用バッファ
+    ::std::vector<::std::string> archetypeNames_; // 「+ EntityFromArcheType」の一覧(開いた時に作る)
 public:
     const ::std::list<OriGine::EntityHandle>& GetSelectedEntityHandles() const {
         return selectedEntityHandles_;

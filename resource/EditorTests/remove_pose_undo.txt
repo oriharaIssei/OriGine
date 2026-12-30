@@ -1,4 +1,4 @@
-# 3段の真ん中 P の Translate を画面から削除して undo すると、上下の座標の親子と、
+# 3段の真ん中 P の Transform を画面から削除して undo すると、上下の座標の親子と、
 # 親基準の値が戻ること(redo → undo でも)。姿勢の型を外すと自分と子が親なしになり、S/R/T がワールド値になる。
 camera 0 0 -8
 create G
@@ -27,10 +27,13 @@ differ before before_moved 1000
 move G -2 0 0 10
 
 click HierarchyArea/P
-open EntityInspectorArea/Translate
-click "EntityInspectorArea/X##Translate"
+open EntityInspectorArea/Transform##Pose
+click "EntityInspectorArea/X##Transform"
 frames 3
 expect_missing P Translate
+expect_missing P Scale
+expect_missing P Rotate
+expect_missing P Matrix
 expect_parent P none
 expect_parent C none
 undo

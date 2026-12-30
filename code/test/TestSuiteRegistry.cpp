@@ -17,6 +17,7 @@
 #include "test/RenderTests.h"
 #include "test/SerializeGoldenTests.h"
 #include "test/TransformTests.h"
+#include "test/ArchetypeAssetTests.h"
 
 namespace OriGine::Test {
 
@@ -41,6 +42,7 @@ const std::vector<TestSuite>& GetAllTestSuites() {
         {"model-hierarchy", &MakeModelHierarchyTestCases},
         {"query-system", &MakeQuerySystemTestCases},
         {"transform", &MakeTransformTestCases},
+        {"archetype-asset", &MakeArchetypeAssetTestCases},
         {"jobs", &MakeJobSystemTestCases},
         {"swept", &MakeSweptCollisionTestCases},
         {"render", &MakeRenderTestCases},

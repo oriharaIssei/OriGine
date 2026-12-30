@@ -38,21 +38,27 @@ public:
     ~GuiValuePool() = default;
 
 private:
-    std::unordered_map<std::string, T> value_;
+    struct Entry {
+        T value;
+        int lastFrame; // 最後に SetValue されたフレーム
+    };
+    std::unordered_map<std::string, Entry> value_;
 
 public:
     /// <summary>
-    /// 値をプールに設定
+    /// 操作中の値の控えを置く。操作している間は毎フレーム呼んでよく、最初の値が残る
     /// </summary>
     /// <param name="name">名前</param>
     /// <param name="value">値</param>
     void SetValue(const std::string& name, const T& value) {
-        // 値がすでに存在する場合は何もしない
-        auto it = value_.find(name);
-        if (it != value_.end()) {
-            return;
+        const int frame         = ::ImGui::GetFrameCount();
+        auto [it, isNew]        = value_.try_emplace(name, Entry{value, frame});
+        // 呼ばれない期間があった控えは、終わった操作の残り(値を変えずに離した、部品が消えた、
+        // 選択が変わった)。残すと次の操作の undo がその古い値に戻るので置き直す
+        if (!isNew && frame - it->second.lastFrame > 1) {
+            it->second.value = value;
         }
-        value_[name] = value;
+        it->second.lastFrame = frame;
     }
 
     /// <summary>
@@ -73,7 +79,7 @@ public:
         T returnValue{};
         auto it = value_.find(name);
         if (it != value_.end()) {
-            returnValue = it->second;
+            returnValue = it->second.value;
             value_.erase(it);
         } else {
             LOG_ERROR("Value not found in pool: {} \n Type : {}", name, nameof<T>());
@@ -294,6 +300,7 @@ bool InputVectorGui(const std::string& label, OriGine::Vector<N, T>& value, cons
 template <int N>
 bool ColorEditGui(const std::string& label, OriGine::Vector<N, float>& value, ImGuiColorEditFlags colorEditFlags = 0) {
     static_assert(N == 3 || N == 4, "ColorEditGui only supports 3 or 4 components (RGB or RGBA).");
+    const OriGine::Test::VectorWidgetRecorder record(label, N, true); // エディタのスクリプト操作が "label[i]" で要素を指せるようにする
 
     if constexpr (N == 3) {
         return ::ImGui::ColorEdit3(label.c_str(), value.v, colorEditFlags);

@@ -1,0 +1,21 @@
+# 名前変更の undo / redo で、インスペクタの名前欄も戻ること。別の Entity を編集中なら欄は変わらないこと。
+create B
+create A
+select A
+input EntityInspectorArea/EntityName Renamed
+expect_missing A
+expect_name_field Renamed
+undo
+expect_missing Renamed
+expect_name_field A
+redo
+expect_missing A
+expect_name_field Renamed
+
+select B
+undo
+expect_missing Renamed
+expect_name_field B
+redo
+expect_missing A
+expect_name_field B

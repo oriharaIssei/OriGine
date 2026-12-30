@@ -83,26 +83,23 @@ float Quaternion::dot(const Quaternion& q) const {
 Vec3f Quaternion::ToEulerAngles() const {
     Vec3f euler;
 
-    // Yaw (Y-axis rotation)
-    float siny_cosp = 2.0f * (v[W] * v[Y] + v[X] * v[Z]);
-    float cosy_cosp = 1.0f - 2.0f * (v[Y] * v[Y] + v[Z] * v[Z]);
-    euler[Y]        = std::atan2(siny_cosp, cosy_cosp);
+    // FromEulerAngles(q = Y * X * Z)の逆。回転行列の要素から各軸を取り出す
+    const float sinp = 2.0f * (v[W] * v[X] - v[Y] * v[Z]);
+    const float r02  = 2.0f * (v[X] * v[Z] + v[W] * v[Y]);
+    const float r22  = 1.0f - 2.0f * (v[X] * v[X] + v[Y] * v[Y]);
+    const float cosp = std::sqrt(r02 * r02 + r22 * r22);
 
-    // Pitch (X-axis rotation)
-    // sinpは本来-1〜1に収まるが、浮動小数の誤差でわずかに超えることがある。
-    // そのままasinに渡すと定義域外でNaNになるため、真上/真下を向いている(=ジンバルロック)
-    // とみなして符号付きの90度(±π/2)を返す
-    float sinp = 2.0f * (v[W] * v[X] - v[Y] * v[Z]);
-    if (std::abs(sinp) >= 1.0f) {
-        euler[X] = std::copysign(kHalfPi, sinp);
+    // asin は ±90 度の近くで誤差が大きくなるので、cos との atan2 で求める
+    euler[X] = std::atan2(sinp, cosp);
+
+    if (cosp > 1.0e-4f) {
+        euler[Y] = std::atan2(r02, r22);
+        euler[Z] = std::atan2(2.0f * (v[X] * v[Y] + v[W] * v[Z]), 1.0f - 2.0f * (v[X] * v[X] + v[Z] * v[Z]));
     } else {
-        euler[X] = std::asin(sinp);
+        // 真上・真下(ジンバルロック)は Y と Z を分けられないので、Z を 0 にして Y に寄せる
+        euler[Y] = std::atan2(2.0f * (v[W] * v[Y] - v[X] * v[Z]), 1.0f - 2.0f * (v[Y] * v[Y] + v[Z] * v[Z]));
+        euler[Z] = 0.0f;
     }
-
-    // Roll (Z-axis rotation)
-    float sinr_cosp = 2.0f * (v[W] * v[Z] - v[X] * v[Y]);
-    float cosr_cosp = 1.0f - 2.0f * (v[Z] * v[Z] + v[X] * v[X]);
-    euler[Z]        = std::atan2(sinr_cosp, cosr_cosp);
 
     return euler;
 }

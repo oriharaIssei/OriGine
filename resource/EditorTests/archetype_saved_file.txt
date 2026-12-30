@@ -1,0 +1,6 @@
+# 前の実行で保存された形のファイル(EditorTests/archetypes/)を、新しい実行で読んで作れること。
+archetype_dir archetypes
+click "HierarchyArea/+ EntityFromArcheType"
+click Saved
+frames 3
+expect_types Saved Scale Rotate Translate Matrix Material BoxRenderer

@@ -1,0 +1,37 @@
+# System Inspector の検索と絞り込みは履歴に積まず、redo の列も消さない。シーンを変える操作は履歴に残る。
+create A
+input SystemInspectorArea/SearchSystems zzz
+frames 5
+# 検索中はカテゴリの見出しが出ない
+expect_no_item SystemInspectorArea/Render
+undo
+expect_missing A
+
+# 取り消した後に検索しても redo できる
+input SystemInspectorArea/SearchSystems y
+frames 5
+redo
+frames 3
+expect_missing A BoxRenderer
+
+# 検索欄を空にすると、見出しのある表示に戻る
+input SystemInspectorArea/SearchSystems ""
+frames 5
+click SystemInspectorArea/Render
+
+# 絞り込みのボタンも redo の列を消さない
+undo
+expect_missing A
+open SystemInspectorArea/Filter
+click SystemInspectorArea/InactiveAllCategory
+click SystemInspectorArea/ActiveAllCategory
+redo
+frames 3
+expect_missing A BoxRenderer
+
+# システムの有効・無効はシーンの中身なので、履歴に残る
+open SystemInspectorArea/SystemCategoryActivity
+click SystemInspectorArea/Movement##SystemCategoryActivity
+expect_checked SystemInspectorArea/Movement##SystemCategoryActivity no
+undo
+expect_checked SystemInspectorArea/Movement##SystemCategoryActivity yes

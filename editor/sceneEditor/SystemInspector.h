@@ -89,45 +89,6 @@ public:
         CATEGORY_RENDER          = 0b1 << 7,
         CATEGORY_POSTRENDER      = 0b1 << 8,
         CATEGORY_ALL             = static_cast<int32_t>(CATEGORY_INITIALIZE) | static_cast<int32_t>(CATEGORY_INPUT) | static_cast<int32_t>(CATEGORY_STATETRANSITION) | static_cast<int32_t>(CATEGORY_MOVEMENT) | static_cast<int32_t>(CATEGORY_COLLISION) | static_cast<int32_t>(CATEGORY_EFFECT) | static_cast<int32_t>(CATEGORY_RENDER) | static_cast<int32_t>(CATEGORY_POSTRENDER),
-        SEARCH                   = 0b1 << 9, // 検索フィルター
-    };
-    /// <summary>
-    /// システムを表示するフィルターを変更するコマンド
-    /// </summary>
-    class ChangeSystemFilter
-        : public IEditCommand {
-    public:
-        ChangeSystemFilter(SystemInspectorArea* _inspectorArea, int32_t _newFilter)
-            : inspectorArea_(_inspectorArea), newFilter_(_newFilter) {
-            oldFilter_ = static_cast<int32_t>(inspectorArea_->filter_);
-        }
-        ~ChangeSystemFilter() override = default;
-        void Execute() override;
-        void Undo() override;
-
-    private:
-        SystemInspectorArea* inspectorArea_ = nullptr; // 親エリアへのポインタ
-        int32_t oldFilter_; // 変更前のフィルター
-        int32_t newFilter_; // 変更後のフィルター
-    };
-    /// <summary>
-    /// 検索フィルターを変更するコマンド
-    /// </summary>
-    class ChangeSearchFilter
-        : public IEditCommand {
-    public:
-        ChangeSearchFilter(SystemInspectorArea* _inspectorArea, const std::string& _oldBuffer)
-            : inspectorArea_(_inspectorArea), oldSearchBuffer_(_oldBuffer) {
-            newSearchBuffer_ = inspectorArea_->searchBuffer_;
-        }
-        ~ChangeSearchFilter() override = default;
-        void Execute() override;
-        void Undo() override;
-
-    private:
-        SystemInspectorArea* inspectorArea_ = nullptr; // 親エリアへのポインタ
-        std::string oldSearchBuffer_; // 変更前の検索バッファ
-        std::string newSearchBuffer_; // 変更後の検索バッファ
     };
 
 protected:

@@ -1,0 +1,58 @@
+# 壊れたファイル・未知の型・項目の欠けは一覧に出ず、落ちない。不正な名前は保存できず、同名は確認してから上書きする。
+archetype_file Broken {"name": "Broken", "components": [
+archetype_file Unknown {"name": "Unknown", "components": ["Translate", "NoSuchType"]}
+archetype_file NoName {"components": ["Translate"]}
+archetype_file WrongType {"name": "WrongType", "components": "Translate"}
+archetype_file HasParent {"name": "HasParent", "components": ["Parent"]}
+archetype_file Empty {"name": "Empty", "components": []}
+# 姿勢の型が1つでもあれば4型に揃う
+archetype_file Pose {"name": "Pose", "components": ["Rotate"]}
+click "HierarchyArea/+ EntityFromArcheType"
+expect_no_item Broken
+expect_no_item Unknown
+expect_no_item NoName
+expect_no_item WrongType
+expect_no_item HasParent
+expect_no_item Empty
+click Pose
+expect_types Pose Scale Rotate Translate Matrix
+
+click "HierarchyArea/+ ArcheType Editor"
+click ArchetypeEditorArea/Material
+input ArchetypeEditorArea/Name a/b
+click ArchetypeEditorArea/Save
+input ArchetypeEditorArea/Name ..
+click ArchetypeEditorArea/Save
+input ArchetypeEditorArea/Name con.x
+click ArchetypeEditorArea/Save
+input ArchetypeEditorArea/Name ""
+click ArchetypeEditorArea/Save
+expect_no_archetype con.x
+# 型が空では保存できない
+click ArchetypeEditorArea/Material
+input ArchetypeEditorArea/Name NoTypes
+click ArchetypeEditorArea/Save
+expect_no_archetype NoTypes
+
+# 既にある名前は確認する。Cancel なら変わらず、Overwrite で上書き
+click ArchetypeEditorArea/Material
+input ArchetypeEditorArea/Name Pose
+click ArchetypeEditorArea/Save
+expect_archetype Pose {"components": ["Rotate"]}
+click ArchetypeEditorArea/Cancel
+expect_no_item ArchetypeEditorArea/Overwrite
+expect_archetype Pose {"components": ["Rotate"]}
+click ArchetypeEditorArea/Save
+click ArchetypeEditorArea/Overwrite
+expect_archetype Pose {"components": ["Material"]}
+# 保存した後の同じ名前は、そのまま上書きできる
+click ArchetypeEditorArea/Material
+click ArchetypeEditorArea/BoxRenderer
+click ArchetypeEditorArea/Save
+expect_no_item ArchetypeEditorArea/Overwrite
+expect_archetype Pose {"components": ["BoxRenderer"]}
+# 壊れたファイルの名前も、黙って潰さない
+input ArchetypeEditorArea/Name Broken
+click ArchetypeEditorArea/Save
+click ArchetypeEditorArea/Overwrite
+expect_archetype Broken {"components": ["BoxRenderer"]}

@@ -1,4 +1,5 @@
 #include "SceneEditor.h"
+#include "ArchetypeArea.h"
 
 #ifdef ORIGINE_EDITOR_ENABLED
 
@@ -83,6 +84,7 @@ void SceneEditorWindow::InitializeAreas() {
     AddArea(std::make_unique<HierarchyArea>(this));
     AddArea(std::make_unique<EntityInspectorArea>(this));
     AddArea(std::make_unique<SelectAddComponentArea>(this));
+    AddArea(std::make_unique<ArchetypeEditorArea>(this));
     AddArea(std::make_unique<SystemInspectorArea>(this));
     AddArea(std::make_unique<DevelopControlArea>(this));
 }

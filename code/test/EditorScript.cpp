@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -45,6 +46,7 @@
 #include "imGuiManager/ImGuiManager.h"
 #include "input/InputManager.h"
 #include "scene/Scene.h"
+#include "scene/ArchetypeAsset.h"
 #include "scene/SceneSerializer.h"
 #include "system/render/TexturedMeshRenderSystem.h"
 #include "system/transform/TransformHierarchy.h"
@@ -74,6 +76,7 @@ constexpr const char* kHelp = R"(ECS_TestEditor.exe --editor-script=<ファイ�
   set <名前>[/メッシュ番号] <型> <JSON>  値を設定する(書いたキーだけ変わる)。名前/0 はモデルの Material
   load_model <名前> <フォルダ> <ファイル>  engine/resource からの相対。ModelMeshRenderer が無ければ足す
   load_entity <ディレクトリ> <名前>  engine/resource からの .ent を読み込む(+ EntityFromFile と同じコマンド)
+  dialog <フォルダ> <ファイル名>     次に開くファイル選択の画面の答え(application/resource からの相対)
   camera <x> <y> <z> [qx qy qz qw]   シーンビューのカメラ
   parent <子> <親|none>              座標の親を付ける(インスペクタの Parent と同じコマンド。見た目の位置は保つ)
   move <名前> <x> <y> <z> <フレーム数>  Translate を少しずつ動かす
@@ -93,6 +96,13 @@ constexpr const char* kHelp = R"(ECS_TestEditor.exe --editor-script=<ファイ�
   expect_no_item <対象>              画面に部品が出ていない
   expect_parent <子> <親|none>       座標の親(深さの配列も合っていること)
   expect_checked <対象> yes|no       チェックボックスの状態
+  archetype_dir <フォルダ>           ArcheType の場所を EditorTests の下に向ける(既定は出力先の一時フォルダ)
+  archetype_file <名前> <中身>       一時フォルダに ArcheType のファイルを書く(壊れた中身も可)
+  expect_archetype <名前> <JSON>     保存されたファイルの中身 / expect_no_archetype <名前>
+  expect_types <名前> <型名>...      Entity の持つ型がちょうどこの組み合わせ
+  remember <名前> / expect_remembered <名前>  Entity の Handle を控える / 同じであること
+  expect_name_field <名前>           インスペクタの名前欄に表示されている文字列
+  expect_rotation_field <x> <y> <z>  Transform の Rotation の欄に表示している角度(度)
   expect_instanced <名前> yes|no     まとめて描く経路かどうか
   capture <画像名>                   シーンビューの絵を取っておく
   same <画像A> <画像B> [許容差 千分率]  既定は完全一致。千分率は、描かれた画素のうち違ってよい割合
@@ -123,6 +133,7 @@ struct VectorWidget {
 };
 
 bool s_isRecording = false;
+std::optional<std::pair<std::string, std::string>> s_dialogAnswer; // 次のファイル選択の答え
 std::vector<UiItem> s_items, s_lastItems; // 作りかけのフレームと、描き終えた直近のフレーム
 std::vector<VectorWidget> s_vectors, s_lastVectors;
 
@@ -192,6 +203,9 @@ Size=440,680
 [Window][SelectAddComponentArea]
 Pos=220,100
 Size=360,500
+[Window][ArchetypeEditorArea]
+Pos=420,60
+Size=360,620
 )";
 
 //==============================================================================
@@ -266,7 +280,13 @@ struct Args {
 
 class ScriptRunner {
 public:
-    explicit ScriptRunner(std::filesystem::path _outputDirectory) : outputDirectory_(std::move(_outputDirectory)) {}
+    explicit ScriptRunner(std::filesystem::path _outputDirectory) : outputDirectory_(std::move(_outputDirectory)) {
+        s_dialogAnswer.reset(); // 前のスクリプトが使わなかった答えを持ち越さない
+        // ArcheType はユーザーの application/resource ではなく、スクリプトごとの出力先に読み書きする
+        std::error_code error;
+        std::filesystem::remove_all(outputDirectory_ / "archetypes", error);
+        ArchetypeAsset::SetDirectory((outputDirectory_ / "archetypes").string());
+    }
 
     void Setup() {
         // ユーザーの設定・シーンを書き換えない。このプロセスは実行後に終了するので、戻さない
@@ -317,7 +337,7 @@ public:
             const std::string type    = _args.Next();
             Require(entity, type);
             Select(entity);
-            Push(std::make_unique<RemoveComponentFromEditListCommand>(Inspector(), type));
+            Push(std::make_unique<RemoveComponentFromEditListCommand>(Inspector(), std::vector<std::string>{type}));
         } else if (_command == "set") {
             const EntityHandle entity = Find(_args.Next());
             const std::string type    = _args.Next();
@@ -331,6 +351,73 @@ public:
             auto* area                  = static_cast<HierarchyArea*>(SceneWindow().GetArea("HierarchyArea").get());
             const std::string directory = _args.Next();
             Push(std::make_unique<EntityHierarchyRegion::LoadEntityCommand>(area, kEngineResourceDirectory + "/" + directory, _args.Next()));
+        } else if (_command == "expect_name_field") {
+            // 入力欄の中身は部品のフックから取れないので、欄が表示している文字列を直接見る
+            const std::string expected = _args.Next();
+            Step(3);
+            if (const std::string actual = Inspector()->GetEditEntityName(); actual != expected) {
+                Fail(std::format("名前欄が違います。期待 {} / 実際 {}", expected, actual));
+            }
+        } else if (_command == "expect_rotation_field") {
+            const Vec3f expected = {_args.Float(), _args.Float(), _args.Float()};
+            Step(3);
+            for (const auto& [regionName, region] : Inspector()->GetRegions()) {
+                if (const auto* components = dynamic_cast<const EntityComponentRegion*>(region.get())) {
+                    const Vec3f actual = components->GetEulerDegrees();
+                    if ((actual - expected).length() > 0.01f) {
+                        Fail(std::format("Rotation の欄が違います。実際 {} {} {}", actual[X], actual[Y], actual[Z]));
+                    }
+                }
+            }
+        } else if (_command == "archetype_dir") {
+            // 保存済みのファイルを読むだけの時に、EditorTests の下の固定のフォルダを指す
+            ArchetypeAsset::SetDirectory(kEngineResourceDirectory + "/EditorTests/" + _args.Next());
+        } else if (_command == "archetype_file") {
+            const std::string name = _args.Next();
+            std::string content;
+            std::getline(_args.stream >> std::ws, content);
+            std::filesystem::create_directories(outputDirectory_ / "archetypes");
+            std::ofstream(outputDirectory_ / "archetypes" / (name + ".archetype")) << content;
+        } else if (_command == "expect_archetype") {
+            const std::string name        = _args.Next();
+            const nlohmann::json expected = _args.Json();
+            std::ifstream file(outputDirectory_ / "archetypes" / (name + ".archetype"));
+            if (!file) {
+                Fail("ArcheType のファイルがありません");
+            }
+            if (const nlohmann::json actual = nlohmann::json::parse(file); !Matches(expected, actual)) {
+                Fail(std::format("ArcheType が違います。実際 {}", actual.dump()));
+            }
+        } else if (_command == "expect_no_archetype") {
+            if (std::filesystem::exists(outputDirectory_ / "archetypes" / (_args.Next() + ".archetype"))) {
+                Fail("ArcheType のファイルがあります");
+            }
+        } else if (_command == "expect_types") {
+            const EntityHandle entity = Find(_args.Next());
+            ComponentMask expected;
+            for (std::string type; _args.TryNext(type);) {
+                expected.set(TypeId(type));
+            }
+            if (const ComponentMask actual = Current().GetComponentMask(entity); actual != expected) {
+                std::string names;
+                for (ComponentTypeId typeId = 0; typeId < kMaxComponentTypes; ++typeId) {
+                    if (actual.test(typeId)) {
+                        names += ComponentRegistry::GetInstance()->GetTypeName(typeId) + " ";
+                    }
+                }
+                Fail("型の構成が違います。実際 " + names);
+            }
+        } else if (_command == "remember") {
+            const std::string name = _args.Next();
+            remembered_[name]      = Find(name);
+        } else if (_command == "expect_remembered") {
+            const std::string name = _args.Next();
+            if (Find(name) != remembered_.at(name)) {
+                Fail("Handle が変わっています");
+            }
+        } else if (_command == "dialog") {
+            const std::string directory = _args.Next();
+            AnswerNextFileDialog(directory, _args.Next());
         } else if (_command == "camera") {
             CameraTransform& camera = Camera();
             camera.translate        = {_args.Float(), _args.Float(), _args.Float()};
@@ -862,6 +949,10 @@ private:
             Fail("テキスト入力になりません");
         }
         Chord({{ImGuiMod_Ctrl, 0}, {ImGuiKey_A, 0}});
+        // 空文字は打っても全選択が置き換わらないので、消すキーを押す
+        if (_text.empty()) {
+            Chord({{ImGuiKey_Delete, 0}});
+        }
         s_input.chars = _text;
         Step(2);
         Chord({{ImGuiKey_Enter, 0}});
@@ -893,6 +984,7 @@ private:
 
     Engine& engine_ = *Engine::GetInstance();
     std::filesystem::path outputDirectory_;
+    std::map<std::string, EntityHandle> remembered_; // remember で控えた Handle
     std::map<std::string, CapturedImage> images_;
     int frames_ = 0;
 };
@@ -1051,18 +1143,32 @@ std::vector<TestCaseEntry> MakeEditorTestCases() {
 
 #ifdef ORIGINE_EDITOR_ENABLED
 
-VectorWidgetRecorder::VectorWidgetRecorder(const std::string& _label, int _size) {
+VectorWidgetRecorder::VectorWidgetRecorder(const std::string& _label, int _size, bool _isColor) {
     if (!s_isRecording) {
         return;
     }
-    // DragScalarN などと同じ組み立て: PushID(label) → PushID(i) → ""
+    // DragScalarN などと同じ組み立て: PushID(label) → PushID(i) → ""。ColorEdit は PushID(label) → "##X" など
+    constexpr const char* kColorIds[] = {"##X", "##Y", "##Z", "##W"};
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     VectorWidget widget{_label, window, {}};
     const ImGuiID base = window->GetID(_label.c_str());
     for (int i = 0; i < _size; ++i) {
-        widget.ids.push_back(ImHashStr("", 0, ImHashData(&i, sizeof(i), base)));
+        widget.ids.push_back(_isColor ? ImHashStr(kColorIds[i], 0, base) : ImHashStr("", 0, ImHashData(&i, sizeof(i), base)));
     }
     s_vectors.push_back(std::move(widget));
+}
+
+void AnswerNextFileDialog(const std::string& _directory, const std::string& _filename) {
+    s_dialogAnswer = {_directory, _filename};
+}
+
+bool TakeFileDialogAnswer(std::string& _directory, std::string& _filename) {
+    if (!s_dialogAnswer) {
+        return false;
+    }
+    std::tie(_directory, _filename) = *s_dialogAnswer;
+    s_dialogAnswer.reset();
+    return true;
 }
 
 #endif // ORIGINE_EDITOR_ENABLED

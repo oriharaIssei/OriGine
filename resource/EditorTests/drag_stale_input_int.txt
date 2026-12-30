@@ -1,0 +1,22 @@
+# Input(整数): 値を変えずに触って離した後の編集を undo しても、触った時の古い値に戻らないこと。
+create A
+add A Translate
+add A Material
+add A BoxRenderer
+set A Material {"color": [1, 0.2, 0.2, 1]}
+set A BoxRenderer {"materialIndex": 0, "size": [1, 1, 1]}
+select A
+open EntityInspectorArea/BoxRenderer
+input EntityInspectorArea/MaterialIndex -1
+expect A BoxRenderer {"materialIndex": -1}
+# 直前の Ctrl+クリックとダブルクリックにならないように間を空けて、触るだけ
+frames 60
+click EntityInspectorArea/MaterialIndex
+click HierarchyArea/A
+frames 60
+undo
+expect A BoxRenderer {"materialIndex": 0}
+input EntityInspectorArea/MaterialIndex -1
+expect A BoxRenderer {"materialIndex": -1}
+undo
+expect A BoxRenderer {"materialIndex": 0}

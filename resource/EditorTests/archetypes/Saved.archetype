@@ -1,0 +1,4 @@
+{
+    "name": "Saved",
+    "components": ["Scale", "Rotate", "Translate", "Matrix", "Material", "BoxRenderer"]
+}

@@ -1,0 +1,24 @@
+# Rotation の角度は、90度や180度超えを打っても別の組み合わせに化けず、他の軸を打っても保たれること。
+# 回転が他から変わった時は表示が追従すること。
+create A
+add A Translate
+select A
+open EntityInspectorArea/Transform##Pose
+input EntityInspectorArea/Rotation##Transform[0] 90
+input EntityInspectorArea/Rotation##Transform[1] 200
+input EntityInspectorArea/Rotation##Transform[2] 30
+frames 10
+expect_rotation_field 90 200 30
+# X=90 度は Y と Z が混ざる向き。打った通りの回転になっていること
+expect A Rotate {"value": [0.0616, 0.7044, -0.7044, 0.0616]}
+
+# 他から回転を変えると、控えを捨てて追従する(q と -q は同じ回転)
+set A Rotate {"value": [0, 0.7071068, 0, 0.7071068]}
+frames 3
+expect_rotation_field 0 90 0
+input EntityInspectorArea/Rotation##Transform[1] 270
+set A Rotate {"value": [0, -0.7071068, 0, 0.7071068]}
+frames 3
+expect_rotation_field 0 270 0
+undo
+expect_rotation_field 0 90 0

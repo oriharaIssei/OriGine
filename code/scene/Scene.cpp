@@ -11,6 +11,7 @@
 #define RESOURCE_DIRECTORY
 #include "EngineInclude.h"
 
+#include "scene/ArchetypeAsset.h"
 #include "scene/SceneFactory.h"
 
 #include "winApp/WinApp.h"
@@ -370,6 +371,20 @@ EntityHandle Scene::CreateEntity(const ::std::string& _dataType, bool _isUnique)
     }
     LOG_ERROR("Data type is empty.");
     return EntityHandle();
+}
+
+EntityHandle Scene::CreateEntityFromArchetype(const ::std::string& _archetypeName, const ::std::string& _entityName) {
+    const ComponentMask mask = ArchetypeAsset::Load(_archetypeName);
+    if (mask.none()) {
+        return EntityHandle();
+    }
+    const EntityHandle handle = CreateEntity(_entityName);
+    // 型を1つずつ足すと Archetype 間の移動が型の数だけ起きるので、まとめて置く
+    if (handle.IsValid() && !AddComponentsByMask(mask, handle)) {
+        AddDeleteEntity(handle);
+        return EntityHandle();
+    }
+    return handle;
 }
 
 bool Scene::RegisterUniqueEntity(Entity* _entity) {

@@ -129,6 +129,8 @@ public:
     void Undo() override;
 
 private:
+    void RefreshNameField(const ::std::string& _name);
+
     EntityInspectorArea* inspectorArea_ = nullptr;
     OriGine::EntityHandle entityHandle_ = OriGine::EntityHandle();
     ::std::string oldName_;
@@ -177,17 +179,18 @@ private:
 class RemoveComponentFromEditListCommand
     : public IEditCommand {
 public:
-    RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea, const ::std::string& _componentTypeName);
+    /// <param name="_componentTypeNames">まとめて外す型。undo 1回で全部戻る(Transform の4型)</param>
+    RemoveComponentFromEditListCommand(EntityInspectorArea* _parentArea, const ::std::vector<::std::string>& _componentTypeNames);
     ~RemoveComponentFromEditListCommand() override = default;
     void Execute() override;
     void Undo() override;
 
 private:
     EntityInspectorArea* parentArea_ = nullptr;
-    ::std::string componentTypeName_;
+    ::std::vector<::std::string> componentTypeNames_;
     // 選択は履歴に無いので、undo の時点の編集中の Entity が同じとは限らない。作ったときの対象を控える
     OriGine::EntityHandle entityHandle_;
-    nlohmann::json componentData_;
+    ::std::vector<nlohmann::json> componentData_; // componentTypeNames_ と同じ順
     // 姿勢の型を外すと自分と子が座標の親なしになる。Execute のたびに控え直す
     ::std::vector<TransformLink> transformLinks_;
 };
