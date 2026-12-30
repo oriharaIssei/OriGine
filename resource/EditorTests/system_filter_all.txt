@@ -1,0 +1,34 @@
+# System Inspector の「全部外す」が全カテゴリの絞り込みを外し、「全部入れる」が全部戻すこと。
+# 絞り込みは画面の状態なので履歴に積まない(シーンの中身は変わらない)。
+create A
+open SystemInspectorArea/Filter
+click SystemInspectorArea/InactiveAllCategory
+# 外れたカテゴリは見出しが消えるので、同じ名前はチェックボックスだけになる
+expect_checked SystemInspectorArea/Initialize no
+expect_checked SystemInspectorArea/Input no
+expect_checked SystemInspectorArea/StateTransition no
+expect_checked SystemInspectorArea/Movement no
+expect_checked SystemInspectorArea/Collision no
+expect_checked SystemInspectorArea/Effect no
+expect_checked SystemInspectorArea/Render no
+expect_checked SystemInspectorArea/PostRender no
+
+# 1つだけ入れると、その見出しだけが戻る
+click SystemInspectorArea/Movement
+frames 3
+expect_checked SystemInspectorArea/Render no
+click SystemInspectorArea/Filter
+click SystemInspectorArea/Movement
+expect_no_item SystemInspectorArea/Render
+
+open SystemInspectorArea/Filter
+click SystemInspectorArea/ActiveAllCategory
+click SystemInspectorArea/Filter
+# 全カテゴリの見出しが戻る(無ければ押せずに落ちる)
+click SystemInspectorArea/Initialize
+click SystemInspectorArea/Render
+click SystemInspectorArea/PostRender
+
+# 絞り込みの操作は積まれていないので、undo 1回で create が取り消される
+undo
+expect_missing A
