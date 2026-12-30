@@ -15,7 +15,7 @@ namespace OriGine::Test {
 /// エディタのスクリプト実行中以外は何もしない
 /// </summary>
 struct ORIGINE_API VectorWidgetRecorder {
-    VectorWidgetRecorder(const std::string& _label, int _size);
+    VectorWidgetRecorder(const std::string& _label, int _size, bool _isColor = false);
 };
 
 } // namespace OriGine::Test

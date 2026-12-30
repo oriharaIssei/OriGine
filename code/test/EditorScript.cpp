@@ -1051,16 +1051,17 @@ std::vector<TestCaseEntry> MakeEditorTestCases() {
 
 #ifdef ORIGINE_EDITOR_ENABLED
 
-VectorWidgetRecorder::VectorWidgetRecorder(const std::string& _label, int _size) {
+VectorWidgetRecorder::VectorWidgetRecorder(const std::string& _label, int _size, bool _isColor) {
     if (!s_isRecording) {
         return;
     }
-    // DragScalarN などと同じ組み立て: PushID(label) → PushID(i) → ""
+    // DragScalarN などと同じ組み立て: PushID(label) → PushID(i) → ""。ColorEdit は PushID(label) → "##X" など
+    constexpr const char* kColorIds[] = {"##X", "##Y", "##Z", "##W"};
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     VectorWidget widget{_label, window, {}};
     const ImGuiID base = window->GetID(_label.c_str());
     for (int i = 0; i < _size; ++i) {
-        widget.ids.push_back(ImHashStr("", 0, ImHashData(&i, sizeof(i), base)));
+        widget.ids.push_back(_isColor ? ImHashStr(kColorIds[i], 0, base) : ImHashStr("", 0, ImHashData(&i, sizeof(i), base)));
     }
     s_vectors.push_back(std::move(widget));
 }

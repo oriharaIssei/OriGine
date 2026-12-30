@@ -1,0 +1,20 @@
+# 入力欄を操作中のまま選択が変わって部品が消えた後、同じ部品の次の編集の undo が、消える前の古い値に戻らないこと。
+create A
+add A BoxRenderer
+add A Material
+set A BoxRenderer {"materialIndex": 0}
+create B
+select A
+open EntityInspectorArea/BoxRenderer
+# クリックで文字入力の状態になり、そのまま残る
+click EntityInspectorArea/MaterialIndex
+frames 5
+select B
+frames 5
+set A BoxRenderer {"materialIndex": -1}
+select A
+frames 60
+input EntityInspectorArea/MaterialIndex 0
+expect A BoxRenderer {"materialIndex": 0}
+undo
+expect A BoxRenderer {"materialIndex": -1}
