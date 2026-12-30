@@ -125,15 +125,11 @@ void SystemInspectorArea::DrawGui() {
             }
         }
 
-        filter = searchBuffer_.empty() ? filter : static_cast<int32_t>(FilterType::SEARCH);
+        // 検索と絞り込みは画面の状態でシーンを変えないので、履歴に積まない(積むと redo の列が消える)。
+        // 検索中かどうかは検索欄から毎回決める。filter_ に書くと、欄を空にしても検索表示から戻れない
+        filter_ = static_cast<FilterType>(filter);
 
-        if (filter_ != filter) {
-            filter_      = static_cast<FilterType>(filter);
-            auto command = std::make_unique<ChangeSystemFilter>(this, static_cast<int32_t>(filter_));
-            OriGine::EditorController::GetInstance()->PushCommand(std::move(command));
-        }
-
-        bool searchFilter = (filter_ & FilterType::SEARCH) != 0;
+        const bool searchFilter = !searchBuffer_.empty();
         for (int32_t i = 0; i < systemMap_.size(); ++i) {
             if (searchFilter) {
                 for (auto& [systemName, priority] : systemMap_[i]) {
@@ -316,26 +312,6 @@ void SystemInspectorArea::ChangeSystemActivity::Undo() {
     } else {
         currentScene->UnregisterSystem(systemName_);
     }
-}
-
-void SystemInspectorArea::ChangeSystemFilter::Execute() {
-    inspectorArea_->filter_ = newFilter_;
-    LOG_DEBUG("ChangeSystemFilter::Execute: Changed system filter to {}.", newFilter_);
-}
-
-void SystemInspectorArea::ChangeSystemFilter::Undo() {
-    inspectorArea_->filter_ = oldFilter_;
-    LOG_DEBUG("ChangeSystemFilter::Undo: Reverted system filter to {}.", oldFilter_);
-}
-
-void SystemInspectorArea::ChangeSearchFilter::Execute() {
-    inspectorArea_->searchBuffer_ = newSearchBuffer_;
-    LOG_DEBUG("ChangeSearchFilter::Execute: Changed search filter to '{}'.", newSearchBuffer_);
-}
-
-void SystemInspectorArea::ChangeSearchFilter::Undo() {
-    inspectorArea_->searchBuffer_ = oldSearchBuffer_;
-    LOG_DEBUG("ChangeSearchFilter::Undo: Reverted search filter to '{}'.", oldSearchBuffer_);
 }
 
 SystemInspectorArea::ChangeSystemCategoryActivity::ChangeSystemCategoryActivity(SystemInspectorArea* _inspectorArea, SystemCategory _category, bool _oldActivity, bool _newActivity)
