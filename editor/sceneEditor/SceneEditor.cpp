@@ -3,6 +3,9 @@
 
 #ifdef ORIGINE_EDITOR_ENABLED
 
+/// engine
+#include "input/InputManager.h"
+
 /// ECS
 // system
 #include "system/SystemRunner.h"
@@ -91,6 +94,9 @@ void SceneEditorWindow::InitializeAreas() {
 
 void SceneEditorWindow::InitializeScene(const std::string& _sceneName) {
     currentScene_ = std::make_unique<Scene>(_sceneName, Engine::GetInstance()->GetChunkAllocator());
+    // エディタでもシステムは毎フレーム動くので、ゲームと同じく入力を渡す(渡さないと入力を読むシステムが落ちる)
+    InputManager* input = InputManager::GetInstance();
+    currentScene_->SetInputDevices(input->GetKeyboard(), input->GetMouse(), input->GetGamePad());
     currentScene_->Initialize();
 }
 
