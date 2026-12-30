@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -74,6 +75,7 @@ constexpr const char* kHelp = R"(ECS_TestEditor.exe --editor-script=<ファイ�
   set <名前>[/メッシュ番号] <型> <JSON>  値を設定する(書いたキーだけ変わる)。名前/0 はモデルの Material
   load_model <名前> <フォルダ> <ファイル>  engine/resource からの相対。ModelMeshRenderer が無ければ足す
   load_entity <ディレクトリ> <名前>  engine/resource からの .ent を読み込む(+ EntityFromFile と同じコマンド)
+  dialog <フォルダ> <ファイル名>     次に開くファイル選択の画面の答え(application/resource からの相対)
   camera <x> <y> <z> [qx qy qz qw]   シーンビューのカメラ
   parent <子> <親|none>              座標の親を付ける(インスペクタの Parent と同じコマンド。見た目の位置は保つ)
   move <名前> <x> <y> <z> <フレーム数>  Translate を少しずつ動かす
@@ -124,6 +126,7 @@ struct VectorWidget {
 };
 
 bool s_isRecording = false;
+std::optional<std::pair<std::string, std::string>> s_dialogAnswer; // 次のファイル選択の答え
 std::vector<UiItem> s_items, s_lastItems; // 作りかけのフレームと、描き終えた直近のフレーム
 std::vector<VectorWidget> s_vectors, s_lastVectors;
 
@@ -267,7 +270,9 @@ struct Args {
 
 class ScriptRunner {
 public:
-    explicit ScriptRunner(std::filesystem::path _outputDirectory) : outputDirectory_(std::move(_outputDirectory)) {}
+    explicit ScriptRunner(std::filesystem::path _outputDirectory) : outputDirectory_(std::move(_outputDirectory)) {
+        s_dialogAnswer.reset(); // 前のスクリプトが使わなかった答えを持ち越さない
+    }
 
     void Setup() {
         // ユーザーの設定・シーンを書き換えない。このプロセスは実行後に終了するので、戻さない
@@ -339,6 +344,9 @@ public:
             if (const std::string actual = Inspector()->GetEditEntityName(); actual != expected) {
                 Fail(std::format("名前欄が違います。期待 {} / 実際 {}", expected, actual));
             }
+        } else if (_command == "dialog") {
+            const std::string directory = _args.Next();
+            AnswerNextFileDialog(directory, _args.Next());
         } else if (_command == "camera") {
             CameraTransform& camera = Camera();
             camera.translate        = {_args.Float(), _args.Float(), _args.Float()};
@@ -1076,6 +1084,19 @@ VectorWidgetRecorder::VectorWidgetRecorder(const std::string& _label, int _size,
         widget.ids.push_back(_isColor ? ImHashStr(kColorIds[i], 0, base) : ImHashStr("", 0, ImHashData(&i, sizeof(i), base)));
     }
     s_vectors.push_back(std::move(widget));
+}
+
+void AnswerNextFileDialog(const std::string& _directory, const std::string& _filename) {
+    s_dialogAnswer = {_directory, _filename};
+}
+
+bool TakeFileDialogAnswer(std::string& _directory, std::string& _filename) {
+    if (!s_dialogAnswer) {
+        return false;
+    }
+    std::tie(_directory, _filename) = *s_dialogAnswer;
+    s_dialogAnswer.reset();
+    return true;
 }
 
 #endif // ORIGINE_EDITOR_ENABLED
