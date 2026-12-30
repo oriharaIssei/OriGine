@@ -129,6 +129,8 @@ public:
     void Undo() override;
 
 private:
+    void RefreshNameField(const ::std::string& _name);
+
     EntityInspectorArea* inspectorArea_ = nullptr;
     OriGine::EntityHandle entityHandle_ = OriGine::EntityHandle();
     ::std::string oldName_;

@@ -204,6 +204,13 @@ ChangeEntityNameCommand::ChangeEntityNameCommand(EntityInspectorArea* _inspector
 	oldName_           = currentScene->GetEntity(entityHandle_)->GetDataType();
 }
 
+void ChangeEntityNameCommand::RefreshNameField(const ::std::string& _name){
+	// 名前欄は編集中の Entity を切り替えた時にしか読み直さないので、undo / redo はここで書き換える
+	if(inspectorArea_->GetEditEntityHandle() == entityHandle_){
+		inspectorArea_->SetEditEntityName(_name);
+	}
+}
+
 void ChangeEntityNameCommand::Execute(){
 	auto currentScene = inspectorArea_->GetParentWindow()->GetCurrentScene();
 	Entity* entity    = currentScene->GetEntity(entityHandle_);
@@ -218,6 +225,7 @@ void ChangeEntityNameCommand::Execute(){
 	}
 
 	entity->SetDataType(newName_);
+	RefreshNameField(newName_);
 
 	if(entity->IsUnique()){
 		currentScene->RegisterUniqueEntity(entity);
@@ -238,6 +246,7 @@ void ChangeEntityNameCommand::Undo(){
 	}
 
 	entity->SetDataType(oldName_);
+	RefreshNameField(oldName_);
 
 	if(entity->IsUnique()){
 		currentScene->RegisterUniqueEntity(entity);
