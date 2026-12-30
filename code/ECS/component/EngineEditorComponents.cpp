@@ -16,6 +16,7 @@
 #include "component/renderer/primitive/SphereRenderer.h"
 #include "component/transform/CameraTransform.h"
 #include "component/transform/Transform2d.h"
+#include "system/collision/CollisionPushBackSystem.h"
 #include "system/initialize/CameraInitialize.h"
 #include "system/render/TexturedMeshRenderSystem.h"
 #include "system/render/TexturedMeshRenderSystemWithoutRaytracing.h"
@@ -53,6 +54,8 @@ void RegisterEngineRenderSystems() {
     SystemRegistry* systemRegistry = SystemRegistry::GetInstance();
     // シーンに置いたカメラは、読み込み時にこのシステムが使い始める
     systemRegistry->RegisterSystem<CameraInitialize>();
+    // 衝突した相手を押し戻す。使うシーンだけがシステム一覧から選ぶ(ベンチは選ばない)
+    systemRegistry->RegisterSystem<CollisionPushBackSystem>();
     systemRegistry->RegisterSystem<TexturedMeshRenderSystem>();
     systemRegistry->RegisterSystem<TexturedMeshRenderSystemWithoutRaytracing>();
 }

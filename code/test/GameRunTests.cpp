@@ -20,6 +20,9 @@
 #include "winApp/WinApp.h"
 
 /// ECS
+#include "entity/Entity.h"
+#include "system/ISystem.h"
+#include "system/SystemRunner.h"
 #include "component/physics/Rigidbody.h"
 #include "component/transform/CameraTransform.h"
 #include "component/transform/TransformComponents.h"
@@ -162,6 +165,79 @@ TestCaseResult Camera() {
     return r;
 }
 
+/// <summary>サンプル(application/resource/scene/PushBackSample.json)の Entity の位置を、名前で引く</summary>
+Vec3f PositionOf(SceneManager& _manager, const std::string& _name) {
+    Vec3f position{NAN, NAN, NAN};
+    Scene* scene = _manager.GetCurrentScene();
+    scene->ForEachComponent<Translate>([&](const EntityHandle& _entity, Translate& _translate) {
+        if (scene->GetEntityRepositoryRef()->GetEntity(_entity)->GetDataType() == _name) {
+            position = _translate.value;
+        }
+    });
+    return position;
+}
+
+nlohmann::json ReadSample() {
+    std::ifstream file(kApplicationResourceDirectory + "/scene/PushBackSample.json");
+    return nlohmann::json::parse(file, nullptr, false);
+}
+
+TestCaseResult PushBackStopsAtFloorAndWall() {
+    TestCaseResult r;
+    ChunkAllocator allocator(16);
+    SceneManager manager;
+    Start(manager, "PushBackSample", allocator);
+    float lowest = 100.f, farthest = -100.f;
+    // 10 秒。速度は消えないので、長く回すほど 1 フレームのめり込みが大きくなる
+    for (int i = 0; i < 600; ++i) {
+        Run(manager, 1);
+        lowest   = (std::min)(lowest, PositionOf(manager, "FallingSphere")[Y]);
+        farthest = (std::max)(farthest, PositionOf(manager, "MovingSphere")[X]);
+    }
+    const Vec3f falling = PositionOf(manager, "FallingSphere");
+    const Vec3f moving  = PositionOf(manager, "MovingSphere");
+    Check(r, std::abs(falling[Y] - 1.f) < 0.05f && lowest > 0.9f, std::format("落ちる球が床の上で止まる (y = {}, 最低 {})", falling[Y], lowest));
+    Check(r, std::abs(moving[X] - 3.5f) < 0.05f && farthest < 3.6f, std::format("球が壁の手前で止まる (x = {}, 最大 {})", moving[X], farthest));
+    Check(r, PositionOf(manager, "Floor") == Vec3f(0.f, -0.5f, 0.f) && PositionOf(manager, "Wall") == Vec3f(5.f, 1.55f, 0.f), "床と壁は動かない");
+    manager.Finalize();
+    return r;
+}
+
+/// <summary>対照。押し戻しのシステムが無ければ、同じシーンですり抜ける</summary>
+TestCaseResult WithoutPushBackPassesThrough() {
+    TestCaseResult r;
+    nlohmann::json sample = ReadSample();
+    auto& systems         = sample["Systems"];
+    for (auto itr = systems.begin(); itr != systems.end(); ++itr) {
+        if (itr->contains("CollisionPushBackSystem")) {
+            systems.erase(itr);
+            break;
+        }
+    }
+    SceneJsonRegistry::GetInstance()->RegisterSceneJson("__NoPushBack__", sample);
+    ChunkAllocator allocator(16);
+    SceneManager manager;
+    Start(manager, "__NoPushBack__", allocator);
+    Run(manager, 180);
+    Check(r, PositionOf(manager, "FallingSphere")[Y] < -1.f, "床をすり抜ける");
+    Check(r, PositionOf(manager, "MovingSphere")[X] > 5.f, "壁をすり抜ける");
+    manager.Finalize();
+    return r;
+}
+
+/// <summary>押し戻しは衝突判定の結果を読むので、足した順や指定した優先度によらず後に走ること</summary>
+TestCaseResult PushBackRunsAfterCheck() {
+    TestCaseResult r;
+    RegisterScene("__Order__", {"CollisionPushBackSystem", "CollisionCheckSystem"}, [](Scene&) {});
+    ChunkAllocator allocator(16);
+    SceneManager manager;
+    Start(manager, "__Order__", allocator); // 保存して読み直したシーン
+    const auto& systems = manager.GetCurrentScene()->GetSystemRunner()->GetActiveSystems(SystemCategory::Collision);
+    Check(r, systems.size() == 2 && systems.front()->GetSystemTypeName() == "CollisionCheckSystem", "CollisionCheckSystem が先に走る");
+    manager.Finalize();
+    return r;
+}
+
 } // namespace
 
 std::vector<TestCaseEntry> MakeGameRunTestCases() {
@@ -169,6 +245,9 @@ std::vector<TestCaseEntry> MakeGameRunTestCases() {
         {"シーンを読み込んで動かす", &LoadAndUpdate},
         {"ChangeScene で切り替わる", &ChangeScene},
         {"カメラの保存と読み込み", &Camera},
+        {"落ちる球と動く球が床と壁で止まる", &PushBackStopsAtFloorAndWall},
+        {"押し戻しが無いとすり抜ける", &WithoutPushBackPassesThrough},
+        {"押し戻しは衝突判定の後に走る", &PushBackRunsAfterCheck},
         // 直す前は落ちるので最後に置く
         {"無いシーン・壊れたシーン・未初期化で落ちない", &MissingAndUninitialized},
     };

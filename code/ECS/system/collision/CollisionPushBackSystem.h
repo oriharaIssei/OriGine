@@ -16,7 +16,10 @@ public:
     /// コンストラクタ
     /// </summary>
     CollisionPushBackSystem()
-        : QuerySystem(SystemCategory::Collision) {}
+        : QuerySystem(SystemCategory::Collision) {
+        // 同じ Collision の CollisionCheckSystem(優先度 0)が集めた衝突を読むので、後に走らせる
+        SetPriority(1000);
+    }
 
     /// <summary>
     /// デストラクタ
