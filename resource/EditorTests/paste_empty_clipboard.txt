@@ -1,0 +1,6 @@
+# 何もコピーしていないときの貼り付けは何もしないので、undo を1回消費しないこと。
+create A
+click HierarchyArea/A
+key ctrl+v
+undo
+expect_missing A

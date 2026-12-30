@@ -42,12 +42,25 @@ click HierarchyArea/B
 redo
 expect_missing Entity BoxRenderer
 
-# コピーのやり直しは、その後に選んだ物ではなくコピーした A を写す(B が増えると B が一意でなくなる)
+# コピーは履歴に積まれない。コピーの後の undo は直前の編集(+ Entity の作成)に効く
 click HierarchyArea/A
 key ctrl+c
-click HierarchyArea/B
 undo
+expect_missing Entity
+
+# undo の後にコピーしても redo できる
+key ctrl+c
 redo
+expect_missing Entity BoxRenderer
+
+# undo してもクリップボードは残り、貼り付けられる
+undo
+expect_missing Entity
+# 元を改名して、"A" が貼り付けた側だけを指すようにする
+click HierarchyArea/A
+input EntityInspectorArea/EntityName Src
+# 貼り付けは HierarchyArea にフォーカスが要る
+click HierarchyArea/Src
 key ctrl+v
 frames 3
-expect_missing B BoxRenderer
+expect A BoxRenderer {}
