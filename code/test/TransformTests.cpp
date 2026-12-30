@@ -838,6 +838,24 @@ TestCaseResult EditTarget_FollowsEntity() {
 }
 #endif
 
+/// <summary>インスペクタは角度(ToEulerAngles)で見せて FromEulerAngles で書き戻すので、往復で同じ回転になること</summary>
+TestCaseResult Quaternion_Euler_RoundTrip() {
+    TestCaseResult r;
+    float worst = 1.f;
+    for (int x = -90; x <= 90; x += 15) {
+        for (int y = -180; y <= 180; y += 15) {
+            for (int z = -180; z <= 180; z += 15) {
+                const Quaternion q    = Quaternion::FromEulerAngles(Vec3f(float(x), float(y), float(z)) * kDeg2Rad);
+                const Quaternion back = Quaternion::FromEulerAngles(q.ToEulerAngles());
+                const float dot       = q[X] * back[X] + q[Y] * back[Y] + q[Z] * back[Z] + q[W] * back[W];
+                worst                 = (std::min)(worst, std::fabs(dot));
+            }
+        }
+    }
+    Check(r, worst > 0.99999f, std::format("worst |dot| = {}", worst));
+    return r;
+}
+
 } // namespace
 
 std::vector<TestCaseEntry> MakeTransformTestCases() {
@@ -856,6 +874,7 @@ std::vector<TestCaseEntry> MakeTransformTestCases() {
         {"Move_MatchesReference", Move_MatchesReference},
         {"Gravity_IsConstantAcceleration", Gravity_IsConstantAcceleration},
         {"SetParentKeepWorld_KeepsPose", SetParentKeepWorld_KeepsPose},
+        {"Quaternion_Euler_RoundTrip", Quaternion_Euler_RoundTrip},
 #ifdef ORIGINE_EDITOR_ENABLED
         {"EditTarget_FollowsEntity", EditTarget_FollowsEntity},
 #endif
