@@ -79,6 +79,11 @@ void SceneManager::Initialize(const ::std::string& _startScene, KeyboardInput* _
 #endif // _DEVELOP
 }
 
+void SceneManager::Initialize(const ::std::string& _startScene) {
+    InputManager* input = InputManager::GetInstance();
+    Initialize(_startScene, input->GetKeyboard(), input->GetMouse(), input->GetGamePad(), Engine::GetInstance()->GetChunkAllocator());
+}
+
 /// <summary>
 /// デフォルトのスタートアップシーンを使用して初期化する.
 /// </summary>
@@ -91,8 +96,18 @@ void SceneManager::Initialize(KeyboardInput* _keyInput, MouseInput* _mouseInput,
 /// </summary>
 void SceneManager::Finalize() {
 #ifdef _DEVELOP
-    fileWatcher_->Stop();
+    if (fileWatcher_) {
+        fileWatcher_->Stop();
+        fileWatcher_.reset();
+    }
 #endif // _DEVELOP
+
+    // シーンは GPU リソースを持つので、Engine::Finalize より前にここで片付ける
+    if (currentScene_) {
+        currentScene_->Finalize();
+        currentScene_.reset();
+    }
+    isChangeScene_ = false;
 }
 
 /// <summary>
@@ -100,12 +115,20 @@ void SceneManager::Finalize() {
 /// 開発時はファイルの変更をチェックし、変更があればシーンをリロードする.
 /// </summary>
 void SceneManager::Update() {
+    if (!currentScene_) {
+        return;
+    }
 #ifdef _DEVELOP
     if (fileWatcher_->isChanged()) {
         // ファイルが更新されたら即座にそのシーンを再起動 (ホットリロード)
         this->ChangeScene(currentScene_->GetName());
     }
 #endif // _DEVELOP
+
+    // 予約はここで実行する。前のフレームの GPU の完了待ちが済んでいて、システムがどの Entity も走査していない
+    if (isChangeScene_) {
+        ExecuteSceneChange();
+    }
 
     currentScene_->Update();
 }
@@ -114,7 +137,40 @@ void SceneManager::Update() {
 /// 現在のシーンの描画コマンド実行.
 /// </summary>
 void SceneManager::Render() {
+    if (!currentScene_) {
+        return;
+    }
+
+    // 画面の大きさに合わせる。深度バッファはスワップチェーンと一緒に作り直されるので、
+    // リサイズがまだ反映されていない(非アクティブで Engine::BeginFrame が後回しにした)間は変えない
+    WinApp* window          = Engine::GetInstance()->GetWinApp();
+    RenderTexture* sceneView = currentScene_->GetSceneView();
+    const Vec2f& windowSize  = window->GetWindowSize();
+    if (!window->isReSized() && windowSize[X] >= 1.f && windowSize[Y] >= 1.f) {
+        sceneView->Resize(windowSize);
+    }
+
+    CameraManager* cameraManager = CameraManager::GetInstance();
+    CameraTransform camera       = cameraManager->GetTransform(currentScene_.get());
+    const float aspectRatio      = sceneView->GetTextureSize()[X] / sceneView->GetTextureSize()[Y];
+    if (camera.aspectRatio != aspectRatio) {
+        camera.aspectRatio = aspectRatio;
+        camera.UpdateMatrix();
+        cameraManager->SetTransform(currentScene_.get(), camera);
+        cameraManager->DataConvertToBuffer(currentScene_.get());
+    }
+
     currentScene_->Render();
+}
+
+/// <summary>
+/// 描いたシーンをバックバッファ全体へ写す. Engine::ScreenPreDraw と ScreenPostDraw の間で呼ぶ.
+/// </summary>
+void SceneManager::DrawSceneViewToScreen() {
+    if (currentScene_) {
+        // 読み出しも書き込みも sRGB のビューなので、画素の値はそのまま写る
+        currentScene_->GetSceneView()->DrawTexture();
+    }
 }
 
 /// <summary>

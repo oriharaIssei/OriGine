@@ -57,8 +57,6 @@ private:
     const ::std::string configuration     = "Develop";
     const ::std::string platform          = "x64";
 
-    const ::std::string exePath_ = "/../generated/output/" + configuration + "/OriGineApp.exe"; // 実行ファイルのパス
-
 public:
     SceneEditorWindow* GetParentWindow() const {
         return parentWindow_;

@@ -125,8 +125,10 @@ public:
     /// </summary>
     /// <param name="filePath">ファイルパス</param>
     void SetFilePath(const std::string& filePath) {
-        filePath_      = filePath;
-        lastWriteTime_ = std::filesystem::last_write_time(filePath_);
+        filePath_ = filePath;
+        // まだ無いファイル(存在しないシーンへの切り替え等)でも例外にしない
+        std::error_code error;
+        lastWriteTime_ = std::filesystem::last_write_time(filePath_, error);
     }
     /// <summary>
     /// ファイルが更新されたか確認し、フラグをリセットする

@@ -1,0 +1,21 @@
+# シーンに置くカメラ(CameraTransform)を付けられて、インスペクタで編集した値が undo / redo で戻ること。
+# ゲームの exe はこのコンポーネントと CameraInitialize システムでシーンのカメラを決める。
+create Cam
+add Cam CameraTransform
+select Cam
+open EntityInspectorArea/CameraTransform
+input EntityInspectorArea/translate[2] -12
+expect Cam CameraTransform {"translate": [0, 0, -12]}
+input EntityInspectorArea/fovAngleY 1.2
+expect Cam CameraTransform {"fovAngleY": 1.2}
+
+undo
+expect Cam CameraTransform {"fovAngleY": 0.785398, "translate": [0, 0, -12]}
+undo
+expect Cam CameraTransform {"translate": [0, 0, 0]}
+redo 2
+expect Cam CameraTransform {"fovAngleY": 1.2, "translate": [0, 0, -12]}
+
+# システムの欄から CameraInitialize を選べる
+open SystemInspectorArea/Initialize
+click SystemInspectorArea/##Active

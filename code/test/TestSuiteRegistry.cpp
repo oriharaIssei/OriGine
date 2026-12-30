@@ -18,6 +18,7 @@
 #include "test/SerializeGoldenTests.h"
 #include "test/TransformTests.h"
 #include "test/ArchetypeAssetTests.h"
+#include "test/GameRunTests.h"
 
 namespace OriGine::Test {
 
@@ -47,6 +48,7 @@ const std::vector<TestSuite>& GetAllTestSuites() {
         {"swept", &MakeSweptCollisionTestCases},
         {"render", &MakeRenderTestCases},
         {"component-move", &MakeComponentMoveTestCases},
+        {"game-run", &MakeGameRunTestCases},
         {"editor", &MakeEditorTestCases},
     };
     return suites;

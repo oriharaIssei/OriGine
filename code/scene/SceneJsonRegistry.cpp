@@ -92,8 +92,12 @@ bool OriGine::SceneJsonRegistry::LoadScene(const std::string& _sceneName, const 
         return false;
     }
 
-    nlohmann::json data;
-    ifs >> data;
+    // 例外を投げさせない。壊れたファイルは読み込みの失敗にして、空のシーンで動かし続ける
+    nlohmann::json data = nlohmann::json::parse(ifs, nullptr, false);
+    if (data.is_discarded()) {
+        LOG_ERROR("LoadScene: JSON が壊れている: {}", path);
+        return false;
+    }
     scenes_[_sceneName] = data;
     return true;
 }
