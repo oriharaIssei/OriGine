@@ -65,7 +65,7 @@ void Material::Edit([[maybe_unused]] Scene* _scene, [[maybe_unused]] const Entit
 
     ImGui::Text("shininess");
     std::string label = "##shininess" + _parentLabel;
-    ImGui::DragFloat(label.c_str(), &shininess_, 0.01f);
+    DragGuiCommand<float>(label, shininess_, 0.01f);
     ImGui::Text("specularColor");
     label = "##specularColor" + _parentLabel;
     ColorEditGuiCommand(label.c_str(), specularColor_);
