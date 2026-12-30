@@ -1,10 +1,12 @@
 #include "test/GameRunTests.h"
 
 /// stl
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <thread>
 
 /// engine
 #define RESOURCE_DIRECTORY
@@ -393,6 +395,62 @@ TestCaseResult ParentedRestsOnFloor() {
         std::format("速度 ({}, {})", world.Velocity(child)[X], world.Velocity(child)[Y]));
     return r;
 }
+#ifdef _DEVELOP
+/// <summary>監視は別スレッドが 1 秒ごとに見るので、条件が満たされるまで上限つきで回す</summary>
+template <typename Predicate>
+bool RunUntil(SceneManager& _manager, Predicate&& _predicate, double _seconds) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(_seconds);
+    while (std::chrono::steady_clock::now() < end) {
+        Run(_manager, 1);
+        if (_predicate()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return false;
+}
+
+/// <summary>動いている間に保存し直したシーンのファイルが反映されること(監視は Develop だけ)</summary>
+TestCaseResult HotReload() {
+    TestCaseResult r;
+    // Game と Editor のテストを並行して回しても、同じファイルを取り合わない名前にする
+    const std::string name = std::format("__HotReloadTest{}__", std::chrono::steady_clock::now().time_since_epoch().count());
+    const std::filesystem::path path = kApplicationResourceDirectory + "/scene/" + name + ".json";
+    const auto sceneText = [](float _height) {
+        RegisterScene("__HotReloadSource__", {}, [&](Scene& _scene) {
+            EntityHandle body = _scene.CreateEntity("Body");
+            _scene.AddComponents<Scale, Rotate, Translate, Matrix>(body);
+            _scene.GetComponent<Translate>(body)->value = {0.f, _height, 0.f};
+        });
+        return SceneJsonRegistry::GetInstance()->GetSceneJson("__HotReloadSource__")->dump(4);
+    };
+    const std::string first = sceneText(10.f), second = sceneText(20.f), third = sceneText(30.f);
+
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path) << first;
+    ChunkAllocator allocator(16);
+    SceneManager manager;
+    Start(manager, name, allocator);
+    Check(r, BodyHeight(manager) == 10.f, "最初の内容で読み込まれる");
+
+    std::ofstream(path) << second;
+    Check(r, RunUntil(manager, [&] { return BodyHeight(manager) == 20.f; }, 5.0), "保存し直すと新しい内容になる");
+
+    // 書きかけの状態を読ませる
+    std::ofstream(path) << third.substr(0, third.size() / 2);
+    const auto halfWritten = std::filesystem::last_write_time(path);
+    Check(r, !RunUntil(manager, [&] { return BodyHeight(manager) != 20.f; }, 2.5), "壊れた内容の間は今のシーンが続く");
+
+    // 書き終えても更新時刻が変わらなかった場合でも、取りこぼさないこと
+    std::ofstream(path) << third;
+    std::filesystem::last_write_time(path, halfWritten);
+    Check(r, RunUntil(manager, [&] { return BodyHeight(manager) == 30.f; }, 5.0), "直して保存すると反映される");
+
+    manager.Finalize();
+    std::filesystem::remove(path);
+    return r;
+}
+#endif // _DEVELOP
 
 } // namespace
 
@@ -409,6 +467,9 @@ std::vector<TestCaseEntry> MakeGameRunTestCases() {
         {"離れる向きの速度は消えない", &KeepsLeavingVelocity},
         {"Reflect の跳ね返りは変わらない", &ReflectUnchanged},
         {"親のある Entity も床に乗る", &ParentedRestsOnFloor},
+#ifdef _DEVELOP
+        {"保存し直したシーンが反映される", &HotReload},
+#endif // _DEVELOP
         // 直す前は落ちるので最後に置く
         {"無いシーン・壊れたシーン・未初期化で落ちない", &MissingAndUninitialized},
     };
